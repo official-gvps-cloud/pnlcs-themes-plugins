@@ -81,6 +81,7 @@ final class LinodeModule extends AbstractServerModule implements
 
     /** Configurable options the Linode product page can create. */
     private const ORDER_OPTIONS = [
+        'region' => ['key' => 'linode_region', 'title' => 'Region'],
         'image' => ['key' => 'linode_image', 'title' => 'Operating system'],
         'backups' => ['key' => 'linode_backups', 'title' => 'Backups'],
         'private_ip' => ['key' => 'linode_private_ip', 'title' => 'Private IPv4'],
@@ -1152,6 +1153,16 @@ final class LinodeModule extends AbstractServerModule implements
             }
         }
 
+        // The regions already offered at checkout, and what the plan can use.
+        $orderRegions = [];
+        $linkedRegion = $this->linkedOption($product, 'linode_region');
+        if ($linkedRegion !== null) {
+            foreach ($linkedRegion->subs as $choice) {
+                $orderRegions[] = explode('|', (string) $choice->option_name, 2)[0];
+            }
+        }
+        $regionAvailability = $server !== null ? $this->regionAvailability($server, $this->planTypeFor($product, $server)) : [];
+
         return view()->file(__DIR__.'/resources/views/product-panel.blade.php', [
             'product' => $product,
             'cfg' => $cfg,
@@ -1162,6 +1173,8 @@ final class LinodeModule extends AbstractServerModule implements
             'orderFields' => $orderFields,
             'orderOptions' => $orderOptions,
             'orderBackupsPrice' => $orderBackupsPrice,
+            'orderRegions' => $orderRegions,
+            'regionAvailability' => $regionAvailability,
         ]);
     }
 
@@ -1298,9 +1311,38 @@ final class LinodeModule extends AbstractServerModule implements
             return;
         }
 
+        $server = Server::query()->where('type', 'linode')->where('active', true)->where('disabled', false)->first();
+
+        $regionChoices = [];
+        if (isset($wanted['region'])) {
+            $catalogRegions = $server !== null ? ($this->catalog($server, 10)['regions'] ?? []) : [];
+
+            $chosen = array_values(array_filter(array_map('strval', (array) ($input['order_regions'] ?? []))));
+            if ($chosen === []) {
+                $chosen = array_values(array_filter(array_map('trim', preg_split('/[\s,]+/', (string) ($input['order_regions_text'] ?? '')) ?: [])));
+            }
+
+            if ($catalogRegions !== []) {
+                $chosen = array_values(array_intersect($chosen, array_keys($catalogRegions)));
+                if ($chosen === []) {
+                    // Nothing picked: every region the plan can actually use.
+                    $availability = $server !== null ? $this->regionAvailability($server, $this->planTypeFor($product, $server)) : [];
+                    $chosen = $availability !== [] ? array_keys(array_filter($availability)) : array_keys($catalogRegions);
+                }
+                foreach ($chosen as $id) {
+                    $regionChoices[(string) $id] = ['label' => (string) ($catalogRegions[$id] ?? $id), 'monthly' => 0.0];
+                }
+            } else {
+                foreach ($chosen as $id) {
+                    if (preg_match('/^[a-z0-9][a-z0-9-]{1,31}$/', $id) === 1) {
+                        $regionChoices[$id] = ['label' => $id, 'monthly' => 0.0];
+                    }
+                }
+            }
+        }
+
         $imageChoices = [];
         if (isset($wanted['image'])) {
-            $server = Server::query()->where('type', 'linode')->where('active', true)->where('disabled', false)->first();
             $images = $server !== null ? ($this->catalog($server, 10)['images'] ?? []) : [];
             $current = (string) ($this->productConfigValues($product)['linode_image'] ?? '');
             if ($current !== '' && ! isset($images[$current])) {
@@ -1315,6 +1357,7 @@ final class LinodeModule extends AbstractServerModule implements
 
         foreach ($wanted as $key => $option) {
             $choices = match ($key) {
+                'region' => $regionChoices,
                 'image' => $imageChoices,
                 'backups' => [
                     '0' => ['label' => 'No backups', 'monthly' => 0.0],
@@ -1397,7 +1440,7 @@ final class LinodeModule extends AbstractServerModule implements
                     'sort_order' => $sort,
                 ]);
             } else {
-                $sub->update(['option_name' => $value.'|'.$choice['label'], 'sort_order' => $sort]);
+                $sub->update(['option_name' => $value.'|'.$choice['label'], 'sort_order' => $sort, 'hidden' => false]);
             }
             $sort++;
 
@@ -1409,6 +1452,15 @@ final class LinodeModule extends AbstractServerModule implements
                 ['type' => ConfigOptionSub::PRICING_TYPE, 'rel_id' => $sub->id, 'currency_id' => $currencyId],
                 array_map(fn (int $months) => round($choice['monthly'] * $months, 2), self::PRICE_MONTHS),
             );
+        }
+
+        // A choice the admin removed from the list is hidden, not deleted:
+        // the cart stops offering it (groupsFor filters hidden sub-options)
+        // while services that already bought it keep their record.
+        foreach ($existing as $value => $sub) {
+            if (! array_key_exists((string) $value, $choices) && ! $sub->hidden) {
+                $sub->update(['hidden' => true]);
+            }
         }
     }
 
@@ -1456,6 +1508,50 @@ final class LinodeModule extends AbstractServerModule implements
                 'images' => $catalog->imageOptions(),
             ];
         });
+    }
+
+    /**
+     * Which regions can host a plan, from Linode's own availability data:
+     * region id => bool. Cached like the catalog; a failure returns [] so the
+     * caller offers every region instead of hiding them all.
+     *
+     * @return array<string, bool>
+     */
+    private function regionAvailability(Server $server, string $type): array
+    {
+        $type = trim($type);
+        if ($type === '') {
+            return [];
+        }
+
+        return Cache::remember('linode_region_availability_'.$server->id.'_'.$type, now()->addMinutes(5), function () use ($server, $type) {
+            $listing = $this->client($server, 10)->all('regions/availability');
+            if (! $listing['ok']) {
+                return [];
+            }
+
+            $available = [];
+            foreach ($listing['data'] as $row) {
+                $region = (string) ($row['region'] ?? '');
+                if ($region === '' || (string) ($row['plan'] ?? '') !== $type) {
+                    continue;
+                }
+                $available[$region] = ($available[$region] ?? false) || (bool) ($row['available'] ?? false);
+            }
+
+            return $available;
+        });
+    }
+
+    /** The Linode plan type a product sells: the Package field, else the server default. */
+    private function planTypeFor(Product $product, ?Server $server = null): string
+    {
+        $type = trim((string) ($this->productConfigValues($product)['package_name'] ?? ''));
+        if ($type !== '') {
+            return $type;
+        }
+
+        return $server !== null ? (string) $server->setting('default_type', 'g6-nanode-1') : '';
     }
 
     private function client(Server $server, int $timeout = 60): LinodeClient

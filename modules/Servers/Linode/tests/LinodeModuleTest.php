@@ -965,6 +965,66 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertDatabaseMissing('custom_field_values', ['field_id' => $field->id]);
     }
 
+    public function test_the_product_page_can_offer_and_restrict_regions(): void
+    {
+        $product = $this->service->product;
+
+        $this->fakeCatalog(regions: ['us-east' => 'Newark, NJ', 'eu-west' => 'London, UK']);
+
+        $this->module->saveProductPanel($product, [
+            'linode_section' => '1',
+            'order_option_region' => '1',
+            'order_regions' => ['us-east', 'eu-west'],
+        ]);
+
+        $region = ConfigOption::where('option_name', 'like', 'linode_region|%')->first();
+        $this->assertNotNull($region);
+        $this->assertSame(
+            ['us-east', 'eu-west'],
+            $region->subs()->where('hidden', false)->get()->map(fn ($sub) => explode('|', (string) $sub->option_name, 2)[0])->all()
+        );
+
+        // Narrowing the list later hides the dropped region; it is not
+        // deleted, so services that already bought it keep their record.
+        $this->module->saveProductPanel($product, [
+            'linode_section' => '1',
+            'order_option_region' => '1',
+            'order_regions' => ['us-east'],
+        ]);
+
+        $this->assertSame(
+            ['us-east'],
+            $region->fresh()->subs()->where('hidden', false)->get()->map(fn ($sub) => explode('|', (string) $sub->option_name, 2)[0])->all()
+        );
+        $this->assertSame(2, $region->fresh()->subs()->count());
+    }
+
+    public function test_the_region_choice_defaults_to_where_the_plan_can_run(): void
+    {
+        $product = $this->service->product;
+
+        $this->fakeCatalog(
+            regions: ['us-east' => 'Newark, NJ', 'eu-west' => 'London, UK'],
+            availability: ['us-east' => true, 'eu-west' => false],
+        );
+
+        // Nothing ticked: every region the plan can actually use.
+        $this->module->saveProductPanel($product, [
+            'linode_section' => '1',
+            'order_option_region' => '1',
+        ]);
+
+        $region = ConfigOption::where('option_name', 'like', 'linode_region|%')->first();
+        $this->assertSame(
+            ['us-east'],
+            $region->subs()->get()->map(fn ($sub) => explode('|', (string) $sub->option_name, 2)[0])->all()
+        );
+
+        // The card tells the admin which regions the plan cannot use.
+        $html = $this->module->productPanel($product)->render();
+        $this->assertStringContainsString('not available for this plan', $html);
+    }
+
     public function test_create_uses_the_customer_order_answers(): void
     {
         $product = $this->service->product;
@@ -989,7 +1049,7 @@ class LinodeModuleTest extends BaseTestCase
 
         // What the customer paid for at checkout.
         $group = ConfigOptionGroup::create(['name' => 'Linode choices']);
-        foreach (['linode_backups' => '1', 'linode_private_ip' => '1'] as $key => $value) {
+        foreach (['linode_region' => 'eu-west', 'linode_backups' => '1', 'linode_private_ip' => '1'] as $key => $value) {
             $option = ConfigOption::create(['group_id' => $group->id, 'option_name' => $key.'|Choice', 'option_type' => 'dropdown']);
             $sub = ConfigOptionSub::create(['config_id' => $option->id, 'option_name' => $value.'|Yes']);
             ServiceConfigOption::create([
@@ -1011,6 +1071,7 @@ class LinodeModuleTest extends BaseTestCase
 
             return ($body['root_pass'] ?? '') === 'CustomerPass123'
                 && in_array('ssh-ed25519 AAAAC3Nza test@example', $body['authorized_keys'] ?? [], true)
+                && ($body['region'] ?? '') === 'eu-west'
                 && ($body['backups_enabled'] ?? false) === true
                 && ($body['private_ip'] ?? false) === true
                 && ($body['label'] ?? '') === 'ordered-host';
@@ -1069,25 +1130,45 @@ class LinodeModuleTest extends BaseTestCase
     // ─────────────────────────── helpers ───────────────────────────
 
     /**
-     * A Linode catalog the module can read: one region, one type and the
-     * given images (id => label).
+     * A Linode catalog the module can read: one type, the given regions
+     * (id => label) and images, and region availability for the plan the
+     * suite's product sells (g6-standard-2).
      *
      * @param  array<string, string>  $images
+     * @param  array<string, string>  $regions
+     * @param  array<string, bool>  $availability
      */
-    private function fakeCatalog(array $images = []): void
+    private function fakeCatalog(array $images = [], array $regions = [], array $availability = []): void
     {
         if ($images === []) {
             $images = ['linode/ubuntu24.04' => 'Ubuntu 24.04'];
         }
+        if ($regions === []) {
+            $regions = ['us-east' => 'Newark, NJ'];
+        }
+        if ($availability === []) {
+            $availability = ['us-east' => true];
+        }
 
-        Http::fake(function ($request) use ($images) {
+        Http::fake(function ($request) use ($images, $regions, $availability) {
             $url = $request->url();
 
+            if (str_contains($url, 'regions/availability')) {
+                $rows = [];
+                foreach ($availability as $region => $canHost) {
+                    $rows[] = ['region' => $region, 'plan' => 'g6-standard-2', 'available' => $canHost];
+                }
+
+                return Http::response(['data' => $rows, 'page' => 1, 'pages' => 1, 'results' => count($rows)], 200);
+            }
+
             if (str_contains($url, '/regions')) {
-                return Http::response([
-                    'data' => [['id' => 'us-east', 'label' => 'Newark, NJ', 'capabilities' => ['Linodes'], 'status' => 'ok']],
-                    'page' => 1, 'pages' => 1, 'results' => 1,
-                ], 200);
+                $rows = [];
+                foreach ($regions as $id => $label) {
+                    $rows[] = ['id' => $id, 'label' => $label, 'capabilities' => ['Linodes'], 'status' => 'ok'];
+                }
+
+                return Http::response(['data' => $rows, 'page' => 1, 'pages' => 1, 'results' => count($rows)], 200);
             }
 
             if (str_contains($url, '/linode/types')) {
@@ -1097,10 +1178,12 @@ class LinodeModuleTest extends BaseTestCase
                 ], 200);
             }
 
-            return Http::response([
-                'data' => collect($images)->map(fn ($label, $id) => ['id' => $id, 'label' => $label, 'status' => 'available'])->values()->all(),
-                'page' => 1, 'pages' => 1, 'results' => count($images),
-            ], 200);
+            $rows = [];
+            foreach ($images as $id => $label) {
+                $rows[] = ['id' => $id, 'label' => $label, 'status' => 'available'];
+            }
+
+            return Http::response(['data' => $rows, 'page' => 1, 'pages' => 1, 'results' => count($rows)], 200);
         });
     }
 

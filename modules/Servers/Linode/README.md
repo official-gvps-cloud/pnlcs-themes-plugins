@@ -91,10 +91,18 @@ Quantity-style options are ignored for these keys.
 The Linode card on the product page has a **Customer order form** section.
 Ticking a box creates the PNLCS field for you (unticking removes it):
 
-- Configurable options: **operating system**, **backups** (with the monthly
-  price you sell them for) and **private IPv4**.
+- Configurable options: **region**, **operating system**, **backups** (with the
+  monthly price you sell them for) and **private IPv4**.
 - Product questions: **hostname**, **root password**, **SSH keys** and
   **cloud-init user data**.
+
+The region list is the restriction: the multi-select on the product page sets
+exactly which regions the customer may choose from (none selected = every
+region Linode says can run the product's plan). Each product sells one plan, so
+this is the per-plan region restriction. Regions that cannot host the plan are
+marked in the list using Linode's own availability data, and a removed region
+is hidden from the order form while services that already bought it keep their
+record.
 
 The order answers are read when the instance is built: a supplied root
 password (at least 10 characters with letters and numbers) is used instead of

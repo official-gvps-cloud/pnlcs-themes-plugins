@@ -114,6 +114,9 @@
 
         <div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:10px;">
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
+                <input type="checkbox" name="order_option_region" value="1" @checked(!empty($orderOptions['region']))> Region choice
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
                 <input type="checkbox" name="order_option_image" value="1" @checked(!empty($orderOptions['image']))> Operating system choice
             </label>
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
@@ -122,6 +125,20 @@
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
                 <input type="checkbox" name="order_option_private_ip" value="1" @checked(!empty($orderOptions['private_ip']))> Private IPv4 choice
             </label>
+        </div>
+
+        <div class="form-group" style="margin-bottom:10px;">
+            <label class="form-label" style="font-size:11px;">Regions the customer can choose <span style="color:#888;font-weight:400;">(none selected = every region available for the plan)</span></label>
+            @if(!empty($regions))
+            <select name="order_regions[]" multiple size="8" class="form-control" style="font-size:12px;">
+                @foreach($regions as $regionId => $regionLabel)
+                @php($available = $regionAvailability[$regionId] ?? null)
+                <option value="{{ $regionId }}" @selected(in_array((string) $regionId, (array) ($orderRegions ?? []), true))>{{ $regionLabel }}@if($available === false) &mdash; not available for this plan @elseif($available === true) &mdash; available @endif</option>
+                @endforeach
+            </select>
+            @else
+            <input type="text" name="order_regions_text" class="form-control" style="font-size:12px;" placeholder="us-east, eu-west (leave empty for all)">
+            @endif
         </div>
 
         <div class="form-group" style="margin-bottom:0;">
