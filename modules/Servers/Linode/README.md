@@ -101,6 +101,15 @@ Quantity-style options are ignored for these keys.
 Create is idempotent: a service that already has a Linode id is never
 provisioned twice, so PNLCS's retry queue is safe.
 
+### Hostname
+
+The order form asks for no hostname, and none is needed. A service that has
+one names its instance with it (cleaned up to Linode's label rules: it starts
+with a letter, ends with a letter or digit, and never has two of `-`, `_`, `.`
+in a row). A service without one sends no label, and Linode names the instance
+itself, as it does for its own customers (`linode<id>`); the service then takes
+that name, so the service lists and the client's service page have one to show.
+
 ### Retries and errors
 
 A refusal from Linode is classified for the retry queue:
@@ -127,6 +136,10 @@ your retention period.
 - **Client** page: an instance card with boot / shut down / reboot / snapshot
   buttons (confirmations included; buttons appear only where they apply) and
   disk/transfer usage tiles from the module's usage provider.
+- Both cards are returned as rendered HTML rather than as views: PNLCS passes
+  a panel to its page as view data and prints it with `{{ }}`, and a view
+  handed over that way is rendered to a string and escaped — the customer
+  would read the markup.
 - On activation the customer receives a **"Your Linode VPS is ready"** email
   with the IP addresses, plan, region, image, root password and links —
   PNLCS's own welcome mail cannot carry these (it prints the API host as the

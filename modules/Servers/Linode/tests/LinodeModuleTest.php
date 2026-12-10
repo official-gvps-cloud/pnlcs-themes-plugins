@@ -7,8 +7,10 @@ use App\Models\ModuleLog;
 use App\Models\Product;
 use App\Models\Server;
 use App\Models\Service;
+use Illuminate\Contracts\Support\Renderable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Http;
 use Modules\Servers\Linode\LinodeModule;
 
@@ -88,6 +90,14 @@ class LinodeModuleTest extends BaseTestCase
     }
 
     // ─────────────────────────── platform contracts ───────────────────────────
+
+    public function test_the_module_loads_against_the_platform_contracts(): void
+    {
+        // ServerModuleInterface still requires getConfigFields(): a module
+        // that leaves it out cannot be loaded at all.
+        $this->assertInstanceOf(\App\Contracts\ServerModuleInterface::class, $this->module);
+        $this->assertSame([], $this->module->getConfigFields());
+    }
 
     public function test_the_manifest_declares_the_server_form_and_usage(): void
     {
@@ -236,6 +246,62 @@ class LinodeModuleTest extends BaseTestCase
                 && strlen($label) >= 3
                 && strlen($label) <= 64;
         });
+    }
+
+    public function test_an_order_without_a_hostname_lets_linode_name_the_instance(): void
+    {
+        // The order form asks for no hostname.
+        $this->service->update(['domain' => '']);
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances' => Http::response([
+                'id' => 321, 'label' => 'linode321', 'status' => 'provisioning', 'ipv4' => ['203.0.113.60'],
+            ], 200),
+        ]);
+
+        $result = $this->module->create($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+
+        // No label is sent: the API generates one, as it does in Cloud Manager.
+        Http::assertSent(function ($request) {
+            return ! array_key_exists('label', $request->data());
+        });
+
+        $this->service->refresh();
+
+        // The service takes the name Linode gave, so the lists and the
+        // service page have one to show.
+        $this->assertSame('linode321', $this->service->domain);
+        $this->assertSame('linode321', $this->service->module_data['linode_label']);
+    }
+
+    public function test_a_given_hostname_names_the_instance_and_is_kept(): void
+    {
+        Http::fake([
+            'api.linode.com/v4/linode/instances' => Http::response([
+                'id' => 322, 'label' => 'web01.example.com', 'status' => 'provisioning', 'ipv4' => ['203.0.113.61'],
+            ], 200),
+        ]);
+
+        $this->assertTrue($this->module->create($this->service)['success']);
+
+        Http::assertSent(function ($request) {
+            return ($request->data()['label'] ?? '') === 'web01.example.com';
+        });
+        $this->assertSame('web01.example.com', $this->service->refresh()->domain);
+    }
+
+    public function test_a_failure_carries_what_the_retry_queue_reads(): void
+    {
+        // No instance is recorded yet, so there is nothing to change.
+        $result = $this->module->changePassword($this->service, 'a-secure-password');
+
+        $this->assertFalse($result['success']);
+        $this->assertFalse($result['retryable']);
+        $this->assertSame('NO_INSTANCE', $result['error_code']);
+        $this->assertSame([], $result['data']);
+        $this->assertStringContainsString('no Linode instance', $result['message']);
     }
 
     public function test_create_is_never_run_twice(): void
@@ -548,6 +614,23 @@ class LinodeModuleTest extends BaseTestCase
 
         $this->assertNotNull($this->module->clientAreaPanel($this->service));
         $this->assertNotNull($this->module->adminAreaPanel($this->service));
+    }
+
+    public function test_the_panels_print_as_markup_on_the_service_pages(): void
+    {
+        $this->withInstance(status: 'running');
+
+        foreach ([$this->module->clientAreaPanel($this->service), $this->module->adminAreaPanel($this->service)] as $panel) {
+            // PNLCS hands the panel to its page as view data and prints it
+            // with {{ }}.
+            $page = Blade::render('{{ $modulePanel }}', ['modulePanel' => $panel]);
+
+            // A View there is rendered to a string and escaped: the customer
+            // read the markup.
+            $this->assertNotInstanceOf(Renderable::class, $panel);
+            $this->assertStringContainsString('<div', $page);
+            $this->assertStringNotContainsString('&lt;div', $page);
+        }
     }
 
     // ─────────────────────────── connection ───────────────────────────

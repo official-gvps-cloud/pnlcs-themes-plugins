@@ -15,9 +15,11 @@ use App\Models\Product;
 use App\Models\Server;
 use App\Models\Service;
 use App\Support\Module\ModuleManifest;
+use App\Support\Module\ModuleResult;
 use App\Support\Module\ServerFormProfile;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Modules\Servers\AbstractServerModule;
@@ -91,6 +93,18 @@ final class LinodeModule extends AbstractServerModule implements
     public function capabilities(): array
     {
         return ['admin_panel', 'client_area', 'usage_metrics', 'product_card'];
+    }
+
+    /**
+     * Required by ServerModuleInterface, but PNLCS never renders or stores
+     * it for a server module: the settings below (configSchema) are what the
+     * server form shows. Leaving it out is a fatal error at class load.
+     *
+     * @return array<int, mixed>
+     */
+    public function getConfigFields(): array
+    {
+        return [];
     }
 
     /**
@@ -241,18 +255,25 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->fail('The product needs a Linode region, instance type (Package) and image.', 'MISSING_PLAN', false);
         }
 
+        // The order form asks for no hostname. One that was given names the
+        // instance; without one no label is sent and Linode names the instance
+        // itself, as it does for its own customers.
+        $hostname = trim((string) $service->domain);
+        $label = $hostname !== '' ? $this->safeLabel($hostname) : '';
         $rootPassword = Str::password(24);
-        $label = $this->safeLabel($service->domain ?: 'pnlcs-'.$service->id);
 
         $payload = [
             'region' => $region,
             'type' => $type,
             'image' => $image,
-            'label' => $label,
             'root_pass' => $rootPassword,
             'tags' => ['pnlcs-service-'.$service->id],
             'booted' => true,
         ];
+
+        if ($label !== '') {
+            $payload['label'] = $label;
+        }
 
         $sshKeys = $this->sshKeys($cfg);
         if ($sshKeys !== []) {
@@ -300,9 +321,11 @@ final class LinodeModule extends AbstractServerModule implements
 
         $specs = (array) ($instance['specs'] ?? []);
         $ipv4 = $this->primaryIpv4($instance);
+        // What Linode recorded is the name, whoever chose it.
+        $label = (string) ($instance['label'] ?? $label);
         $this->setModuleData($service, [
             'linode_id' => $id,
-            'linode_label' => (string) ($instance['label'] ?? $label),
+            'linode_label' => $label,
             'linode_ipv4' => $ipv4,
             // primaryIp() on the staff and client lists reads this core key.
             'vultr_main_ip' => $ipv4 !== '' ? $ipv4 : null,
@@ -319,6 +342,12 @@ final class LinodeModule extends AbstractServerModule implements
         $service->username = 'root';
         // The services table's encrypted cast column (App\Models\Service).
         $service->password = $rootPassword;
+        // A service that arrived without a hostname now carries the name
+        // Linode gave its instance, so the lists and the service page have a
+        // name to show for it.
+        if ($hostname === '' && $label !== '') {
+            $service->domain = $label;
+        }
         if (! empty($specs['disk'])) {
             $service->disk_limit = (int) $specs['disk'];
         }
@@ -678,15 +707,7 @@ final class LinodeModule extends AbstractServerModule implements
 
     public function adminAreaPanel(Service $service): ?Htmlable
     {
-        $data = $this->getModuleData($service);
-        if (empty($data['linode_id'])) {
-            return null;
-        }
-
-        return view()->file(__DIR__.'/resources/views/admin-panel.blade.php', [
-            'service' => $service,
-            'data' => $data,
-        ]);
+        return $this->panel('admin-panel.blade.php', $service);
     }
 
     /**
@@ -719,15 +740,7 @@ final class LinodeModule extends AbstractServerModule implements
 
     public function clientAreaPanel(Service $service): ?Htmlable
     {
-        $data = $this->getModuleData($service);
-        if (empty($data['linode_id'])) {
-            return null;
-        }
-
-        return view()->file(__DIR__.'/resources/views/client-panel.blade.php', [
-            'service' => $service,
-            'data' => $data,
-        ]);
+        return $this->panel('client-panel.blade.php', $service);
     }
 
     /**
@@ -918,6 +931,28 @@ final class LinodeModule extends AbstractServerModule implements
     }
 
     // ─────────────────────────── helpers ───────────────────────────
+
+    /**
+     * A rendered panel, as HTML.
+     *
+     * PNLCS hands the panel to the service page as view data and prints it
+     * with {{ }}. A View does not survive that: View::gatherData() renders
+     * every View it finds among the data into a plain string, which the page
+     * then escapes — the customer read the markup. An HtmlString is not
+     * Renderable, so it reaches the page as it is.
+     */
+    private function panel(string $view, Service $service): ?Htmlable
+    {
+        $data = $this->getModuleData($service);
+        if (empty($data['linode_id'])) {
+            return null;
+        }
+
+        return new HtmlString(view()->file(__DIR__.'/resources/views/'.$view, [
+            'service' => $service,
+            'data' => $data,
+        ])->render());
+    }
 
     private function client(Server $server, int $timeout = 60): LinodeClient
     {
@@ -1118,25 +1153,24 @@ final class LinodeModule extends AbstractServerModule implements
     }
 
     /**
-     * A Linode label: 3-64 chars, starts with a letter, ends alphanumeric,
-     * no two dashes in a row.
+     * A Linode label: 3-64 chars, starts with a letter, ends with a letter or
+     * digit, and never two of -, _ or . in a row.
      */
     private function safeLabel(string $raw): string
     {
         $label = preg_replace('/[^A-Za-z0-9_.-]+/', '-', $raw) ?? '';
-        $label = preg_replace('/-{2,}/', '-', $label) ?? '';
-        $label = trim($label, '-_');
+        $label = preg_replace('/([-_.])\1+/', '$1', $label) ?? '';
+        $label = trim($label, '-_.');
 
-        if ($label !== '' && preg_match('/^[A-Za-z]/', $label) !== 1) {
+        if ($label === '' || preg_match('/^[A-Za-z]/', $label) !== 1) {
             // Linode rejects labels that do not begin with a letter.
             $label = 'srv-'.$label;
         }
 
-        if (mb_strlen($label) < 3) {
-            $label = 'pnlcs-'.$label;
-        }
+        // A cut can leave a separator at the end.
+        $label = rtrim(mb_substr($label, 0, 64), '-_.');
 
-        return mb_substr($label, 0, 64);
+        return mb_strlen($label) < 3 ? 'pnlcs-'.$label : $label;
     }
 
     /**
@@ -1304,5 +1338,18 @@ final class LinodeModule extends AbstractServerModule implements
         $this->logAction($service, debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2)[1]['function'] ?? 'action', $out);
 
         return $out;
+    }
+
+    /**
+     * A failure, in the shape the retry queue reads: retryable false fails
+     * once and raises one alert instead of trying again all day, true is
+     * tried again, and the error code names the refusal.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function fail(string $message, string $errorCode, bool $retryable, ?int $retryAfter = null, array $data = []): array
+    {
+        return ModuleResult::failure($message, $data, $retryable, $retryAfter, $errorCode !== '' ? $errorCode : null)->toArray();
     }
 }
