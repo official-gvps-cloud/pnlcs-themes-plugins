@@ -81,6 +81,7 @@ class LinodeModuleTest extends BaseTestCase
                 'default_region' => 'us-east',
                 'default_type' => 'g6-nanode-1',
                 'default_image' => 'linode/ubuntu24.04',
+                'brand_name' => 'Cloud VPS',
             ],
         ]);
 
@@ -194,7 +195,7 @@ class LinodeModuleTest extends BaseTestCase
                 && ($body['type'] ?? '') === 'g6-standard-2'
                 && ($body['image'] ?? '') === 'linode/ubuntu24.04'
                 && ! empty($body['root_pass'])
-                && ($body['tags'] ?? []) === ['pnlcs-service-'.$this->service->id];
+                && ($body['tags'] ?? []) === ['cloud-vps-'.$this->service->id];
         });
 
         $this->service->refresh();
@@ -265,7 +266,6 @@ class LinodeModuleTest extends BaseTestCase
     {
         // The order form asks for no hostname.
         $this->service->update(['domain' => '']);
-        $this->server->update(['settings' => array_merge((array) $this->server->settings, ['brand_name' => 'Cloud VPS'])]);
 
         $label = 'cloud-vps-'.$this->service->id;
 
@@ -1204,6 +1204,88 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertDoesNotMatchRegularExpression('/linode/i', $html);
     }
 
+    // ─────────────────────────── operating system curation ───────────────────────────
+
+    public function test_deprecated_and_kubernetes_images_are_not_offered(): void
+    {
+        $product = $this->service->product;
+
+        $this->fakeCatalog([
+            'linode/ubuntu24.04' => 'Ubuntu 24.04',
+            'linode/ubuntu20.04' => ['label' => 'Ubuntu 20.04 (deprecated)', 'deprecated' => true],
+            'linode/k8s-1-34' => ['label' => 'Kubernetes 1.34.12 on Debian 13'],
+            'linode/ubuntu24.04-lke' => ['label' => 'Ubuntu 24.04 for LKE'],
+            'private/my-image' => ['label' => 'My own image', 'is_public' => false],
+        ]);
+
+        $this->module->saveProductPanel($product, ['linode_section' => '1', 'order_option_image' => '1']);
+
+        $image = ConfigOption::where('option_name', 'like', 'linode_image|%')->first();
+        $offered = $image->subs()->pluck('option_name')->map(fn ($name) => explode('|', (string) $name, 2)[0])->all();
+
+        $this->assertContains('linode/ubuntu24.04', $offered);
+        // The account's own image stays: the admin named it.
+        $this->assertContains('private/my-image', $offered);
+        $this->assertNotContains('linode/ubuntu20.04', $offered);
+        $this->assertNotContains('linode/k8s-1-34', $offered);
+        $this->assertNotContains('linode/ubuntu24.04-lke', $offered);
+    }
+
+    public function test_the_admin_can_restrict_the_operating_systems(): void
+    {
+        $product = $this->service->product;
+
+        $this->fakeCatalog(['linode/ubuntu24.04' => 'Ubuntu 24.04', 'linode/debian12' => 'Debian 12']);
+
+        $this->module->saveProductPanel($product, [
+            'linode_section' => '1',
+            'order_images' => ['linode/ubuntu24.04'],
+            'order_option_image' => '1',
+        ]);
+
+        $image = ConfigOption::where('option_name', 'like', 'linode_image|%')->first();
+        $this->assertSame(
+            ['linode/ubuntu24.04'],
+            $image->subs()->get()->map(fn ($sub) => explode('|', (string) $sub->option_name, 2)[0])->all()
+        );
+
+        // The customer's reinstall picker follows the same list.
+        $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
+        $html = (string) $this->module->clientAreaPanel($this->service);
+        $this->assertStringContainsString('Ubuntu 24.04', $html);
+        $this->assertStringNotContainsString('Debian 12', $html);
+    }
+
+    public function test_a_deprecated_allowed_image_is_dropped_when_saving(): void
+    {
+        $product = $this->service->product;
+
+        $this->fakeCatalog([
+            'linode/ubuntu24.04' => 'Ubuntu 24.04',
+            'linode/ubuntu20.04' => ['label' => 'Ubuntu 20.04 (deprecated)', 'deprecated' => true],
+        ]);
+
+        $this->module->saveProductPanel($product, [
+            'linode_section' => '1',
+            'order_images' => ['linode/ubuntu24.04', 'linode/ubuntu20.04'],
+        ]);
+
+        $this->assertSame(['linode/ubuntu24.04'], $product->refresh()->config_options['linode_images']);
+    }
+
+    // ─────────────────────────── instance tag ───────────────────────────
+
+    public function test_the_instance_tag_prefix_is_configurable(): void
+    {
+        $this->server->update(['settings' => array_merge((array) $this->server->settings, ['tag_prefix' => ' acme '])]);
+
+        Http::fake(['api.linode.com/v4/linode/instances' => Http::response(['id' => 90, 'status' => 'provisioning'], 200)]);
+
+        $this->assertTrue($this->module->create($this->service)['success']);
+
+        Http::assertSent(fn ($request) => ($request->data()['tags'] ?? []) === ['acme-'.$this->service->id]);
+    }
+
     // ─────────────────────────── helpers ───────────────────────────
 
     /**
@@ -1211,7 +1293,7 @@ class LinodeModuleTest extends BaseTestCase
      * (id => label) and images, and region availability for the plan the
      * suite's product sells (g6-standard-2).
      *
-     * @param  array<string, string>  $images
+     * @param  array<string, string|array>  $images
      * @param  array<string, string>  $regions
      * @param  array<string, bool>  $availability
      */
@@ -1257,7 +1339,11 @@ class LinodeModuleTest extends BaseTestCase
 
             $rows = [];
             foreach ($images as $id => $label) {
-                $rows[] = ['id' => $id, 'label' => $label, 'status' => 'available'];
+                $row = ['id' => $id, 'label' => $label, 'status' => 'available'];
+                if (is_array($label)) {
+                    $row = array_merge($row, $label);
+                }
+                $rows[] = $row;
             }
 
             return Http::response(['data' => $rows, 'page' => 1, 'pages' => 1, 'results' => count($rows)], 200);

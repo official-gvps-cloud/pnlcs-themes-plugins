@@ -176,6 +176,7 @@ final class LinodeModule extends AbstractServerModule implements
             ['name' => 'default_image', 'label' => 'Default image', 'type' => 'text', 'default' => 'linode/ubuntu24.04', 'description' => 'A Linode image id — the version is separated by a dot (linode/ubuntu24.04), never a dash.', 'placeholder' => 'linode/ubuntu24.04'],
             ['name' => 'migration_type', 'label' => 'Resize migration', 'type' => 'select', 'options' => ['cold' => 'Cold (power off during resize)', 'warm' => 'Warm (live, where the plan allows)'], 'default' => 'cold'],
             ['name' => 'brand_name', 'label' => 'Customer-facing brand', 'type' => 'text', 'default' => '', 'description' => 'Shown to customers instead of the provider name. Leave empty to use your company name.', 'placeholder' => 'Cloud VPS'],
+            ['name' => 'tag_prefix', 'label' => 'Instance tag prefix', 'type' => 'text', 'default' => '', 'description' => 'Prefix of the tag put on every instance; the service id is appended. Leave empty to use your brand slug (gvps-42).', 'placeholder' => 'gvps-'],
         ];
     }
 
@@ -331,7 +332,7 @@ final class LinodeModule extends AbstractServerModule implements
             'type' => $type,
             'image' => $image,
             'root_pass' => $rootPassword,
-            'tags' => ['pnlcs-service-'.$service->id],
+            'tags' => [$this->instanceTag($service, $server)],
             'booted' => true,
         ];
 
@@ -830,9 +831,16 @@ final class LinodeModule extends AbstractServerModule implements
             $catalog = $this->catalog($service->server, 5) + $catalog;
         }
 
-        // The image select posts an opaque token, never the provider's id.
+        // The image select posts an opaque token, never the provider's id,
+        // and offers only the operating systems the product allows.
+        $catalogImages = $catalog['images'];
+        $allowed = $this->allowedImages($service);
+        if ($allowed !== []) {
+            $catalogImages = array_intersect_key($catalogImages, array_flip($allowed));
+        }
+
         $images = [];
-        foreach ($catalog['images'] as $id => $label) {
+        foreach ($catalogImages as $id => $label) {
             $images[$this->imageToken((string) $id)] = $this->withoutProviderName((string) $label);
         }
 
@@ -1104,11 +1112,12 @@ final class LinodeModule extends AbstractServerModule implements
             // API callers still send the image id itself.
             $image = $posted;
         } elseif ($posted !== '') {
-            // The form posts an opaque token; resolve it against the catalog
-            // and the image the service already runs.
+            // The form posts an opaque token; resolve it against the images
+            // the product allows and the image the service already runs.
+            $allowed = $this->allowedImages($service);
             $candidates = array_merge(
                 $recorded !== '' ? [$recorded] : [],
-                array_keys($this->catalog($server, 5)['images'] ?? [])
+                $allowed !== [] ? $allowed : array_keys($this->catalog($server, 5)['images'] ?? [])
             );
             $image = $this->imageFromToken($posted, array_values(array_unique($candidates))) ?? '';
             if ($image === '') {
@@ -1208,6 +1217,13 @@ final class LinodeModule extends AbstractServerModule implements
         }
         $regionAvailability = $server !== null ? $this->regionAvailability($server, $this->planTypeFor($product, $server)) : [];
 
+        // The operating systems already allowed, kept to what is deployable
+        // as soon as the catalog can say (deprecated ones disappear).
+        $orderImages = array_values(array_filter((array) ($cfg['linode_images'] ?? []), 'is_string'));
+        if ($images !== []) {
+            $orderImages = array_values(array_intersect($orderImages, array_keys($images)));
+        }
+
         return view()->file(__DIR__.'/resources/views/product-panel.blade.php', [
             'product' => $product,
             'cfg' => $cfg,
@@ -1219,6 +1235,7 @@ final class LinodeModule extends AbstractServerModule implements
             'orderOptions' => $orderOptions,
             'orderBackupsPrice' => $orderBackupsPrice,
             'orderRegions' => $orderRegions,
+            'orderImages' => $orderImages,
             'regionAvailability' => $regionAvailability,
         ]);
     }
@@ -1298,11 +1315,34 @@ final class LinodeModule extends AbstractServerModule implements
             unset($config['linode_user_data']);
         }
 
+        $server = Server::query()->where('type', 'linode')->where('active', true)->where('disabled', false)->first();
+        $deployable = $server !== null ? array_keys($this->catalog($server, 10)['images'] ?? []) : [];
+
+        // The operating systems the admin allows at checkout and on
+        // reinstall. An empty list means every deployable image; deprecated
+        // (and Kubernetes/LKE) ids are dropped whenever the catalog is known.
+        $chosenImages = array_values(array_filter(array_map('strval', (array) ($input['order_images'] ?? []))));
+        if ($chosenImages === []) {
+            $chosenImages = array_values(array_filter(array_map('trim', preg_split('/[\s,]+/', (string) ($input['order_images_text'] ?? '')) ?: [])));
+        }
+        if ($deployable !== []) {
+            $chosenImages = array_values(array_intersect($chosenImages, $deployable));
+        }
+        $chosenImages = array_values(array_filter($chosenImages, fn ($id) => $this->looksLikeImageId($id)));
+
+        if ($chosenImages !== []) {
+            $config['linode_images'] = $chosenImages;
+        } elseif ($deployable !== []) {
+            unset($config['linode_images']);
+        }
+        // With the catalog unreadable and nothing typed, the saved list is
+        // kept rather than silently wiped.
+
         $product->config_options = $config;
         $product->save();
 
         $this->saveOrderFields($product, $input);
-        $this->saveOrderOptions($product, $input);
+        $this->saveOrderOptions($product, $input, $server);
     }
 
     /**
@@ -1359,7 +1399,7 @@ final class LinodeModule extends AbstractServerModule implements
      *
      * @param  array<string, mixed>  $input
      */
-    private function saveOrderOptions(Product $product, array $input): void
+    private function saveOrderOptions(Product $product, array $input, ?Server $server = null): void
     {
         $wanted = array_filter(
             self::ORDER_OPTIONS,
@@ -1370,8 +1410,6 @@ final class LinodeModule extends AbstractServerModule implements
         if ($wanted === []) {
             return;
         }
-
-        $server = Server::query()->where('type', 'linode')->where('active', true)->where('disabled', false)->first();
 
         $regionChoices = [];
         if (isset($wanted['region'])) {
@@ -1404,9 +1442,9 @@ final class LinodeModule extends AbstractServerModule implements
         $imageChoices = [];
         if (isset($wanted['image'])) {
             $images = $server !== null ? ($this->catalog($server, 10)['images'] ?? []) : [];
-            $current = (string) ($this->productConfigValues($product)['linode_image'] ?? '');
-            if ($current !== '' && ! isset($images[$current])) {
-                $images = [$current => $current] + $images;
+            $allowed = array_values(array_filter((array) ($this->productConfigValues($product)['linode_images'] ?? []), 'is_string'));
+            if ($allowed !== []) {
+                $images = array_intersect_key($images, array_flip($allowed));
             }
             foreach ($images as $id => $label) {
                 $imageChoices[(string) $id] = ['label' => $label, 'monthly' => 0.0];
@@ -1566,7 +1604,9 @@ final class LinodeModule extends AbstractServerModule implements
             return [
                 'regions' => $catalog->regionOptions(),
                 'types' => $catalog->typeOptions(),
-                'images' => $catalog->imageOptions(),
+                // Only what a customer may deploy: no deprecated or
+                // Kubernetes/LKE images.
+                'images' => $catalog->deployableImageOptions(),
             ];
         });
     }
@@ -1643,6 +1683,27 @@ final class LinodeModule extends AbstractServerModule implements
     private function withoutProviderName(string $label): string
     {
         return trim(preg_replace('/^Linode\s+/i', '', $label) ?? $label);
+    }
+
+    /**
+     * The tag an instance carries: the configured prefix (or the brand slug)
+     * and the service id, cleaned to what a Linode tag allows.
+     */
+    private function instanceTag(Service $service, Server $server): string
+    {
+        $prefix = trim((string) $server->setting('tag_prefix', ''));
+        if ($prefix === '') {
+            $prefix = $this->brandSlug($server).'-';
+        }
+
+        $prefix = trim((string) preg_replace('/[^A-Za-z0-9._-]+/', '-', $prefix), '-_.');
+        $tag = ($prefix !== '' ? $prefix.'-' : '').$service->id;
+
+        if (mb_strlen($tag) < 3) {
+            $tag = 'srv-'.$tag;
+        }
+
+        return mb_substr($tag, 0, 100);
     }
 
     private function client(Server $server, int $timeout = 60): LinodeClient
@@ -1842,6 +1903,17 @@ final class LinodeModule extends AbstractServerModule implements
         $cfg = is_string($raw) ? json_decode($raw, true) : $raw;
 
         return is_array($cfg) ? $cfg : [];
+    }
+
+    /** The operating systems the product allows, or [] for all of them. */
+    private function allowedImages(Service $service): array
+    {
+        $raw = $this->productConfig($service)['linode_images'] ?? [];
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        return array_values(array_filter($raw, fn ($id) => is_string($id) && $this->looksLikeImageId($id)));
     }
 
     /**

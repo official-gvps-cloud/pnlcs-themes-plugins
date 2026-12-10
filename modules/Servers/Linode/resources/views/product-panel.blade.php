@@ -141,6 +141,19 @@
             @endif
         </div>
 
+        <div class="form-group" style="margin-bottom:10px;">
+            <label class="form-label" style="font-size:11px;">Operating systems the customer can choose <span style="color:#888;font-weight:400;">(none selected = every deployable image; deprecated and Kubernetes images are never listed)</span></label>
+            @if(!empty($images))
+            <select name="order_images[]" multiple size="8" class="form-control" style="font-size:12px;">
+                @foreach($images as $imageId => $imageLabel)
+                <option value="{{ $imageId }}" @selected(in_array((string) $imageId, (array) ($orderImages ?? []), true))>{{ $imageLabel }}</option>
+                @endforeach
+            </select>
+            @else
+            <input type="text" name="order_images_text" class="form-control" style="font-size:12px;" placeholder="linode/ubuntu24.04, ... (leave empty for all)">
+            @endif
+        </div>
+
         <div class="form-group" style="margin-bottom:0;">
             <label class="form-label" style="font-size:11px;">Backups price per month</label>
             <input type="number" step="0.01" min="0" name="order_backups_price" value="{{ number_format((float) ($orderBackupsPrice ?? 0), 2, '.', '') }}" class="form-control" style="font-size:12px;max-width:160px;">

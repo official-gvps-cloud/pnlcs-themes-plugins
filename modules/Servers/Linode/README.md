@@ -68,6 +68,7 @@ stores the rest in the product's `config_options`:
 | `linode_user_data` | Cloud-init user data |
 | `linode_firewall_id` | Linode Cloud Firewall id |
 | `linode_swap_size` | Swap size in MB |
+| `linode_images` | Operating systems allowed at checkout and reinstall (empty = all deployable) |
 
 Defaults for region, type and image can also be set per server; a product
 value wins over a server default.
@@ -103,6 +104,12 @@ this is the per-plan region restriction. Regions that cannot host the plan are
 marked in the list using Linode's own availability data, and a removed region
 is hidden from the order form while services that already bought it keep their
 record.
+
+The operating-system list works the same way: the multi-select sets which
+images the customer may order or reinstall (none selected = every deployable
+image). Deprecated images and Linode's public Kubernetes/LKE images are never
+offered, and a deprecated image saved earlier is dropped the next time the
+product is saved.
 
 The order answers are read when the instance is built: a supplied root
 password (at least 10 characters with letters and numbers) is used instead of
@@ -153,6 +160,10 @@ information.
 
 What cannot be whitelabelled: the IP addresses are the provider's, so whois
 and reverse DNS still point at the upstream network.
+
+Each instance is tagged with the server's **Instance tag prefix** and the
+service id. An empty prefix uses the brand slug (`gvps-42`); the old
+`pnlcs-service-` is just one possible explicit value.
 
 ### Retries and errors
 

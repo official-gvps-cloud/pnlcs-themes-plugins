@@ -67,7 +67,7 @@ final class LinodeCatalog
     /**
      * Deployable images: public distributions and the account's own images.
      *
-     * @return array<int, array{id: string, label: string, vendor: string, size: int, deprecated: bool}>
+     * @return array<int, array{id: string, label: string, vendor: string, size: int, deprecated: bool, is_public: bool}>
      */
     public function images(): array
     {
@@ -79,11 +79,30 @@ final class LinodeCatalog
                 'vendor' => (string) ($image['vendor'] ?? ''),
                 'size' => (int) ($image['size'] ?? 0),
                 'deprecated' => (bool) ($image['deprecated'] ?? false),
+                // Older API versions omit it; the linode/ namespace is public.
+                'is_public' => (bool) ($image['is_public'] ?? str_starts_with((string) ($image['id'] ?? ''), 'linode/')),
             ])
             ->filter(fn ($image) => $image['id'] !== '')
             ->sortBy('label')
             ->values()
             ->all();
+    }
+
+    /**
+     * The images a customer can actually deploy: available, not deprecated,
+     * and not one of Linode's public Kubernetes/LKE images (those belong to
+     * the managed service, not a VPS order). The account's own images are
+     * kept - the admin may have named them anything.
+     *
+     * @return array<int, array{id: string, label: string, vendor: string, size: int, deprecated: bool, is_public: bool}>
+     */
+    public function deployableImages(): array
+    {
+        return $this->memo['deployable_images'] ??= array_values(array_filter(
+            $this->images(),
+            fn ($image) => ! $image['deprecated']
+                && ! ($image['is_public'] && preg_match('/\b(kubernetes|kube|lke)\b/i', $image['id'].' '.$image['label']) === 1)
+        ));
     }
 
     /**
@@ -120,6 +139,19 @@ final class LinodeCatalog
     {
         return collect($this->images())
             ->mapWithKeys(fn ($image) => [$image['id'] => $image['label'].($image['deprecated'] ? ' (deprecated)' : '')])
+            ->all();
+    }
+
+    /**
+     * What a customer may be offered: no deprecated and no Kubernetes/LKE
+     * images.
+     *
+     * @return array<string, string> id => label
+     */
+    public function deployableImageOptions(): array
+    {
+        return collect($this->deployableImages())
+            ->mapWithKeys(fn ($image) => [$image['id'] => $image['label']])
             ->all();
     }
 
