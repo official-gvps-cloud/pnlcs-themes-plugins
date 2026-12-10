@@ -80,7 +80,7 @@ Create ordinary configurable options on the product with these option keys
 - `linode_region` (choices like `us-east|Newark, NJ`)
 - `linode_type` (choices like `g6-standard-2|Linode 4 GB`)
 - `linode_image` (choices like `linode/ubuntu24.04|Ubuntu 24.04`)
-- `linode_backups` (`0|No backups`, `1|Enable Linode backups` - price it)
+- `linode_backups` (`0|No backups`, `1|Enable backups` - price it)
 - `linode_private_ip` (`0|No private IP`, `1|Private IPv4`)
 
 The customer's choice wins over the product setting and the Package field.
@@ -130,12 +130,29 @@ provisioned twice, so PNLCS's retry queue is safe.
 
 ### Hostname
 
-The order form asks for no hostname, and none is needed. A service that has
-one names its instance with it (cleaned up to Linode's label rules: it starts
-with a letter, ends with a letter or digit, and never has two of `-`, `_`, `.`
-in a row). A service without one sends no label, and Linode names the instance
-itself, as it does for its own customers (`linode<id>`); the service then takes
-that name, so the service lists and the client's service page have one to show.
+A service with a hostname names its instance with it (cleaned up to the
+provider's label rules: it starts with a letter, ends with a letter or digit,
+and never has two of `-`, `_`, `.` in a row). Without one the module names the
+instance `{brand-slug}-{service id}` (for example `gvps-42`) - never the
+provider's own `linode<id>` name, because the customer sees this name. The
+service takes the instance's name, so the service lists and the client's
+service page have one to show.
+
+## Whitelabel
+
+The customer card and the module's emails use the **Customer-facing brand**
+from the server settings (Setup → Servers). Left empty, it uses the shop's
+company name, so customers see your brand rather than the upstream provider.
+
+What is kept out of the customer area: the provider's name in the card and
+mail copy, its Cloud Manager link, its image and plan ids (shown as catalog
+labels, and the reinstall form posts opaque tokens), its `linode<id>`
+instance names, and the provider name in its own API error text. The staff
+and admin screens still say Linode on purpose - that is the operator's
+information.
+
+What cannot be whitelabelled: the IP addresses are the provider's, so whois
+and reverse DNS still point at the upstream network.
 
 ### Retries and errors
 

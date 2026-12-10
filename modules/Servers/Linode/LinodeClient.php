@@ -35,7 +35,7 @@ final class LinodeClient
     public function call(string $method, string $path, array $body = [], array $query = []): array
     {
         if (! $this->configured()) {
-            return $this->failure(0, 'No Linode API token is configured for this server.');
+            return $this->failure(0, 'No API token is configured for this server.');
         }
 
         $url = rtrim($this->baseUrl, '/').'/'.ltrim($path, '/');
@@ -79,7 +79,7 @@ final class LinodeClient
         } catch (ConnectionException $e) {
             Log::warning('Linode API connection failed', ['path' => $path, 'reason' => $e->getMessage()]);
 
-            return $this->failure(0, 'Could not reach the Linode API. Check the server connection and try again.');
+            return $this->failure(0, 'Could not reach the API. Check the server connection and try again.');
         } catch (\Throwable $e) {
             Log::error('Linode API request failed', ['path' => $path, 'reason' => $e->getMessage()]);
 
@@ -170,15 +170,17 @@ final class LinodeClient
             ->implode('; ');
 
         if ($reason !== '') {
-            return $reason;
+            // The provider's own error text can name the provider; the
+            // customer sees this message, so it is said neutrally.
+            return preg_replace('/\b(?:linode|akamai)\b/i', 'server', $reason) ?? $reason;
         }
 
         return match ($status) {
-            401 => 'The Linode API token is invalid or expired.',
-            403 => 'The Linode API token does not have permission for this action.',
-            404 => 'The Linode resource was not found.',
-            429 => 'The Linode API rate limit was reached. Try again shortly.',
-            default => "Linode API returned HTTP {$status}.",
+            401 => 'The API token is invalid or expired.',
+            403 => 'The API token does not have permission for this action.',
+            404 => 'The resource was not found.',
+            429 => 'The API rate limit was reached. Try again shortly.',
+            default => "The API returned HTTP {$status}.",
         };
     }
 

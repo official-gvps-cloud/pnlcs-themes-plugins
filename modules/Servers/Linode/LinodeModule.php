@@ -70,13 +70,15 @@ final class LinodeModule extends AbstractServerModule implements
 
     /**
      * Checkout custom fields the Linode product page can create: the input
-     * key on the product form, and the PNLCS product field it maps to.
+     * key on the product form, the name the customer sees (PNLCS shows the
+     * field's own name), and the old provider-prefixed name still read from
+     * fields created by earlier versions.
      */
     private const ORDER_FIELDS = [
-        'hostname' => ['name' => 'linode_hostname', 'label' => 'Hostname', 'type' => 'text', 'hint' => 'The name given to the instance. When empty, the service domain is used.'],
-        'root_password' => ['name' => 'linode_root_password', 'label' => 'Root password', 'type' => 'text', 'hint' => 'Leave empty to have one generated.'],
-        'ssh_keys' => ['name' => 'linode_ssh_keys', 'label' => 'SSH public keys', 'type' => 'textarea', 'hint' => 'One key per line.'],
-        'user_data' => ['name' => 'linode_user_data', 'label' => 'Cloud-init user data', 'type' => 'textarea', 'hint' => 'Advanced: cloud-config run on first boot.'],
+        'hostname' => ['name' => 'Hostname', 'legacy' => 'linode_hostname', 'type' => 'text', 'hint' => 'The name given to the instance. When empty, the service domain is used.'],
+        'root_password' => ['name' => 'Root password', 'legacy' => 'linode_root_password', 'type' => 'text', 'hint' => 'Leave empty to have one generated.'],
+        'ssh_keys' => ['name' => 'SSH public keys', 'legacy' => 'linode_ssh_keys', 'type' => 'textarea', 'hint' => 'One key per line.'],
+        'user_data' => ['name' => 'Cloud-init user data', 'legacy' => 'linode_user_data', 'type' => 'textarea', 'hint' => 'Advanced: cloud-config run on first boot.'],
     ];
 
     /** Configurable options the Linode product page can create. */
@@ -89,6 +91,9 @@ final class LinodeModule extends AbstractServerModule implements
 
     /** Pricing columns, with the months each covers. */
     private const PRICE_MONTHS = ['monthly' => 1, 'quarterly' => 3, 'semiannually' => 6, 'annually' => 12, 'biennially' => 24, 'triennially' => 36];
+
+    /** Salt for the opaque image values the customer form posts. */
+    private const IMAGE_TOKEN_KEY = 'pnlcs-image-token';
 
     public function getModuleName(): string
     {
@@ -170,6 +175,7 @@ final class LinodeModule extends AbstractServerModule implements
             ['name' => 'default_type', 'label' => 'Default instance type', 'type' => 'text', 'default' => 'g6-nanode-1', 'description' => 'Used when the product has no Package selected. Example: g6-nanode-1', 'placeholder' => 'g6-nanode-1'],
             ['name' => 'default_image', 'label' => 'Default image', 'type' => 'text', 'default' => 'linode/ubuntu24.04', 'description' => 'A Linode image id — the version is separated by a dot (linode/ubuntu24.04), never a dash.', 'placeholder' => 'linode/ubuntu24.04'],
             ['name' => 'migration_type', 'label' => 'Resize migration', 'type' => 'select', 'options' => ['cold' => 'Cold (power off during resize)', 'warm' => 'Warm (live, where the plan allows)'], 'default' => 'cold'],
+            ['name' => 'brand_name', 'label' => 'Customer-facing brand', 'type' => 'text', 'default' => '', 'description' => 'Shown to customers instead of the provider name. Leave empty to use your company name.', 'placeholder' => 'Cloud VPS'],
         ];
     }
 
@@ -243,7 +249,7 @@ final class LinodeModule extends AbstractServerModule implements
         return collect($catalog->types())
             ->map(fn ($type) => [
                 'id' => $type['id'],
-                'name' => sprintf('%s (%d vCPU, %s RAM, $%s/mo)', $type['label'], $type['vcpus'], $catalog->memoryLabel($type['memory']), number_format($type['monthly'], 2)),
+                'name' => sprintf('%s (%d vCPU, %s RAM, $%s/mo)', $this->withoutProviderName($type['label']), $type['vcpus'], $catalog->memoryLabel($type['memory']), number_format($type['monthly'], 2)),
             ])
             ->values()
             ->all();
@@ -267,17 +273,17 @@ final class LinodeModule extends AbstractServerModule implements
     {
         $server = $this->getServer($service);
         if (! $server) {
-            return $this->fail('No Linode server is configured for this product.', 'NO_SERVER', false);
+            return $this->fail('No server is configured for this product.', 'NO_SERVER', false);
         }
 
         $api = $this->client($server);
         if (! $api->configured()) {
-            return $this->fail('The Linode server has no API token. Add one under Setup → Servers.', 'NO_TOKEN', false);
+            return $this->fail('The server has no API token. Add one under Setup → Servers.', 'NO_TOKEN', false);
         }
 
         $existing = $this->getModuleData($service);
         if (! empty($existing['linode_id'])) {
-            return $this->ok($service, 'Linode instance already provisioned.', ['linode_id' => (int) $existing['linode_id']]);
+            return $this->ok($service, 'Instance already provisioned.', ['linode_id' => (int) $existing['linode_id']]);
         }
 
         $cfg = $this->productConfig($service);
@@ -298,19 +304,21 @@ final class LinodeModule extends AbstractServerModule implements
         $image = $this->pick([$opts, $cfg], self::IMAGE_KEYS, (string) $server->setting('default_image', 'linode/ubuntu24.04'));
 
         if ($region === '' || $type === '' || $image === '') {
-            return $this->fail('The product needs a Linode region, instance type (Package) and image.', 'MISSING_PLAN', false);
+            return $this->fail('The product needs a region, instance type (Package) and image.', 'MISSING_PLAN', false);
         }
 
         // The order form asks for the hostname when the product offers that
         // question. One that was given names the instance; without one no
         // label is sent and Linode names the instance itself, as it does for
         // its own customers.
-        $hostname = trim((string) ($order['linode_hostname'] ?? $service->domain));
-        $label = $hostname !== '' ? $this->safeLabel($hostname) : '';
+        $hostname = trim((string) ($order['hostname'] ?? $service->domain));
+        // Never let the provider name the instance "linode<id>": the customer
+        // sees this name, so it comes from the brand.
+        $label = $this->safeLabel($hostname !== '' ? $hostname : $this->brandSlug($server).'-'.$service->id);
 
         // The root password: the customer's own when they chose one on the
         // order form, otherwise a strong generated one.
-        $rootPassword = trim((string) ($order['linode_root_password'] ?? ''));
+        $rootPassword = trim((string) ($order['root_password'] ?? ''));
         if ($rootPassword !== '' && ! $this->passwordLooksValid($rootPassword)) {
             return $this->fail('The root password from the order needs at least 10 characters with letters and numbers.', 'WEAK_PASSWORD', false);
         }
@@ -332,7 +340,7 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         $sshKeys = $this->sshKeys($cfg);
-        foreach ($this->sshKeyLines((string) ($order['linode_ssh_keys'] ?? '')) as $line) {
+        foreach ($this->sshKeyLines((string) ($order['ssh_keys'] ?? '')) as $line) {
             if (! in_array($line, $sshKeys, true)) {
                 $sshKeys[] = $line;
             }
@@ -355,7 +363,7 @@ final class LinodeModule extends AbstractServerModule implements
             $payload['private_ip'] = true;
         }
 
-        $userData = trim((string) ($order['linode_user_data'] ?? ''));
+        $userData = trim((string) ($order['user_data'] ?? ''));
         if ($userData === '') {
             $userData = trim((string) ($cfg['linode_user_data'] ?? ''));
         }
@@ -374,7 +382,7 @@ final class LinodeModule extends AbstractServerModule implements
             $this->logModule($service, 'create', $this->safeRequest($payload), $result);
 
             return $this->fail(
-                'Linode instance creation failed: '.$result['error'],
+                'Instance creation failed: '.$result['error'],
                 $this->errorCodeFor($result),
                 $this->isRetryableStatus($result['status']),
                 $result['retry_after'] ?? null,
@@ -384,7 +392,7 @@ final class LinodeModule extends AbstractServerModule implements
         $instance = is_array($result['data']) ? $result['data'] : [];
         $id = (int) ($instance['id'] ?? 0);
         if ($id <= 0) {
-            return $this->fail('Linode accepted the request but returned no instance id.', 'NO_INSTANCE_ID', true);
+            return $this->fail('The API accepted the request but returned no instance id.', 'NO_INSTANCE_ID', true);
         }
 
         $specs = (array) ($instance['specs'] ?? []);
@@ -424,11 +432,11 @@ final class LinodeModule extends AbstractServerModule implements
 
         // The checkout password now lives on the service, encrypted: the
         // plain-text order answer must not linger (or show on the page).
-        $this->forgetOrderValue($service, 'linode_root_password');
+        $this->forgetOrderValue($service, 'root_password');
 
         $this->logModule($service, 'create', $this->safeRequest($payload), $result);
 
-        $out = $this->ok($service, 'Linode instance created.', [
+        $out = $this->ok($service, 'Instance created.', [
             'linode_id' => $id,
             'ipv4' => $ipv4,
             'region' => $region,
@@ -449,12 +457,12 @@ final class LinodeModule extends AbstractServerModule implements
     {
         $server = $this->getServer($service);
         if (! $server) {
-            return $this->fail('No Linode server is configured.', 'NO_SERVER', false);
+            return $this->fail('No server is configured.', 'NO_SERVER', false);
         }
 
         $id = $this->instanceId($service);
         if ($id === null) {
-            return $this->fail('This service has no Linode instance id.', 'NO_INSTANCE', false);
+            return $this->fail('This service has no instance id.', 'NO_INSTANCE', false);
         }
 
         $api = $this->client($server);
@@ -463,31 +471,31 @@ final class LinodeModule extends AbstractServerModule implements
         if ($status !== null && in_array($status, self::OFFLINE_STATUSES, true)) {
             $service->update(['status' => 'suspended', 'suspension_date' => now(), 'suspension_reason' => $reason]);
 
-            return $this->ok($service, 'Linode instance is already stopped (suspended).');
+            return $this->ok($service, 'Instance is already stopped (suspended).');
         }
 
         $result = $api->post("linode/instances/{$id}/shutdown");
         $this->logModule($service, 'suspend', [], $result);
         if (! $result['ok']) {
-            return $this->fail('Linode shutdown failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+            return $this->fail('Shutdown failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $service->update(['status' => 'suspended', 'suspension_date' => now(), 'suspension_reason' => $reason]);
         $this->setModuleData($service, ['linode_status' => 'shutting_down']);
 
-        return $this->ok($service, 'Linode instance shut down (suspended).');
+        return $this->ok($service, 'Instance shut down (suspended).');
     }
 
     public function unsuspend(Service $service): array
     {
         $server = $this->getServer($service);
         if (! $server) {
-            return $this->fail('No Linode server is configured.', 'NO_SERVER', false);
+            return $this->fail('No server is configured.', 'NO_SERVER', false);
         }
 
         $id = $this->instanceId($service);
         if ($id === null) {
-            return $this->fail('This service has no Linode instance id.', 'NO_INSTANCE', false);
+            return $this->fail('This service has no instance id.', 'NO_INSTANCE', false);
         }
 
         $api = $this->client($server);
@@ -496,33 +504,33 @@ final class LinodeModule extends AbstractServerModule implements
         if ($status !== null && in_array($status, ['running', 'booting', 'provisioning', 'rebooting'], true)) {
             $service->update(['status' => 'active', 'suspension_date' => null, 'suspension_reason' => null]);
 
-            return $this->ok($service, 'Linode instance is already running (unsuspended).');
+            return $this->ok($service, 'Instance is already running (unsuspended).');
         }
 
         $result = $api->post("linode/instances/{$id}/boot");
         $this->logModule($service, 'unsuspend', [], $result);
         if (! $result['ok']) {
-            return $this->fail('Linode boot failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+            return $this->fail('Boot failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $service->update(['status' => 'active', 'suspension_date' => null, 'suspension_reason' => null]);
         $this->setModuleData($service, ['linode_status' => 'booting']);
 
-        return $this->ok($service, 'Linode instance booted (unsuspended).');
+        return $this->ok($service, 'Instance booted (unsuspended).');
     }
 
     public function terminate(Service $service): array
     {
         $server = $this->getServer($service);
         if (! $server) {
-            return $this->fail('No Linode server is configured.', 'NO_SERVER', false);
+            return $this->fail('No server is configured.', 'NO_SERVER', false);
         }
 
         $id = $this->instanceId($service);
         if ($id === null) {
             $service->forceFill(['status' => 'terminated', 'termination_date' => now()])->save();
 
-            return $this->ok($service, 'No Linode instance to delete; service marked terminated.');
+            return $this->ok($service, 'No instance to delete; service marked terminated.');
         }
 
         $result = $this->client($server)->delete("linode/instances/{$id}");
@@ -530,7 +538,7 @@ final class LinodeModule extends AbstractServerModule implements
 
         // A 404 means the instance is already gone: the wanted end state.
         if (! $result['ok'] && $result['status'] !== 404) {
-            return $this->fail('Linode deletion failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+            return $this->fail('Deletion failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $service->forceFill([
@@ -539,7 +547,7 @@ final class LinodeModule extends AbstractServerModule implements
             'module_data' => [],
         ])->save();
 
-        return $this->ok($service, $result['status'] === 404 ? 'Linode instance was already deleted.' : 'Linode instance deleted.');
+        return $this->ok($service, $result['status'] === 404 ? 'Instance was already deleted.' : 'Instance deleted.');
     }
 
     /**
@@ -553,40 +561,40 @@ final class LinodeModule extends AbstractServerModule implements
     {
         $server = $this->getServer($service);
         if (! $server) {
-            return $this->fail('No Linode server is configured.', 'NO_SERVER', false);
+            return $this->fail('No server is configured.', 'NO_SERVER', false);
         }
 
         $id = $this->instanceId($service);
         if ($id === null) {
-            return $this->fail('This service has no Linode instance id.', 'NO_INSTANCE', false);
+            return $this->fail('This service has no instance id.', 'NO_INSTANCE', false);
         }
 
         if (mb_strlen($newPassword) < 7) {
-            return $this->fail('The Linode root credential must be at least 7 characters.', 'WEAK_PASSWORD', false);
+            return $this->fail('The root password must be at least 7 characters.', 'WEAK_PASSWORD', false);
         }
 
         $result = $this->client($server)->post("linode/instances/{$id}/password", ['root_pass' => $newPassword]);
         $this->logModule($service, 'changePassword', [], $result);
         if (! $result['ok']) {
-            return $this->fail('Linode password reset failed: '.$result['error'].' (a rebuild from the image is the only other way, and it wipes the disk)', $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+            return $this->fail('Password reset failed: '.$result['error'].' (a rebuild from the image is the only other way, and it wipes the disk)', $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $service->password = $newPassword;
         $service->save();
 
-        return $this->ok($service, 'Linode root password changed.');
+        return $this->ok($service, 'Root password changed.');
     }
 
     public function changePackage(Service $service, array $newPackage): array
     {
         $server = $this->getServer($service);
         if (! $server) {
-            return $this->fail('No Linode server is configured.', 'NO_SERVER', false);
+            return $this->fail('No server is configured.', 'NO_SERVER', false);
         }
 
         $id = $this->instanceId($service);
         if ($id === null) {
-            return $this->fail('This service has no Linode instance id.', 'NO_INSTANCE', false);
+            return $this->fail('This service has no instance id.', 'NO_INSTANCE', false);
         }
 
         $cfg = $newPackage;
@@ -603,7 +611,7 @@ final class LinodeModule extends AbstractServerModule implements
             $type = $this->pick([$cfg], self::TYPE_KEYS, '');
         }
         if ($type === '') {
-            return $this->fail('The new package has no Linode instance type (choose one in the Package field).', 'NO_TYPE', false);
+            return $this->fail('The new package has no instance type (choose one in the Package field).', 'NO_TYPE', false);
         }
 
         $migration = (string) $server->setting('migration_type', 'cold');
@@ -615,12 +623,12 @@ final class LinodeModule extends AbstractServerModule implements
         ]);
         $this->logModule($service, 'changePackage', ['type' => $type], $result);
         if (! $result['ok']) {
-            return $this->fail('Linode resize failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+            return $this->fail('Resize failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $this->setModuleData($service, ['linode_type' => $type]);
 
-        return $this->ok($service, 'Linode instance resize started.');
+        return $this->ok($service, 'Instance resize started.');
     }
 
     /**
@@ -695,7 +703,7 @@ final class LinodeModule extends AbstractServerModule implements
      */
     public function renew(Service $service): array
     {
-        return $this->ok($service, 'Linode instance continues into the new billing period.');
+        return $this->ok($service, 'The instance continues into the new billing period.');
     }
 
     // ─────────────────────────── usage provider ───────────────────────────
@@ -788,10 +796,10 @@ final class LinodeModule extends AbstractServerModule implements
         $status = (string) ($this->getModuleData($service)['linode_status'] ?? '');
 
         $buttons = $this->buttonsForStatus($status);
-        $buttons['linodeRefresh'] = 'Refresh status';
+        $buttons['serverRefresh'] = 'Refresh status';
 
         if ($status !== '' && ! in_array($status, self::BUSY_STATUSES, true)) {
-            $buttons['linodeRescue'] = 'Rescue mode';
+            $buttons['serverRescue'] = 'Rescue mode';
         }
 
         return $buttons;
@@ -814,14 +822,32 @@ final class LinodeModule extends AbstractServerModule implements
 
     public function clientAreaPanel(Service $service): ?Htmlable
     {
-        // The reinstall form lists the same images the product form does. A
-        // cold cache with Linode unreachable falls back to the text input.
-        $images = [];
+        // The card names regions, plans and images as the customer knows
+        // them; the reinstall form lists the same images the product form
+        // does. A cold cache with the API unreachable falls back to ids.
+        $catalog = ['regions' => [], 'types' => [], 'images' => []];
         if ($service->server !== null) {
-            $images = $this->catalog($service->server, 5)['images'] ?? [];
+            $catalog = $this->catalog($service->server, 5) + $catalog;
         }
 
-        return $this->panel('client-panel.blade.php', $service, ['images' => $images]);
+        // The image select posts an opaque token, never the provider's id.
+        $images = [];
+        foreach ($catalog['images'] as $id => $label) {
+            $images[$this->imageToken((string) $id)] = $this->withoutProviderName((string) $label);
+        }
+
+        $currentImage = (string) ($this->getModuleData($service)['linode_image'] ?? '');
+        $currentImageToken = $currentImage !== '' ? $this->imageToken($currentImage) : '';
+        if ($currentImageToken !== '' && ! isset($images[$currentImageToken])) {
+            $images = [$currentImageToken => $this->imageLabel($currentImage, $catalog['images'])] + $images;
+        }
+
+        return $this->panel('client-panel.blade.php', $service, [
+            'regions' => $catalog['regions'],
+            'types' => array_map(fn ($label) => $this->withoutProviderName((string) $label), $catalog['types']),
+            'images' => $images,
+            'currentImageToken' => $currentImageToken,
+        ]);
     }
 
     /**
@@ -845,31 +871,31 @@ final class LinodeModule extends AbstractServerModule implements
 
     // ─────────────────────────── customer/staff buttons ───────────────────────────
 
-    public function linodeBoot(Service $service): array
+    public function serverBoot(Service $service): array
     {
-        return $this->power($service, 'boot', 'Linode instance booted.');
+        return $this->power($service, 'boot', 'Instance booted.');
     }
 
-    public function linodeShutdown(Service $service): array
+    public function serverShutdown(Service $service): array
     {
-        return $this->power($service, 'shutdown', 'Linode instance shut down.');
+        return $this->power($service, 'shutdown', 'Instance shut down.');
     }
 
-    public function linodeReboot(Service $service): array
+    public function serverReboot(Service $service): array
     {
-        return $this->power($service, 'reboot', 'Linode instance reboot started.');
+        return $this->power($service, 'reboot', 'Instance reboot started.');
     }
 
     /**
      * Linode keeps one manual snapshot per instance: a new one replaces the
      * previous.
      */
-    public function linodeSnapshot(Service $service): array
+    public function serverSnapshot(Service $service): array
     {
         $server = $this->getServer($service);
         $id = $this->instanceId($service);
         if (! $server || $id === null) {
-            return $this->fail('This service has no Linode instance to snapshot.', 'NO_INSTANCE', false);
+            return $this->fail('This service has no instance to snapshot.', 'NO_INSTANCE', false);
         }
 
         $api = $this->client($server);
@@ -878,14 +904,14 @@ final class LinodeModule extends AbstractServerModule implements
         // API's refusal is a raw error a customer cannot act on.
         $instance = $api->get("linode/instances/{$id}");
         if ($instance['ok'] && ($instance['data']['backups']['enabled'] ?? false) === false) {
-            return $this->fail('Backups are not enabled for this instance, so Linode cannot take a snapshot. Ask support to enable Linode backups.', 'BACKUPS_DISABLED', false);
+            return $this->fail('Backups are not enabled for this instance, so a snapshot cannot be taken. Ask support to enable backups.', 'BACKUPS_DISABLED', false);
         }
 
         $label = 'pnlcs-'.now()->format('Ymd-His');
         $result = $api->post("linode/instances/{$id}/backups", ['label' => $label]);
-        $this->logModule($service, 'linodeSnapshot', ['label' => $label], $result);
+        $this->logModule($service, 'serverSnapshot', ['label' => $label], $result);
         if (! $result['ok']) {
-            return $this->fail('Linode snapshot failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+            return $this->fail('Snapshot failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         return $this->ok($service, 'Snapshot '.$label.' started. It replaces any previous snapshot.');
@@ -896,18 +922,18 @@ final class LinodeModule extends AbstractServerModule implements
      * refresh is the way out of a stale status (the card hides actions while
      * the recorded status is "provisioning"); the usage poll uses it too.
      */
-    public function linodeRefresh(Service $service): array
+    public function serverRefresh(Service $service): array
     {
         $server = $this->getServer($service);
         $id = $this->instanceId($service);
         if (! $server || $id === null) {
-            return $this->fail('This service has no Linode instance.', 'NO_INSTANCE', false);
+            return $this->fail('This service has no instance.', 'NO_INSTANCE', false);
         }
 
         $result = $this->client($server)->get("linode/instances/{$id}");
-        $this->logModule($service, 'linodeRefresh', [], $result);
+        $this->logModule($service, 'serverRefresh', [], $result);
         if (! $result['ok']) {
-            return $this->fail('Could not read the Linode instance: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+            return $this->fail('Could not read the instance: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $this->syncInstance($service, (array) $result['data']);
@@ -920,12 +946,12 @@ final class LinodeModule extends AbstractServerModule implements
      * Linode's naming rules, so the customer's input is cleaned the same way
      * an order's hostname is.
      */
-    public function linodeRename(Service $service): array
+    public function serverRename(Service $service): array
     {
         $server = $this->getServer($service);
         $id = $this->instanceId($service);
         if (! $server || $id === null) {
-            return $this->fail('This service has no Linode instance.', 'NO_INSTANCE', false);
+            return $this->fail('This service has no instance.', 'NO_INSTANCE', false);
         }
 
         $raw = trim((string) request()->input('new_hostname', ''));
@@ -937,9 +963,9 @@ final class LinodeModule extends AbstractServerModule implements
         $old = (string) ($this->getModuleData($service)['linode_label'] ?? '');
 
         $result = $this->client($server)->call('PUT', "linode/instances/{$id}", ['label' => $label]);
-        $this->logModule($service, 'linodeRename', ['label' => $label], $result);
+        $this->logModule($service, 'serverRename', ['label' => $label], $result);
         if (! $result['ok']) {
-            return $this->fail('Linode rename failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+            return $this->fail('Rename failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $this->setModuleData($service, ['linode_label' => $label]);
@@ -950,7 +976,7 @@ final class LinodeModule extends AbstractServerModule implements
             $service->update(['domain' => $label]);
         }
 
-        return $this->ok($service, 'Hostname changed to '.$label.($label !== $raw ? ' (Linode naming rules applied).' : '.'));
+        return $this->ok($service, 'Hostname changed to '.$label.($label !== $raw ? ' (the hostname was adjusted to the allowed characters).' : '.'));
     }
 
     /**
@@ -959,12 +985,12 @@ final class LinodeModule extends AbstractServerModule implements
      * checked before the API call rather than leaving the customer with a
      * password that was never set.
      */
-    public function linodePassword(Service $service): array
+    public function serverPassword(Service $service): array
     {
         $server = $this->getServer($service);
         $id = $this->instanceId($service);
         if (! $server || $id === null) {
-            return $this->fail('This service has no Linode instance.', 'NO_INSTANCE', false);
+            return $this->fail('This service has no instance.', 'NO_INSTANCE', false);
         }
 
         $password = (string) request()->input('new_password', '');
@@ -975,12 +1001,12 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         if (! $this->passwordLooksValid($password)) {
-            return $this->fail('Use at least 10 characters with letters and numbers (Linode also checks the password strength).', 'WEAK_PASSWORD', false);
+            return $this->fail('Use at least 10 characters with letters and numbers.', 'WEAK_PASSWORD', false);
         }
 
         $status = $this->instanceStatus($this->client($server), $id);
         if ($status !== null && ! in_array($status, self::OFFLINE_STATUSES, true)) {
-            return $this->fail('Shut the instance down first: Linode applies a root password reset only while it is powered off.', 'INSTANCE_RUNNING', false);
+            return $this->fail('Shut the instance down first: a root password reset is applied only while the instance is powered off.', 'INSTANCE_RUNNING', false);
         }
 
         return $this->changePassword($service, $password);
@@ -990,12 +1016,12 @@ final class LinodeModule extends AbstractServerModule implements
      * Put the last manual snapshot back on the instance. It overwrites the
      * disks, so the customer types the server name to confirm.
      */
-    public function linodeRestore(Service $service): array
+    public function serverRestore(Service $service): array
     {
         $server = $this->getServer($service);
         $id = $this->instanceId($service);
         if (! $server || $id === null) {
-            return $this->fail('This service has no Linode instance.', 'NO_INSTANCE', false);
+            return $this->fail('This service has no instance.', 'NO_INSTANCE', false);
         }
 
         if (! $this->typedConfirmationMatches($service)) {
@@ -1005,7 +1031,7 @@ final class LinodeModule extends AbstractServerModule implements
         $api = $this->client($server);
 
         $backups = $api->get("linode/instances/{$id}/backups");
-        $this->logModule($service, 'linodeRestore', [], $backups);
+        $this->logModule($service, 'serverRestore', [], $backups);
         if (! $backups['ok']) {
             return $this->fail('Could not read the instance backups: '.$backups['error'], $this->errorCodeFor($backups), $this->isRetryableStatus($backups['status']), $backups['retry_after'] ?? null);
         }
@@ -1019,9 +1045,9 @@ final class LinodeModule extends AbstractServerModule implements
             'linode_id' => $id,
             'overwrite' => true,
         ]);
-        $this->logModule($service, 'linodeRestore', ['backup_id' => (int) $snapshot['id']], $result);
+        $this->logModule($service, 'serverRestore', ['backup_id' => (int) $snapshot['id']], $result);
         if (! $result['ok']) {
-            return $this->fail('Linode restore failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+            return $this->fail('Restore failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $this->setModuleData($service, ['linode_status' => 'rebooting']);
@@ -1033,23 +1059,23 @@ final class LinodeModule extends AbstractServerModule implements
      * Boot into Linode's rescue environment (Finnix). The customer leaves it
      * by rebooting.
      */
-    public function linodeRescue(Service $service): array
+    public function serverRescue(Service $service): array
     {
         $server = $this->getServer($service);
         $id = $this->instanceId($service);
         if (! $server || $id === null) {
-            return $this->fail('This service has no Linode instance.', 'NO_INSTANCE', false);
+            return $this->fail('This service has no instance.', 'NO_INSTANCE', false);
         }
 
         $result = $this->client($server)->post("linode/instances/{$id}/rescue");
-        $this->logModule($service, 'linodeRescue', [], $result);
+        $this->logModule($service, 'serverRescue', [], $result);
         if (! $result['ok']) {
-            return $this->fail('Linode rescue mode failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+            return $this->fail('Recovery mode failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $this->setModuleData($service, ['linode_status' => 'rebooting']);
 
-        return $this->ok($service, 'Rescue mode is booting (Finnix). Connect over SSH with your root key, then reboot to return to your normal system.');
+        return $this->ok($service, 'Recovery mode is booting. Connect over SSH with your root key, then reboot to return to your normal system.');
     }
 
     /**
@@ -1057,12 +1083,12 @@ final class LinodeModule extends AbstractServerModule implements
      * customer types the server name to confirm, and the new root password is
      * mailed rather than shown where it would be logged.
      */
-    public function linodeRebuild(Service $service): array
+    public function serverRebuild(Service $service): array
     {
         $server = $this->getServer($service);
         $id = $this->instanceId($service);
         if (! $server || $id === null) {
-            return $this->fail('This service has no Linode instance.', 'NO_INSTANCE', false);
+            return $this->fail('This service has no instance.', 'NO_INSTANCE', false);
         }
 
         if (! $this->typedConfirmationMatches($service)) {
@@ -1071,19 +1097,36 @@ final class LinodeModule extends AbstractServerModule implements
 
         $data = $this->getModuleData($service);
 
-        $image = trim((string) request()->input('image', ''));
-        if ($image === '') {
-            $image = (string) ($data['linode_image'] ?? '');
+        $posted = trim((string) request()->input('image', ''));
+        $recorded = (string) ($data['linode_image'] ?? '');
+
+        if ($posted !== '' && str_contains($posted, '/')) {
+            // API callers still send the image id itself.
+            $image = $posted;
+        } elseif ($posted !== '') {
+            // The form posts an opaque token; resolve it against the catalog
+            // and the image the service already runs.
+            $candidates = array_merge(
+                $recorded !== '' ? [$recorded] : [],
+                array_keys($this->catalog($server, 5)['images'] ?? [])
+            );
+            $image = $this->imageFromToken($posted, array_values(array_unique($candidates))) ?? '';
+            if ($image === '') {
+                return $this->fail('Choose an operating system from the list.', 'INVALID_IMAGE', false);
+            }
+        } else {
+            $image = $recorded;
         }
+
         if (! $this->looksLikeImageId($image)) {
-            return $this->fail('Choose a valid Linode image id (example: linode/ubuntu24.04).', 'INVALID_IMAGE', false);
+            return $this->fail('Choose a valid operating system.', 'INVALID_IMAGE', false);
         }
 
         $password = (string) request()->input('new_password', '');
         if ($password === '') {
             $password = Str::password(24);
         } elseif (! $this->passwordLooksValid($password)) {
-            return $this->fail('Use at least 10 characters with letters and numbers (Linode also checks the password strength).', 'WEAK_PASSWORD', false);
+            return $this->fail('Use at least 10 characters with letters and numbers.', 'WEAK_PASSWORD', false);
         }
 
         $payload = ['image' => $image, 'root_pass' => $password, 'booted' => true];
@@ -1094,9 +1137,9 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         $result = $this->client($server)->post("linode/instances/{$id}/rebuild", $payload);
-        $this->logModule($service, 'linodeRebuild', $this->safeRequest($payload), $result);
+        $this->logModule($service, 'serverRebuild', $this->safeRequest($payload), $result);
         if (! $result['ok']) {
-            return $this->fail('Linode reinstall failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+            return $this->fail('Reinstall failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $service->password = $password;
@@ -1138,7 +1181,9 @@ final class LinodeModule extends AbstractServerModule implements
         // What the order form already offers for this product.
         $orderFields = [];
         foreach (self::ORDER_FIELDS as $key => $field) {
-            $orderFields[$key] = CustomField::productFields((int) $product->id)->where('field_name', $field['name'])->exists();
+            $orderFields[$key] = CustomField::productFields((int) $product->id)
+                ->whereIn('field_name', [$field['name'], $field['legacy']])
+                ->exists();
         }
 
         $orderOptions = [];
@@ -1262,8 +1307,9 @@ final class LinodeModule extends AbstractServerModule implements
 
     /**
      * The checkout questions ticked on the product page, as ordinary PNLCS
-     * product custom fields. They are the module's own namespaced fields
-     * (linode_*), so unticking removes the question and its answers.
+     * product custom fields. They are named for the customer ("Root
+     * password"), and an older provider-prefixed field is renamed to that name
+     * when it is found. Unticking removes the question and its answers.
      *
      * @param  array<string, mixed>  $input
      */
@@ -1271,22 +1317,36 @@ final class LinodeModule extends AbstractServerModule implements
     {
         foreach (self::ORDER_FIELDS as $key => $field) {
             $wanted = filter_var($input['order_field_'.$key] ?? false, FILTER_VALIDATE_BOOLEAN);
-            $existing = CustomField::productFields((int) $product->id)->where('field_name', $field['name'])->first();
 
-            if ($wanted && $existing === null) {
-                CustomField::create([
-                    'type' => 'product',
-                    'rel_id' => $product->id,
-                    'field_name' => $field['name'],
-                    'field_type' => $field['type'],
-                    'description' => $field['hint'],
-                    'admin_only' => false,
-                    'required' => false,
-                    'sort_order' => 100,
-                ]);
-            } elseif (! $wanted && $existing !== null) {
-                CustomFieldValue::where('field_id', $existing->id)->delete();
-                $existing->delete();
+            $existing = CustomField::productFields((int) $product->id)
+                ->whereIn('field_name', [$field['name'], $field['legacy']])
+                ->orderBy('id')
+                ->get();
+
+            if ($wanted) {
+                if ($existing->isEmpty()) {
+                    CustomField::create([
+                        'type' => 'product',
+                        'rel_id' => $product->id,
+                        'field_name' => $field['name'],
+                        'field_type' => $field['type'],
+                        'description' => $field['hint'],
+                        'admin_only' => false,
+                        'required' => false,
+                        'sort_order' => 100,
+                    ]);
+                } elseif (! $existing->contains('field_name', $field['name'])) {
+                    // The provider-prefixed name created by an earlier version
+                    // is the same question; give it the customer-facing name.
+                    $existing->first()->update(['field_name' => $field['name']]);
+                }
+
+                continue;
+            }
+
+            foreach ($existing as $old) {
+                CustomFieldValue::where('field_id', $old->id)->delete();
+                $old->delete();
             }
         }
     }
@@ -1361,7 +1421,7 @@ final class LinodeModule extends AbstractServerModule implements
                 'image' => $imageChoices,
                 'backups' => [
                     '0' => ['label' => 'No backups', 'monthly' => 0.0],
-                    '1' => ['label' => 'Enable Linode backups', 'monthly' => $backupsPrice],
+                    '1' => ['label' => 'Enable backups', 'monthly' => $backupsPrice],
                 ],
                 'private_ip' => [
                     '0' => ['label' => 'No private IP', 'monthly' => 0.0],
@@ -1487,6 +1547,7 @@ final class LinodeModule extends AbstractServerModule implements
             'data' => $data,
             'actions' => $this->clientActionSpecs($service),
             'confirmWord' => $this->confirmationWord($service),
+            'brand' => $this->brandName($service->server),
         ], $extra))->render());
     }
 
@@ -1554,6 +1615,36 @@ final class LinodeModule extends AbstractServerModule implements
         return $server !== null ? (string) $server->setting('default_type', 'g6-nanode-1') : '';
     }
 
+    /**
+     * The name customers see: the server's brand setting, then the shop's
+     * company name, then a neutral fallback. Staff pages keep "Linode".
+     */
+    private function brandName(?Server $server = null): string
+    {
+        $configured = trim((string) ($server?->setting('brand_name', '') ?? ''));
+        if ($configured !== '') {
+            return $configured;
+        }
+
+        $company = function_exists('company_name') ? trim(company_name()) : '';
+
+        return $company !== '' ? $company : 'Cloud VPS';
+    }
+
+    /** The brand as a hostname-safe slug: "GVPS Cloud" -> "gvps-cloud". */
+    private function brandSlug(?Server $server = null): string
+    {
+        $slug = strtolower(preg_replace('/[^A-Za-z0-9]+/', '-', $this->brandName($server)) ?? '');
+
+        return trim($slug, '-') ?: 'vps';
+    }
+
+    /** A provider label without the provider's name ("Linode 4 GB" -> "4 GB"). */
+    private function withoutProviderName(string $label): string
+    {
+        return trim(preg_replace('/^Linode\s+/i', '', $label) ?? $label);
+    }
+
     private function client(Server $server, int $timeout = 60): LinodeClient
     {
         return new LinodeClient((string) ($server->access_hash ?? ''), LinodeClient::BASE_URL, $timeout);
@@ -1582,7 +1673,7 @@ final class LinodeModule extends AbstractServerModule implements
         $server = $this->getServer($service);
         $id = $this->instanceId($service);
         if (! $server || $id === null) {
-            return $this->fail('This service has no Linode instance.', 'NO_INSTANCE', false);
+            return $this->fail('This service has no instance.', 'NO_INSTANCE', false);
         }
 
         $api = $this->client($server);
@@ -1598,7 +1689,7 @@ final class LinodeModule extends AbstractServerModule implements
         $result = $api->post("linode/instances/{$id}/{$action}");
         $this->logModule($service, $action, [], $result);
         if (! $result['ok']) {
-            return $this->fail('Linode '.$action.' failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+            return $this->fail(ucfirst($action).' failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $this->setModuleData($service, ['linode_status' => $action === 'boot' ? 'booting' : ($action === 'reboot' ? 'rebooting' : 'shutting_down')]);
@@ -1620,13 +1711,13 @@ final class LinodeModule extends AbstractServerModule implements
         $buttons = [];
 
         if (in_array($status, self::OFFLINE_STATUSES, true)) {
-            $buttons['linodeBoot'] = 'Boot instance';
+            $buttons['serverBoot'] = 'Boot instance';
         } else {
-            $buttons['linodeShutdown'] = 'Shut down';
-            $buttons['linodeReboot'] = 'Reboot';
+            $buttons['serverShutdown'] = 'Shut down';
+            $buttons['serverReboot'] = 'Reboot';
         }
 
-        $buttons['linodeSnapshot'] = 'Take snapshot';
+        $buttons['serverSnapshot'] = 'Take snapshot';
 
         return $buttons;
     }
@@ -1649,26 +1740,26 @@ final class LinodeModule extends AbstractServerModule implements
 
         // A stale "provisioning" used to leave the card with no buttons at
         // all; refreshing is the way out of that state.
-        $specs['linodeRefresh'] = ['label' => 'Refresh status'];
+        $specs['serverRefresh'] = ['label' => 'Refresh status'];
 
         if (! $busy) {
             if ($offline) {
-                $specs['linodeBoot'] = ['label' => 'Boot instance', 'confirm' => 'Boot this instance now?'];
+                $specs['serverBoot'] = ['label' => 'Boot instance', 'confirm' => 'Boot this instance now?'];
             } else {
-                $specs['linodeReboot'] = ['label' => 'Reboot', 'confirm' => 'Reboot this instance now?'];
-                $specs['linodeShutdown'] = ['label' => 'Shut down', 'style' => 'danger', 'confirm' => 'Shut this instance down? You can boot it again from this page.'];
+                $specs['serverReboot'] = ['label' => 'Reboot', 'confirm' => 'Reboot this instance now?'];
+                $specs['serverShutdown'] = ['label' => 'Shut down', 'style' => 'danger', 'confirm' => 'Shut this instance down? You can boot it again from this page.'];
             }
 
-            $specs['linodeSnapshot'] = ['label' => 'Take snapshot', 'confirm' => 'Take a backup snapshot now? It replaces the previous snapshot.'];
-            $specs['linodeRestore'] = ['label' => 'Restore latest snapshot', 'style' => 'danger', 'typed' => true];
-            $specs['linodeRescue'] = ['label' => 'Rescue mode', 'confirm' => 'Boot into rescue mode? The server is unavailable until you reboot it.'];
-            $specs['linodeRebuild'] = ['label' => 'Reinstall', 'style' => 'danger', 'typed' => true];
+            $specs['serverSnapshot'] = ['label' => 'Take snapshot', 'confirm' => 'Take a backup snapshot now? It replaces the previous snapshot.'];
+            $specs['serverRestore'] = ['label' => 'Restore latest snapshot', 'style' => 'danger', 'typed' => true];
+            $specs['serverRescue'] = ['label' => 'Rescue mode', 'confirm' => 'Boot into rescue mode? The server is unavailable until you reboot it.'];
+            $specs['serverRebuild'] = ['label' => 'Reinstall', 'style' => 'danger', 'typed' => true];
         }
 
-        $specs['linodeRename'] = ['label' => 'Change hostname', 'form' => true];
+        $specs['serverRename'] = ['label' => 'Change hostname', 'form' => true];
 
         if ($offline) {
-            $specs['linodePassword'] = ['label' => 'Reset root password', 'form' => true];
+            $specs['serverPassword'] = ['label' => 'Reset root password', 'form' => true];
         }
 
         return $specs;
@@ -1876,8 +1967,9 @@ final class LinodeModule extends AbstractServerModule implements
     }
 
     /**
-     * The product's order-form answers for this service, keyed by the module's
-     * field names (linode_hostname, linode_root_password, ...).
+     * The product's order-form answers for this service, keyed by the input
+     * name (hostname, root_password, ssh_keys, user_data). Both the current
+     * human field names and the older provider-prefixed ones are read.
      *
      * @return array<string, string>
      */
@@ -1887,33 +1979,54 @@ final class LinodeModule extends AbstractServerModule implements
             return [];
         }
 
-        $wanted = array_column(self::ORDER_FIELDS, 'name');
+        $map = [];
+        foreach (self::ORDER_FIELDS as $key => $field) {
+            $map[$field['name']] = ['key' => $key, 'legacy' => false];
+            $map[$field['legacy']] = ['key' => $key, 'legacy' => true];
+        }
+
         $answers = [];
 
         foreach (CustomField::productFields((int) $service->product_id)->where('admin_only', false)->get() as $field) {
-            if (! in_array($field->field_name, $wanted, true)) {
+            $entry = $map[$field->field_name] ?? null;
+            if ($entry === null) {
                 continue;
             }
 
             $value = trim((string) $field->valueFor($service->id));
-            if ($value !== '') {
-                $answers[$field->field_name] = $value;
+            if ($value === '') {
+                continue;
             }
+
+            // The current name wins over a legacy duplicate.
+            if ($entry['legacy'] && isset($answers[$entry['key']])) {
+                continue;
+            }
+
+            $answers[$entry['key']] = $value;
         }
 
         return $answers;
     }
 
     /** Delete a checkout answer once the module has used it. */
-    private function forgetOrderValue(Service $service, string $fieldName): void
+    private function forgetOrderValue(Service $service, string $key): void
     {
         if (! $service->product_id) {
             return;
         }
 
-        $field = CustomField::productFields((int) $service->product_id)->where('field_name', $fieldName)->first();
-        if ($field !== null) {
-            CustomFieldValue::where('field_id', $field->id)->where('rel_id', $service->id)->delete();
+        $field = self::ORDER_FIELDS[$key] ?? null;
+        if ($field === null) {
+            return;
+        }
+
+        $ids = CustomField::productFields((int) $service->product_id)
+            ->whereIn('field_name', [$field['name'], $field['legacy']])
+            ->pluck('id');
+
+        if ($ids->isNotEmpty()) {
+            CustomFieldValue::whereIn('field_id', $ids)->where('rel_id', $service->id)->delete();
         }
     }
 
@@ -1923,6 +2036,42 @@ final class LinodeModule extends AbstractServerModule implements
         return mb_strlen($password) >= 10
             && preg_match('/[A-Za-z]/', $password) === 1
             && preg_match('/\d/', $password) === 1;
+    }
+
+    /**
+     * An opaque form value for an image id: the provider's id stays out of
+     * the HTML the customer can inspect.
+     */
+    private function imageToken(string $imageId): string
+    {
+        return 'i'.substr(hash_hmac('sha256', $imageId, self::IMAGE_TOKEN_KEY), 0, 16);
+    }
+
+    /**
+     * The image id behind a posted token, or null when it matches nothing.
+     *
+     * @param  array<int, string>  $candidates
+     */
+    private function imageFromToken(string $token, array $candidates): ?string
+    {
+        foreach ($candidates as $candidate) {
+            if (hash_equals($this->imageToken((string) $candidate), $token)) {
+                return (string) $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /** What a customer calls an image: the catalog label, else the name part of the id. */
+    private function imageLabel(string $imageId, array $images = []): string
+    {
+        $label = (string) ($images[$imageId] ?? '');
+        if ($label !== '') {
+            return $label;
+        }
+
+        return \Illuminate\Support\Str::after($imageId, '/') ?: $imageId;
     }
 
     private function primaryIpv4(array $instance): string
@@ -2089,13 +2238,15 @@ final class LinodeModule extends AbstractServerModule implements
             $data['image'] = (string) ($this->getModuleData($service)['linode_image'] ?? '');
             $data['service_url'] = route('client.services.show', $service);
 
+            $brand = $this->brandName($service->server);
+
             $lines = [
-                'Your Linode VPS is ready!',
+                'Your '.$brand.' server is ready!',
                 '',
                 'Server:    '.($service->domain ?: ($data['label'] ?: '#'.($data['linode_id'] ?? ''))),
-                'Plan:      '.($data['type'] ?? ''),
+                'Plan:      '.($service->product?->name ?? ($data['type'] ?? '')),
                 'Region:    '.($data['region'] ?? ''),
-                'Image:     '.$data['image'],
+                'Image:     '.$this->imageLabel($data['image']),
                 'IPv4:      '.($data['ipv4'] ?: 'being assigned'),
                 'IPv6:      '.($data['ipv6'] ?: '—'),
                 '',
@@ -2107,8 +2258,8 @@ final class LinodeModule extends AbstractServerModule implements
                 'Please store this in a safe place; it is also shown on your service page.',
             ];
 
-            Mail::raw(implode("\n", $lines), function ($mail) use ($email, $service) {
-                $mail->to($email)->subject('Your Linode VPS is ready — '.($service->domain ?: '#'.$service->id));
+            Mail::raw(implode("\n", $lines), function ($mail) use ($email, $service, $brand) {
+                $mail->to($email)->subject('Your '.$brand.' server is ready — '.($service->domain ?: '#'.$service->id));
             });
         } catch (\Throwable $e) {
             Log::warning('Linode ready email could not be sent: '.$e->getMessage());
@@ -2127,11 +2278,13 @@ final class LinodeModule extends AbstractServerModule implements
                 return;
             }
 
+            $brand = $this->brandName($service->server);
+
             $lines = [
-                'Your Linode VPS has been reinstalled.',
+                'Your '.$brand.' server has been reinstalled.',
                 '',
                 'Server:    '.($service->domain ?: '#'.$service->id),
-                'Image:     '.$image,
+                'Image:     '.$this->imageLabel($image),
                 '',
                 'Root user: root',
                 'The new root password is: '.$password,
@@ -2141,8 +2294,8 @@ final class LinodeModule extends AbstractServerModule implements
                 'Please store this in a safe place.',
             ];
 
-            Mail::raw(implode("\n", $lines), function ($mail) use ($email, $service) {
-                $mail->to($email)->subject('Your Linode VPS was reinstalled — '.($service->domain ?: '#'.$service->id));
+            Mail::raw(implode("\n", $lines), function ($mail) use ($email, $service, $brand) {
+                $mail->to($email)->subject('Your '.$brand.' server was reinstalled — '.($service->domain ?: '#'.$service->id));
             });
         } catch (\Throwable $e) {
             Log::warning('Linode reinstall email could not be sent: '.$e->getMessage());

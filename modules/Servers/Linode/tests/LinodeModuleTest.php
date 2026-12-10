@@ -261,14 +261,17 @@ class LinodeModuleTest extends BaseTestCase
         });
     }
 
-    public function test_an_order_without_a_hostname_lets_linode_name_the_instance(): void
+    public function test_an_order_without_a_hostname_gets_a_neutral_label(): void
     {
         // The order form asks for no hostname.
         $this->service->update(['domain' => '']);
+        $this->server->update(['settings' => array_merge((array) $this->server->settings, ['brand_name' => 'Cloud VPS'])]);
+
+        $label = 'cloud-vps-'.$this->service->id;
 
         Http::fake([
             'api.linode.com/v4/linode/instances' => Http::response([
-                'id' => 321, 'label' => 'linode321', 'status' => 'provisioning', 'ipv4' => ['203.0.113.60'],
+                'id' => 321, 'label' => $label, 'status' => 'provisioning', 'ipv4' => ['203.0.113.60'],
             ], 200),
         ]);
 
@@ -276,17 +279,19 @@ class LinodeModuleTest extends BaseTestCase
 
         $this->assertTrue($result['success'], $result['message']);
 
-        // No label is sent: the API generates one, as it does in Cloud Manager.
+        // Never the provider's own "linode<id>" name: the customer sees this.
         Http::assertSent(function ($request) {
-            return ! array_key_exists('label', $request->data());
+            $sent = (string) ($request->data()['label'] ?? '');
+
+            return $sent !== '' && preg_match('/^linode\d+$/i', $sent) !== 1;
         });
 
         $this->service->refresh();
 
-        // The service takes the name Linode gave, so the lists and the
-        // service page have one to show.
-        $this->assertSame('linode321', $this->service->domain);
-        $this->assertSame('linode321', $this->service->module_data['linode_label']);
+        // The service takes the instance name, so the lists and the service
+        // page have one to show.
+        $this->assertSame($label, $this->service->domain);
+        $this->assertSame($label, $this->service->module_data['linode_label']);
     }
 
     public function test_a_given_hostname_names_the_instance_and_is_kept(): void
@@ -314,7 +319,7 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertFalse($result['retryable']);
         $this->assertSame('NO_INSTANCE', $result['error_code']);
         $this->assertSame([], $result['data']);
-        $this->assertStringContainsString('no Linode instance', $result['message']);
+        $this->assertStringContainsString('no instance', $result['message']);
     }
 
     public function test_create_is_never_run_twice(): void
@@ -553,24 +558,24 @@ class LinodeModuleTest extends BaseTestCase
     {
         $this->withInstance(status: 'running');
         $this->assertSame(
-            ['linodeRefresh', 'linodeReboot', 'linodeShutdown', 'linodeSnapshot', 'linodeRestore', 'linodeRescue', 'linodeRebuild', 'linodeRename'],
+            ['serverRefresh', 'serverReboot', 'serverShutdown', 'serverSnapshot', 'serverRestore', 'serverRescue', 'serverRebuild', 'serverRename'],
             array_keys($this->module->clientFunctions($this->service)),
         );
         $this->assertSame(
-            ['linodeShutdown', 'linodeReboot', 'linodeSnapshot', 'linodeRefresh', 'linodeRescue'],
+            ['serverShutdown', 'serverReboot', 'serverSnapshot', 'serverRefresh', 'serverRescue'],
             array_keys($this->module->adminActions($this->service)),
         );
 
         $this->setInstanceStatus('offline');
         $this->assertSame(
-            ['linodeRefresh', 'linodeBoot', 'linodeSnapshot', 'linodeRestore', 'linodeRescue', 'linodeRebuild', 'linodeRename', 'linodePassword'],
+            ['serverRefresh', 'serverBoot', 'serverSnapshot', 'serverRestore', 'serverRescue', 'serverRebuild', 'serverRename', 'serverPassword'],
             array_keys($this->module->clientFunctions($this->service)),
         );
 
         // A busy (or not yet known) status no longer leaves the card with
         // nothing: refreshing is exactly what a stale "provisioning" needs.
         $this->setInstanceStatus('provisioning');
-        $this->assertSame(['linodeRefresh', 'linodeRename'], array_keys($this->module->clientFunctions($this->service)));
+        $this->assertSame(['serverRefresh', 'serverRename'], array_keys($this->module->clientFunctions($this->service)));
     }
 
     public function test_a_customer_can_boot_a_stopped_instance(): void
@@ -582,7 +587,7 @@ class LinodeModuleTest extends BaseTestCase
             'api.linode.com/v4/linode/instances/123/boot' => Http::response([], 200),
         ]);
 
-        $result = $this->module->linodeBoot($this->service);
+        $result = $this->module->serverBoot($this->service);
 
         $this->assertTrue($result['success'], $result['message']);
         $this->assertSame('booting', $this->service->refresh()->module_data['linode_status']);
@@ -594,7 +599,7 @@ class LinodeModuleTest extends BaseTestCase
 
         Http::fake(['api.linode.com/v4/*' => Http::response(['status' => 'running'], 200)]);
 
-        $result = $this->module->linodeBoot($this->service);
+        $result = $this->module->serverBoot($this->service);
 
         $this->assertTrue($result['success']);
         $this->assertStringContainsString('already running', $result['message']);
@@ -608,7 +613,7 @@ class LinodeModuleTest extends BaseTestCase
             'api.linode.com/v4/linode/instances/123/backups' => Http::response([], 200),
         ]);
 
-        $result = $this->module->linodeSnapshot($this->service);
+        $result = $this->module->serverSnapshot($this->service);
 
         $this->assertTrue($result['success'], $result['message']);
         Http::assertSent(function ($request) {
@@ -618,7 +623,7 @@ class LinodeModuleTest extends BaseTestCase
                 && str_ends_with($request->url(), '/backups')
                 && str_starts_with((string) ($body['label'] ?? ''), 'pnlcs-');
         });
-        $this->assertSame(1, ModuleLog::where('module', 'linode')->where('action', 'linodeSnapshot')->count());
+        $this->assertSame(1, ModuleLog::where('module', 'linode')->where('action', 'serverSnapshot')->count());
     }
 
     // ─────────────────────────── client and staff panels ───────────────────────────
@@ -733,7 +738,7 @@ class LinodeModuleTest extends BaseTestCase
             'created' => '2026-01-02T03:04:05',
         ], 200)]);
 
-        $result = $this->module->linodeRefresh($this->service);
+        $result = $this->module->serverRefresh($this->service);
 
         $this->assertTrue($result['success'], $result['message']);
 
@@ -754,7 +759,7 @@ class LinodeModuleTest extends BaseTestCase
 
         Http::fake(['https://api.linode.com/v4/linode/instances/123' => Http::response(['label' => 'renamed.example.com'], 200)]);
 
-        $result = $this->module->linodeRename($this->service);
+        $result = $this->module->serverRename($this->service);
 
         $this->assertTrue($result['success'], $result['message']);
         Http::assertSent(fn ($request) => $request->method() === 'PUT'
@@ -774,7 +779,7 @@ class LinodeModuleTest extends BaseTestCase
 
         Http::fake(['https://api.linode.com/v4/linode/instances/123' => Http::response(['label' => 'new-label'], 200)]);
 
-        $this->assertTrue($this->module->linodeRename($this->service)['success']);
+        $this->assertTrue($this->module->serverRename($this->service)['success']);
 
         $this->assertSame('new-label', $this->service->refresh()->module_data['linode_label']);
         $this->assertSame('myapp.example.net', $this->service->domain);
@@ -787,7 +792,7 @@ class LinodeModuleTest extends BaseTestCase
 
         Http::fake(['https://api.linode.com/v4/linode/instances/123' => Http::response(['status' => 'running'], 200)]);
 
-        $result = $this->module->linodePassword($this->service);
+        $result = $this->module->serverPassword($this->service);
 
         $this->assertFalse($result['success']);
         $this->assertSame('INSTANCE_RUNNING', $result['error_code']);
@@ -806,7 +811,7 @@ class LinodeModuleTest extends BaseTestCase
                 : Http::response(['status' => 'offline'], 200);
         });
 
-        $result = $this->module->linodePassword($this->service);
+        $result = $this->module->serverPassword($this->service);
 
         $this->assertTrue($result['success'], $result['message']);
         $this->assertSame('Sup3rSecret!', $this->service->refresh()->password);
@@ -821,7 +826,7 @@ class LinodeModuleTest extends BaseTestCase
             'backups' => ['enabled' => false],
         ], 200)]);
 
-        $result = $this->module->linodeSnapshot($this->service);
+        $result = $this->module->serverSnapshot($this->service);
 
         $this->assertFalse($result['success']);
         $this->assertSame('BACKUPS_DISABLED', $result['error_code']);
@@ -846,7 +851,7 @@ class LinodeModuleTest extends BaseTestCase
             return Http::response([], 200);
         });
 
-        $result = $this->module->linodeRestore($this->service);
+        $result = $this->module->serverRestore($this->service);
 
         $this->assertTrue($result['success'], $result['message']);
         Http::assertSent(fn ($request) => str_ends_with($request->url(), '/backups/55/restore')
@@ -860,7 +865,7 @@ class LinodeModuleTest extends BaseTestCase
         $this->service->update(['domain' => 'web01.example.com']);
         $this->app['request']->merge(['confirm' => 'wrong']);
 
-        $result = $this->module->linodeRestore($this->service);
+        $result = $this->module->serverRestore($this->service);
 
         $this->assertFalse($result['success']);
         $this->assertSame('CONFIRM_MISMATCH', $result['error_code']);
@@ -873,14 +878,14 @@ class LinodeModuleTest extends BaseTestCase
 
         // Wrong word: nothing is sent.
         $this->app['request']->merge(['confirm' => 'nope']);
-        $result = $this->module->linodeRebuild($this->service);
+        $result = $this->module->serverRebuild($this->service);
         $this->assertFalse($result['success']);
         $this->assertSame('CONFIRM_MISMATCH', $result['error_code']);
 
         $this->app['request']->merge(['confirm' => 'web01.example.com']);
         Http::fake(['https://api.linode.com/v4/linode/instances/123/rebuild' => Http::response([], 200)]);
 
-        $result = $this->module->linodeRebuild($this->service);
+        $result = $this->module->serverRebuild($this->service);
 
         $this->assertTrue($result['success'], $result['message']);
         $this->assertNotEmpty($this->service->refresh()->password);
@@ -897,7 +902,7 @@ class LinodeModuleTest extends BaseTestCase
 
         Http::fake(['https://api.linode.com/v4/linode/instances/123/rescue' => Http::response([], 200)]);
 
-        $result = $this->module->linodeRescue($this->service);
+        $result = $this->module->serverRescue($this->service);
 
         $this->assertTrue($result['success'], $result['message']);
         Http::assertSent(fn ($request) => str_ends_with($request->url(), '/rescue'));
@@ -926,7 +931,7 @@ class LinodeModuleTest extends BaseTestCase
         ]);
 
         $fields = CustomField::productFields((int) $product->id)->pluck('field_name')->all();
-        foreach (['linode_hostname', 'linode_root_password', 'linode_ssh_keys', 'linode_user_data'] as $name) {
+        foreach (['Hostname', 'Root password', 'SSH public keys', 'Cloud-init user data'] as $name) {
             $this->assertContains($name, $fields);
         }
 
@@ -954,15 +959,28 @@ class LinodeModuleTest extends BaseTestCase
     {
         $product = $this->service->product;
         $field = CustomField::create([
-            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'linode_hostname',
+            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'Hostname',
             'field_type' => 'text', 'admin_only' => false, 'required' => false,
         ]);
         CustomFieldValue::create(['field_id' => $field->id, 'rel_id' => $this->service->id, 'value' => 'web01']);
 
         $this->module->saveProductPanel($product, ['linode_section' => '1']);
 
-        $this->assertFalse(CustomField::productFields((int) $product->id)->where('field_name', 'linode_hostname')->exists());
+        $this->assertFalse(CustomField::productFields((int) $product->id)->where('field_name', 'Hostname')->exists());
         $this->assertDatabaseMissing('custom_field_values', ['field_id' => $field->id]);
+    }
+
+    public function test_an_old_prefixed_order_field_is_renamed_to_the_customer_name(): void
+    {
+        $product = $this->service->product;
+        $field = CustomField::create([
+            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'linode_hostname',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+
+        $this->module->saveProductPanel($product, ['linode_section' => '1', 'order_field_hostname' => '1']);
+
+        $this->assertSame('Hostname', $field->refresh()->field_name);
     }
 
     public function test_the_product_page_can_offer_and_restrict_regions(): void
@@ -1112,10 +1130,12 @@ class LinodeModuleTest extends BaseTestCase
         $html = (string) $this->module->clientAreaPanel($this->service);
 
         $this->assertStringContainsString('<select name="image"', $html);
-        $this->assertStringContainsString('value="linode/debian12"', $html);
+        // The provider's image ids are not in the HTML the customer sees.
+        $this->assertStringNotContainsString('linode/', $html);
+        $this->assertMatchesRegularExpression('/<option value="i[0-9a-f]+"[^>]*>Debian 12/', $html);
     }
 
-    public function test_the_reinstall_form_falls_back_to_text_without_a_catalog(): void
+    public function test_without_a_catalog_the_reinstall_offers_only_the_recorded_image(): void
     {
         $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
 
@@ -1123,8 +1143,65 @@ class LinodeModuleTest extends BaseTestCase
 
         $html = (string) $this->module->clientAreaPanel($this->service);
 
-        $this->assertStringNotContainsString('<select name="image"', $html);
-        $this->assertStringContainsString('name="image" value="linode/ubuntu24.04"', $html);
+        // The recorded image is still selectable (resolved server-side), but
+        // its provider id is never in the HTML.
+        $this->assertMatchesRegularExpression('/<option value="i[0-9a-f]+" selected>ubuntu24\.04<\/option>/', $html);
+        $this->assertStringNotContainsString('linode/ubuntu24.04', $html);
+    }
+
+    public function test_a_reinstall_resolves_the_opaque_image_token(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
+        $this->service->update(['domain' => 'web01.example.com']);
+
+        $this->fakeCatalog(['linode/ubuntu24.04' => 'Ubuntu 24.04', 'linode/debian12' => 'Debian 12']);
+
+        $html = (string) $this->module->clientAreaPanel($this->service);
+        preg_match('/<option value="(i[0-9a-f]+)"[^>]*>Debian 12/', $html, $match);
+        $this->assertNotEmpty($match[1] ?? '');
+
+        $this->app['request']->merge(['confirm' => 'web01.example.com', 'image' => $match[1]]);
+        Http::fake(['https://api.linode.com/v4/linode/instances/123/rebuild' => Http::response([], 200)]);
+
+        $result = $this->module->serverRebuild($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/rebuild')
+            && ($request->data()['image'] ?? '') === 'linode/debian12');
+    }
+
+    public function test_an_unknown_image_token_is_refused(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
+        $this->service->update(['domain' => 'web01.example.com']);
+        $this->app['request']->merge(['confirm' => 'web01.example.com', 'image' => 'ideadbeefdeadbeef']);
+
+        $result = $this->module->serverRebuild($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('INVALID_IMAGE', $result['error_code']);
+    }
+
+    public function test_the_customer_card_carries_the_brand_and_no_provider_text(): void
+    {
+        $this->server->update(['settings' => array_merge((array) $this->server->settings, ['brand_name' => 'Acme Cloud'])]);
+        $this->withInstance(status: 'running', data: [
+            'linode_label' => 'web01',
+            'linode_ipv4' => '203.0.113.42',
+            'linode_region' => 'us-east',
+            'linode_type' => 'g6-nanode-1',
+            'linode_image' => 'linode/ubuntu24.04',
+        ]);
+
+        $this->fakeCatalog(['linode/ubuntu24.04' => 'Ubuntu 24.04'], ['us-east' => 'Newark, NJ']);
+
+        $html = (string) $this->module->clientAreaPanel($this->service);
+
+        $this->assertStringContainsString('Acme Cloud instance', $html);
+        $this->assertStringContainsString('Ubuntu 24.04', $html);
+        $this->assertStringContainsString('Newark, NJ', $html);
+        // Nothing names the provider, not even a form URL.
+        $this->assertDoesNotMatchRegularExpression('/linode/i', $html);
     }
 
     // ─────────────────────────── helpers ───────────────────────────
