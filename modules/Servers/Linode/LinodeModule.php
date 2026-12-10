@@ -315,7 +315,7 @@ final class LinodeModule extends AbstractServerModule implements
         $hostname = trim((string) ($order['hostname'] ?? $service->domain));
         // Never let the provider name the instance "linode<id>": the customer
         // sees this name, so it comes from the brand.
-        $label = $this->safeLabel($hostname !== '' ? $hostname : $this->brandSlug($server).'-'.$service->id);
+        $label = $this->safeLabel($hostname !== '' ? $hostname : $this->brandSlug($server).'-'.$service->id, $server);
 
         // The root password: the customer's own when they chose one on the
         // order form, otherwise a strong generated one.
@@ -914,7 +914,7 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->fail('Backups are not enabled for this instance, so a snapshot cannot be taken. Ask support to enable backups.', 'BACKUPS_DISABLED', false);
         }
 
-        $label = 'pnlcs-'.now()->format('Ymd-His');
+        $label = $this->brandSlug($server).'-'.now()->format('Ymd-His');
         $result = $api->post("linode/instances/{$id}/backups", ['label' => $label]);
         $this->logModule($service, 'serverSnapshot', ['label' => $label], $result);
         if (! $result['ok']) {
@@ -937,13 +937,22 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->fail('This service has no instance.', 'NO_INSTANCE', false);
         }
 
-        $result = $this->client($server)->get("linode/instances/{$id}");
+        $api = $this->client($server);
+
+        $result = $api->get("linode/instances/{$id}");
         $this->logModule($service, 'serverRefresh', [], $result);
         if (! $result['ok']) {
             return $this->fail('Could not read the instance: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $this->syncInstance($service, (array) $result['data']);
+
+        // The addresses and their reverse DNS come from a second endpoint;
+        // the card's rDNS block reads them from the stored list.
+        $ips = $this->fetchInstanceIps($api, $id);
+        if ($ips['ok']) {
+            $this->storeInstanceIps($service, $ips['ips']);
+        }
 
         return $this->ok($service, 'Status refreshed: '.((string) ($result['data']['status'] ?? 'unknown')).'.');
     }
@@ -966,7 +975,7 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->fail('Enter a hostname first.', 'INVALID_LABEL', false);
         }
 
-        $label = $this->safeLabel($raw);
+        $label = $this->safeLabel($raw, $server);
         $old = (string) ($this->getModuleData($service)['linode_label'] ?? '');
 
         $result = $this->client($server)->call('PUT', "linode/instances/{$id}", ['label' => $label]);
@@ -1174,6 +1183,63 @@ final class LinodeModule extends AbstractServerModule implements
         $this->sendRebuildEmail($service, $image, $password);
 
         return $this->ok($service, 'Reinstall started on '.$image.'. The new root password was emailed to you and saved on the service.');
+    }
+
+    /**
+     * Set (or reset) the reverse DNS of one of the instance's public IPs.
+     *
+     * The form is not the authority on which addresses the instance has: the
+     * list is re-read from the API before the change.
+     */
+    public function serverRdns(Service $service): array
+    {
+        $server = $this->getServer($service);
+        $id = $this->instanceId($service);
+        if (! $server || $id === null) {
+            return $this->fail('This service has no instance.', 'NO_INSTANCE', false);
+        }
+
+        $address = trim((string) request()->input('address', ''));
+        $rdns = trim((string) request()->input('rdns', ''));
+
+        if ($address === '') {
+            return $this->fail('Choose an IP address first.', 'NO_ADDRESS', false);
+        }
+
+        if ($rdns !== '' && preg_match('/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i', $rdns) !== 1) {
+            return $this->fail('Enter a valid hostname (for example server.example.com), or leave it empty to reset it.', 'INVALID_RDNS', false);
+        }
+
+        $api = $this->client($server);
+
+        $ips = $this->fetchInstanceIps($api, $id);
+        if (! $ips['ok']) {
+            return $this->fail('Could not read the instance addresses: '.$ips['error'], 'API_ERROR', true);
+        }
+
+        $owned = collect($ips['ips'])->firstWhere('address', $address);
+        if ($owned === null || ! $owned['public']) {
+            return $this->fail('That address does not belong to this instance.', 'NOT_OWNED', false);
+        }
+
+        $result = $api->call('PUT', 'networking/ips/'.$address, ['rdns' => $rdns !== '' ? $rdns : null]);
+        $this->logModule($service, 'serverRdns', ['address' => $address, 'rdns' => $rdns], $result);
+        if (! $result['ok']) {
+            return $this->fail('Reverse DNS change failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+        }
+
+        // Keep the card's list current without another API call.
+        $this->storeInstanceIps($service, array_map(function (array $ip) use ($address, $rdns) {
+            if ($ip['address'] === $address) {
+                $ip['rdns'] = $rdns;
+            }
+
+            return $ip;
+        }, $ips['ips']));
+
+        return $this->ok($service, $rdns !== ''
+            ? 'Reverse DNS for '.$address.' set to '.$rdns.'.'
+            : 'Reverse DNS for '.$address.' reset to the default.');
     }
 
     // ─────────────────────────── product panel ───────────────────────────
@@ -1836,6 +1902,7 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         $specs['serverRename'] = ['label' => 'Change hostname', 'form' => true];
+        $specs['serverRdns'] = ['label' => 'Reverse DNS', 'form' => true];
 
         if ($offline) {
             $specs['serverPassword'] = ['label' => 'Reset root password', 'form' => true];
@@ -1888,6 +1955,62 @@ final class LinodeModule extends AbstractServerModule implements
         if ($attributes !== []) {
             $service->update($attributes);
         }
+    }
+
+    /**
+     * The instance's addresses with their reverse DNS, as the API reports
+     * them.
+     *
+     * @return array{ok: bool, ips: array<int, array{address: string, type: string, public: bool, rdns: string}>, error: string}
+     */
+    private function fetchInstanceIps(LinodeClient $api, int $id): array
+    {
+        $result = $api->get("linode/instances/{$id}/ips");
+        if (! $result['ok']) {
+            return ['ok' => false, 'ips' => [], 'error' => $result['error']];
+        }
+
+        $data = (array) $result['data'];
+        $ips = [];
+
+        $collect = function ($entries) use (&$ips) {
+            // slaac and link_local are single entries, the rest are lists.
+            if (is_array($entries) && isset($entries['address'])) {
+                $entries = [$entries];
+            }
+
+            foreach ((array) $entries as $entry) {
+                if (! is_array($entry)) {
+                    continue;
+                }
+
+                $address = trim((string) ($entry['address'] ?? ''));
+                if ($address === '') {
+                    continue;
+                }
+
+                $ips[$address] = [
+                    'address' => $address,
+                    'type' => (string) ($entry['type'] ?? ''),
+                    'public' => (bool) ($entry['public'] ?? true),
+                    'rdns' => trim((string) ($entry['rdns'] ?? '')),
+                ];
+            }
+        };
+
+        $collect($data['ipv4']['public'] ?? []);
+        $collect($data['ipv4']['private'] ?? []);
+        $collect($data['ipv6']['slaac'] ?? null);
+        $collect($data['ipv6']['link_local'] ?? null);
+        $collect($data['ipv6']['ranges'] ?? []);
+
+        return ['ok' => true, 'ips' => array_values($ips), 'error' => ''];
+    }
+
+    /** @param  array<int, array>  $ips */
+    private function storeInstanceIps(Service $service, array $ips): void
+    {
+        $this->setModuleData($service, ['linode_ips' => array_values($ips)]);
     }
 
     /**
@@ -2190,7 +2313,7 @@ final class LinodeModule extends AbstractServerModule implements
      * A Linode label: 3-64 chars, starts with a letter, ends with a letter or
      * digit, and never two of -, _ or . in a row.
      */
-    private function safeLabel(string $raw): string
+    private function safeLabel(string $raw, ?Server $server = null): string
     {
         $label = preg_replace('/[^A-Za-z0-9_.-]+/', '-', $raw) ?? '';
         $label = preg_replace('/([-_.])\1+/', '$1', $label) ?? '';
@@ -2204,7 +2327,7 @@ final class LinodeModule extends AbstractServerModule implements
         // A cut can leave a separator at the end.
         $label = rtrim(mb_substr($label, 0, 64), '-_.');
 
-        return mb_strlen($label) < 3 ? 'pnlcs-'.$label : $label;
+        return mb_strlen($label) < 3 ? $this->brandSlug($server).'-'.$label : $label;
     }
 
     /**

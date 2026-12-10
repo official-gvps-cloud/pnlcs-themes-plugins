@@ -163,7 +163,9 @@ and reverse DNS still point at the upstream network.
 
 Each instance is tagged with the server's **Instance tag prefix** and the
 service id. An empty prefix uses the brand slug (`gvps-42`); the old
-`pnlcs-service-` is just one possible explicit value.
+`pnlcs-service-` is just one possible explicit value. Snapshots are labelled
+with the brand slug too, and a provider-default reverse DNS is shown to the
+customer as "default" rather than printed.
 
 ### Retries and errors
 
@@ -192,11 +194,12 @@ your retention period.
 - **Client** page: a two-column instance card with the real access details
   (hostname, username, IPv4/IPv6, a copyable SSH command), the specs without
   the plan's name or price, power controls, hostname change, root password
-  reset, snapshot and snapshot restore, rescue mode (the instance's disks are
-  attached as sda/sdb/sdc) and reinstall - each offered only where it applies,
-  with confirmations and a typed server-name confirmation for the destructive
-  ones. The reinstall form picks the operating system from the allowed Linode
-  images. Disk/transfer usage tiles come from the module's usage provider.
+  reset, reverse DNS for each public IP, snapshot and snapshot restore, rescue
+  mode (the instance's disks are attached as sda/sdb/sdc) and reinstall - each
+  offered only where it applies, with confirmations and a typed server-name
+  confirmation for the destructive ones. The reinstall form picks the
+  operating system from the allowed Linode images. Disk/transfer usage tiles
+  come from the module's usage provider.
 - The customer's page does **not** show the server record's hostname or
   address (that is the Linode API endpoint, `api.linode.com`, not the
   customer's machine): the module hides PNLCS's Server Information panel

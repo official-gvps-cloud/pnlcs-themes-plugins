@@ -558,7 +558,7 @@ class LinodeModuleTest extends BaseTestCase
     {
         $this->withInstance(status: 'running');
         $this->assertSame(
-            ['serverRefresh', 'serverReboot', 'serverShutdown', 'serverSnapshot', 'serverRestore', 'serverRescue', 'serverRebuild', 'serverRename'],
+            ['serverRefresh', 'serverReboot', 'serverShutdown', 'serverSnapshot', 'serverRestore', 'serverRescue', 'serverRebuild', 'serverRename', 'serverRdns'],
             array_keys($this->module->clientFunctions($this->service)),
         );
         $this->assertSame(
@@ -568,14 +568,14 @@ class LinodeModuleTest extends BaseTestCase
 
         $this->setInstanceStatus('offline');
         $this->assertSame(
-            ['serverRefresh', 'serverBoot', 'serverSnapshot', 'serverRestore', 'serverRescue', 'serverRebuild', 'serverRename', 'serverPassword'],
+            ['serverRefresh', 'serverBoot', 'serverSnapshot', 'serverRestore', 'serverRescue', 'serverRebuild', 'serverRename', 'serverRdns', 'serverPassword'],
             array_keys($this->module->clientFunctions($this->service)),
         );
 
         // A busy (or not yet known) status no longer leaves the card with
         // nothing: refreshing is exactly what a stale "provisioning" needs.
         $this->setInstanceStatus('provisioning');
-        $this->assertSame(['serverRefresh', 'serverRename'], array_keys($this->module->clientFunctions($this->service)));
+        $this->assertSame(['serverRefresh', 'serverRename', 'serverRdns'], array_keys($this->module->clientFunctions($this->service)));
     }
 
     public function test_a_customer_can_boot_a_stopped_instance(): void
@@ -621,7 +621,7 @@ class LinodeModuleTest extends BaseTestCase
 
             return $request->method() === 'POST'
                 && str_ends_with($request->url(), '/backups')
-                && str_starts_with((string) ($body['label'] ?? ''), 'pnlcs-');
+                && str_starts_with((string) ($body['label'] ?? ''), 'cloud-vps-');
         });
         $this->assertSame(1, ModuleLog::where('module', 'linode')->where('action', 'serverSnapshot')->count());
     }
@@ -1361,6 +1361,111 @@ class LinodeModuleTest extends BaseTestCase
 
         // Details and management sit side by side (stacks when narrow).
         $this->assertStringContainsString('grid-template-columns', $html);
+    }
+
+    // ─────────────────────────── reverse DNS ───────────────────────────
+
+    public function test_refreshing_stores_the_ip_metadata(): void
+    {
+        $this->withInstance(status: 'running');
+
+        Http::fake(function ($request) {
+            if (str_ends_with($request->url(), '/ips')) {
+                return Http::response([
+                    'ipv4' => ['public' => [['address' => '203.0.113.42', 'public' => true, 'type' => 'ipv4', 'rdns' => 'host.example.com']], 'private' => []],
+                    'ipv6' => ['slaac' => ['address' => '2600:3c04::1', 'public' => true, 'type' => 'ipv6', 'rdns' => null], 'ranges' => []],
+                ], 200);
+            }
+
+            return Http::response(['id' => 123, 'status' => 'running', 'label' => 'web01', 'ipv4' => ['203.0.113.42']], 200);
+        });
+
+        $this->assertTrue($this->module->serverRefresh($this->service)['success']);
+
+        $ips = $this->service->refresh()->module_data['linode_ips'];
+        $this->assertSame('203.0.113.42', $ips[0]['address']);
+        $this->assertSame('host.example.com', $ips[0]['rdns']);
+        $this->assertSame('2600:3c04::1', $ips[1]['address']);
+    }
+
+    public function test_rdns_is_set_for_an_owned_address(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->app['request']->merge(['address' => '203.0.113.42', 'rdns' => 'host.example.com']);
+
+        Http::fake(function ($request) {
+            if (str_contains($request->url(), '/networking/ips/')) {
+                return Http::response(['address' => '203.0.113.42', 'rdns' => 'host.example.com'], 200);
+            }
+
+            return Http::response([
+                'ipv4' => ['public' => [['address' => '203.0.113.42', 'public' => true, 'type' => 'ipv4', 'rdns' => null]]],
+                'ipv6' => ['ranges' => []],
+            ], 200);
+        });
+
+        $result = $this->module->serverRdns($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        Http::assertSent(fn ($request) => $request->method() === 'PUT'
+            && str_ends_with($request->url(), '/networking/ips/203.0.113.42')
+            && ($request->data()['rdns'] ?? '') === 'host.example.com');
+
+        $this->assertSame('host.example.com', $this->service->refresh()->module_data['linode_ips'][0]['rdns']);
+    }
+
+    public function test_rdns_reset_sends_null(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->app['request']->merge(['address' => '203.0.113.42', 'rdns' => '']);
+
+        Http::fake(function ($request) {
+            if (str_contains($request->url(), '/networking/ips/')) {
+                return Http::response([], 200);
+            }
+
+            return Http::response([
+                'ipv4' => ['public' => [['address' => '203.0.113.42', 'public' => true, 'type' => 'ipv4', 'rdns' => 'host.example.com']]],
+                'ipv6' => ['ranges' => []],
+            ], 200);
+        });
+
+        $result = $this->module->serverRdns($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        Http::assertSent(fn ($request) => str_contains($request->url(), '/networking/ips/')
+            && array_key_exists('rdns', $request->data())
+            && $request->data()['rdns'] === null);
+    }
+
+    public function test_rdns_refuses_an_address_the_instance_does_not_own(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->app['request']->merge(['address' => '198.51.100.9', 'rdns' => 'host.example.com']);
+
+        Http::fake(['api.linode.com/v4/linode/instances/123/ips' => Http::response([
+            'ipv4' => ['public' => [['address' => '203.0.113.42', 'public' => true, 'type' => 'ipv4']]],
+            'ipv6' => ['ranges' => []],
+        ], 200)]);
+
+        $result = $this->module->serverRdns($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('NOT_OWNED', $result['error_code']);
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), '/networking/ips/'));
+    }
+
+    public function test_a_provider_default_rdns_is_not_printed(): void
+    {
+        $this->withInstance(status: 'running', data: [
+            'linode_ips' => [['address' => '203.0.113.42', 'type' => 'ipv4', 'public' => true, 'rdns' => '203-0-113-42.ip.linodeusercontent.com']],
+        ]);
+        $this->service->update(['status' => 'active']);
+
+        $html = (string) $this->module->clientAreaPanel($this->service);
+
+        $this->assertStringNotContainsString('linodeusercontent', $html);
+        $this->assertStringContainsString('default', $html);
     }
 
     // ─────────────────────────── helpers ───────────────────────────

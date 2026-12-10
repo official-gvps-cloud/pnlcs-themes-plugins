@@ -40,6 +40,33 @@
     $specLine = implode(' · ', $specLine);
 
     $sshCommand = $ipv4 !== '' ? 'ssh root@'.$ipv4 : ($hostname !== '' ? 'ssh root@'.$hostname : '');
+
+    // Addresses the rDNS forms can act on: the last synced list, else the
+    // primary addresses the module recorded.
+    $ipRows = [];
+    foreach ((array) ($data['linode_ips'] ?? []) as $ip) {
+        if (is_array($ip) && !empty($ip['address']) && ($ip['public'] ?? true)) {
+            $ipRows[] = $ip;
+        }
+    }
+    if ($ipRows === []) {
+        if ($ipv4 !== '') {
+            $ipRows[] = ['address' => $ipv4, 'type' => 'ipv4', 'public' => true, 'rdns' => ''];
+        }
+        $ipv6 = trim(explode('/', (string) ($data['linode_ipv6'] ?? ''))[0]);
+        if ($ipv6 !== '') {
+            $ipRows[] = ['address' => $ipv6, 'type' => 'ipv6', 'public' => true, 'rdns' => ''];
+        }
+    }
+    $ipRows = array_slice($ipRows, 0, 8);
+
+    // The provider's default reverse DNS names the upstream network; show it
+    // as "default" rather than printing it.
+    $isDefaultRdns = function (string $rdns): bool {
+        $rdns = strtolower(trim($rdns));
+
+        return $rdns !== '' && (str_ends_with($rdns, 'linodeusercontent.com') || str_ends_with($rdns, 'members.linode.com'));
+    };
 @endphp
 
 <div class="pn-card" style="margin-bottom:20px;">
@@ -130,6 +157,26 @@
                     <input id="server-hostname" type="text" name="new_hostname" value="{{ $hostname }}" maxlength="64" class="form-control" style="max-width:260px;" required>
                     <button type="submit" class="btn btn-default btn-sm">Save hostname</button>
                 </form>
+                @endif
+
+                @if(isset($actions['serverRdns']) && $ipRows !== [])
+                <div style="margin-top:16px;">
+                    <div class="text-muted text-sm" style="font-weight:600;margin-bottom:6px;">Reverse DNS</div>
+                    @foreach($ipRows as $ip)
+                    @php($currentRdns = (string) ($ip['rdns'] ?? ''))
+                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRdns']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;">
+                        @csrf
+                        <input type="hidden" name="address" value="{{ $ip['address'] }}">
+                        <span class="pn-code" style="min-width:140px;">{{ $ip['address'] }}</span>
+                        <input type="text" name="rdns" value="{{ $isDefaultRdns($currentRdns) ? '' : $currentRdns }}" placeholder="hostname.example.com" class="form-control" style="max-width:240px;" aria-label="Reverse DNS for {{ $ip['address'] }}">
+                        <button type="submit" class="btn btn-default btn-sm">Save rDNS</button>
+                        @if($isDefaultRdns($currentRdns))
+                        <span class="text-muted text-sm">default</span>
+                        @endif
+                    </form>
+                    @endforeach
+                    <p class="text-muted text-sm" style="margin:0;">Forward DNS must already point at the address. Leave the field empty to reset to the default.</p>
+                </div>
                 @endif
 
                 @if(isset($actions['serverPassword']))
