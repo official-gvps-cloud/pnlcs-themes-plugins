@@ -1,11 +1,24 @@
-{{-- GVPS Linode product settings: what the customer is sold and where it runs. --}}
+{{-- GVPS Linode product settings: where it runs and what it ships with.
+     The instance plan itself is PNLCS's native Package field above — filled
+     from the Linode account by listPackages(). --}}
+@php($package = trim((string) ($cfg['package_name'] ?? '')))
 <div class="card" data-module-card="linode" style="margin-bottom:15px;display:none;">
     <div class="card-header">
         <strong>Linode</strong>
-        <span style="font-size:11px;color:#888;">&mdash; instance, region and image for this product</span>
+        <span style="font-size:11px;color:#888;">&mdash; region, OS and options for this product</span>
     </div>
     <div class="card-body">
         <input type="hidden" name="linode_section" value="1">
+
+        <div style="font-size:12px;padding:8px 10px;margin:0 0 12px;border:1px solid #d7e3f4;background:#eef4ff;border-radius:6px;">
+            @if($package !== '')
+                Plan (from the <strong>Package</strong> field): <strong style="font-family:monospace;">{{ $package }}</strong>
+                &mdash; change it in the Package drop-down above.
+            @else
+                Choose the instance plan in the <strong>Package</strong> field above &mdash; it lists your Linode account's plans live.
+                Without one, the server's default instance type is used.
+            @endif
+        </div>
 
         @if($catalogError)
             <p style="font-size:12px;color:#9a6700;background:#fff8c5;border:1px solid #eac54f;border-radius:6px;padding:8px 10px;margin:0 0 12px;">
@@ -33,24 +46,6 @@
             </div>
 
             <div class="form-group" style="margin:0;">
-                <label class="form-label" style="font-size:11px;">Instance type</label>
-                @if(!empty($types))
-                    @php($saved = (string) ($cfg['linode_type'] ?? ''))
-                    <select name="linode_type" class="form-control" style="font-size:12px;">
-                        <option value="">&mdash; default from server &mdash;</option>
-                        @if($saved !== '' && ! array_key_exists($saved, $types))
-                            <option value="{{ $saved }}" selected>{{ $saved }} (not in the current catalog)</option>
-                        @endif
-                        @foreach($types as $id => $label)
-                            <option value="{{ $id }}" @selected($saved === $id)>{{ $label }}</option>
-                        @endforeach
-                    </select>
-                @else
-                    <input type="text" name="linode_type" value="{{ $cfg['linode_type'] ?? '' }}" class="form-control" style="font-size:12px;" placeholder="g6-standard-2">
-                @endif
-            </div>
-
-            <div class="form-group" style="margin:0;">
                 <label class="form-label" style="font-size:11px;">Image (OS)</label>
                 @if(!empty($images))
                     @php($saved = (string) ($cfg['linode_image'] ?? ''))
@@ -64,8 +59,9 @@
                         @endforeach
                     </select>
                 @else
-                    <input type="text" name="linode_image" value="{{ $cfg['linode_image'] ?? '' }}" class="form-control" style="font-size:12px;" placeholder="linode/ubuntu24-04">
+                    <input type="text" name="linode_image" value="{{ $cfg['linode_image'] ?? '' }}" class="form-control" style="font-size:12px;" placeholder="linode/ubuntu24.04">
                 @endif
+                <div style="font-size:11px;color:#888;margin-top:4px;">Linode image ids use a dot in the version: linode/ubuntu24.04</div>
             </div>
 
             <div class="form-group" style="margin:0;">

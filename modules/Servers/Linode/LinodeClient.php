@@ -68,7 +68,14 @@ final class LinodeClient
 
             $errors = is_array($json['errors'] ?? null) ? $json['errors'] : [];
 
-            return $this->failure($response->status(), $this->messageFor($response->status(), $errors), $errors);
+            // The queue can honour Linode's own wait time on a rate limit.
+            $retryAfter = null;
+            if ($response->status() === 429) {
+                $header = $response->header('Retry-After');
+                $retryAfter = is_numeric($header) ? max(1, (int) $header) : null;
+            }
+
+            return $this->failure($response->status(), $this->messageFor($response->status(), $errors), $errors, $retryAfter);
         } catch (ConnectionException $e) {
             Log::warning('Linode API connection failed', ['path' => $path, 'reason' => $e->getMessage()]);
 
@@ -176,10 +183,10 @@ final class LinodeClient
     }
 
     /**
-     * @return array{ok: bool, status: int, data: array, error: string, errors: array}
+     * @return array{ok: bool, status: int, data: array, error: string, errors: array, retry_after: int|null}
      */
-    private function failure(int $status, string $message, array $errors = []): array
+    private function failure(int $status, string $message, array $errors = [], ?int $retryAfter = null): array
     {
-        return ['ok' => false, 'status' => $status, 'data' => [], 'error' => $message, 'errors' => $errors];
+        return ['ok' => false, 'status' => $status, 'data' => [], 'error' => $message, 'errors' => $errors, 'retry_after' => $retryAfter];
     }
 }

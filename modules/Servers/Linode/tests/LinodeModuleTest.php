@@ -3,6 +3,7 @@
 namespace Modules\Servers\Linode\Tests;
 
 use App\Models\Client;
+use App\Models\ModuleLog;
 use App\Models\Product;
 use App\Models\Server;
 use App\Models\Service;
@@ -61,14 +62,19 @@ class LinodeModuleTest extends BaseTestCase
             'access_hash' => 'test-token',
             'active' => true,
             'disabled' => false,
+            'settings' => [
+                'default_region' => 'us-east',
+                'default_type' => 'g6-nanode-1',
+                'default_image' => 'linode/ubuntu24.04',
+            ],
         ]);
 
         $product = Product::factory()->create([
             'server_type' => 'linode',
             'config_options' => [
+                'package_name' => 'g6-standard-2',
                 'linode_region' => 'us-east',
-                'linode_type' => 'g6-standard-2',
-                'linode_image' => 'linode/ubuntu24-04',
+                'linode_image' => 'linode/ubuntu24.04',
             ],
         ]);
 
@@ -81,6 +87,59 @@ class LinodeModuleTest extends BaseTestCase
         ]);
     }
 
+    // ─────────────────────────── platform contracts ───────────────────────────
+
+    public function test_the_manifest_declares_the_server_form_and_usage(): void
+    {
+        $manifest = $this->module->manifest();
+
+        // PNLCS defaults the port to 8443; the Linode API is on 443, so the
+        // module must declare its own port rather than leave it unset.
+        $this->assertSame(443, $manifest->serverForm?->port);
+        $this->assertFalse((bool) $manifest->serverForm?->username);
+        $this->assertSame('Linode API Token', $manifest->serverForm?->hashLabel);
+        $this->assertSame($this->module, $manifest->usage);
+    }
+
+    public function test_usage_metrics_feed_the_legacy_billing_columns(): void
+    {
+        $metrics = collect($this->module->metrics());
+
+        $this->assertSame(['disk', 'bandwidth'], $metrics->pluck('key')->all());
+        $this->assertSame('disk_limit', $metrics->firstWhere('key', 'disk')['legacy_limit']);
+        $this->assertSame('bw_usage', $metrics->firstWhere('key', 'bandwidth')['legacy_used']);
+    }
+
+    public function test_the_token_is_declared_as_a_required_credential(): void
+    {
+        $credential = \App\Support\Module\ModuleCredential::normalize($this->module->credentialRequirement());
+
+        $this->assertSame('token', $credential['kind']);
+        $this->assertTrue($credential['required']);
+        $this->assertSame(['access_hash'], \App\Support\Module\ModuleCredential::columns($credential));
+    }
+
+    public function test_server_defaults_carry_a_valid_image_id(): void
+    {
+        $schema = collect($this->module->configSchema('server'));
+
+        $image = $schema->firstWhere('name', 'default_image');
+        $this->assertSame('linode/ubuntu24.04', $image['default']);
+
+        // Product scope declares nothing: the product card owns those inputs.
+        $this->assertSame([], $this->module->configSchema('product'));
+    }
+
+    public function test_an_invalid_image_id_is_refused_by_shape(): void
+    {
+        $errors = $this->module->validateConfig('server', ['default_image' => 'ubuntu2404']);
+
+        $this->assertArrayHasKey('default_image', $errors);
+        $this->assertSame([], $this->module->validateConfig('server', ['default_image' => 'linode/ubuntu24.04']));
+    }
+
+    // ─────────────────────────── provisioning ───────────────────────────
+
     public function test_create_provisions_an_instance_and_records_it(): void
     {
         Http::fake([
@@ -89,7 +148,7 @@ class LinodeModuleTest extends BaseTestCase
                 'label' => 'web01-example-com',
                 'region' => 'us-east',
                 'type' => 'g6-standard-2',
-                'image' => 'linode/ubuntu24-04',
+                'image' => 'linode/ubuntu24.04',
                 'status' => 'provisioning',
                 'ipv4' => ['203.0.113.42', '192.168.130.10'],
                 'ipv6' => '2600:3c01::/128',
@@ -108,8 +167,9 @@ class LinodeModuleTest extends BaseTestCase
                 && str_ends_with($request->url(), '/linode/instances')
                 && $request->hasHeader('Authorization', 'Bearer test-token')
                 && ($body['region'] ?? '') === 'us-east'
+                // The Package field decides the plan.
                 && ($body['type'] ?? '') === 'g6-standard-2'
-                && ($body['image'] ?? '') === 'linode/ubuntu24-04'
+                && ($body['image'] ?? '') === 'linode/ubuntu24.04'
                 && ! empty($body['root_pass'])
                 && ($body['tags'] ?? []) === ['pnlcs-service-'.$this->service->id];
         });
@@ -118,140 +178,187 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame('active', $this->service->status);
         $this->assertSame('root', $this->service->username);
         $this->assertNotEmpty($this->service->password);
-        $this->assertSame(123, $this->service->module_data['linode_id']);
-        $this->assertSame('203.0.113.42', $this->service->module_data['linode_ipv4']);
         $this->assertSame(81920, $this->service->disk_limit);
+
+        $data = $this->service->module_data;
+        $this->assertSame(123, $data['linode_id']);
+        // primaryIp() on the staff and client lists reads this core key.
+        $this->assertSame('203.0.113.42', $data['vultr_main_ip']);
+        $this->assertSame('203.0.113.42', $this->service->primaryIp());
+
+        $this->assertTrue($this->module->isProvisioned($this->service));
+        $this->assertSame(1, ModuleLog::where('module', 'linode')->where('action', 'create')->count());
     }
 
-    public function test_create_is_idempotent(): void
+    public function test_create_falls_back_to_the_server_defaults(): void
     {
-        Http::fake();
+        $this->service->product->update(['config_options' => []]);
 
-        $this->service->forceFill(['module_data' => ['linode_id' => 123]])->save();
+        Http::fake([
+            'api.linode.com/v4/linode/instances' => Http::response([
+                'id' => 9, 'status' => 'provisioning', 'ipv4' => ['203.0.113.50'],
+                'specs' => ['disk' => 25600],
+            ], 200),
+        ]);
+
+        $result = $this->module->create($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+
+        Http::assertSent(function ($request) {
+            $body = $request->data();
+
+            return ($body['type'] ?? '') === 'g6-nanode-1'
+                && ($body['image'] ?? '') === 'linode/ubuntu24.04'
+                && ($body['region'] ?? '') === 'us-east';
+        });
+    }
+
+    public function test_a_label_that_cannot_start_with_a_digit_is_prefixed(): void
+    {
+        $this->service->update(['domain' => '123web.example.com']);
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances' => Http::response([
+                'id' => 7, 'status' => 'provisioning', 'ipv4' => ['203.0.113.51'],
+            ], 200),
+        ]);
+
+        $result = $this->module->create($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+
+        Http::assertSent(function ($request) {
+            $label = (string) $request->data()['label'];
+
+            // Linode requires labels to begin with a letter.
+            return preg_match('/^[A-Za-z]/', $label) === 1
+                && strlen($label) >= 3
+                && strlen($label) <= 64;
+        });
+    }
+
+    public function test_create_is_never_run_twice(): void
+    {
+        $this->withInstance();
 
         $result = $this->module->create($this->service);
 
         $this->assertTrue($result['success']);
+        $this->assertSame(123, $result['data']['linode_id']);
         Http::assertNothingSent();
     }
 
-    public function test_create_surfaces_api_validation_errors(): void
+    public function test_a_bad_image_fails_once_and_is_not_retried(): void
     {
+        $this->service->product->update(['config_options' => [
+            'package_name' => 'g6-nanode-1',
+            'linode_region' => 'us-east',
+            'linode_image' => 'linode/ubuntu24-04',
+        ]]);
+
         Http::fake([
             'api.linode.com/v4/linode/instances' => Http::response([
-                'errors' => [['field' => 'type', 'reason' => 'Invalid type.']],
+                'errors' => [['field' => 'image', 'reason' => 'image is not valid']],
             ], 400),
         ]);
 
         $result = $this->module->create($this->service);
 
         $this->assertFalse($result['success']);
-        $this->assertStringContainsString('type: Invalid type.', $result['message']);
+        $this->assertFalse($result['retryable']);
+        $this->assertSame('INVALID_IMAGE', $result['error_code']);
+        $this->assertStringContainsString('image is not valid', $result['message']);
 
-        $this->service->refresh();
-        $this->assertSame('pending', $this->service->status);
+        // The service stays pending with no instance recorded.
+        $this->assertSame('pending', $this->service->refresh()->status);
+        $this->assertArrayNotHasKey('linode_id', (array) $this->service->module_data);
     }
 
-    public function test_create_fails_without_a_token(): void
+    public function test_a_server_error_is_marked_retryable(): void
     {
-        $this->server->forceFill(['access_hash' => ''])->save();
-        Http::fake();
+        Http::fake([
+            'api.linode.com/v4/linode/instances' => Http::response([], 500),
+        ]);
 
         $result = $this->module->create($this->service);
 
         $this->assertFalse($result['success']);
-        $this->assertStringContainsString('API token', $result['message']);
-        Http::assertNothingSent();
+        $this->assertTrue($result['retryable']);
+        $this->assertSame('HTTP_500', $result['error_code']);
     }
+
+    // ─────────────────────────── lifecycle ───────────────────────────
 
     public function test_suspend_shuts_the_instance_down(): void
     {
-        $this->withInstance();
+        $this->withInstance(status: 'running');
+
         Http::fake([
+            'api.linode.com/v4/linode/instances/123' => Http::response(['status' => 'running'], 200),
             'api.linode.com/v4/linode/instances/123/shutdown' => Http::response([], 200),
-            'api.linode.com/v4/linode/instances/123' => Http::response(['id' => 123, 'status' => 'running'], 200),
         ]);
 
-        $result = $this->module->suspend($this->service, 'Unpaid invoice');
+        $result = $this->module->suspend($this->service, 'non payment');
 
         $this->assertTrue($result['success'], $result['message']);
-        Http::assertSent(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/instances/123/shutdown'));
-
-        $this->service->refresh();
-        $this->assertSame('suspended', $this->service->status);
-        $this->assertSame('Unpaid invoice', $this->service->suspension_reason);
-    }
-
-    public function test_suspend_skips_shutdown_when_already_offline(): void
-    {
-        $this->withInstance();
-        Http::fake([
-            'api.linode.com/v4/linode/instances/123' => Http::response(['id' => 123, 'status' => 'offline'], 200),
-        ]);
-
-        $result = $this->module->suspend($this->service);
-
-        $this->assertTrue($result['success']);
-        Http::assertNotSent(fn ($request) => str_ends_with($request->url(), '/shutdown'));
         $this->assertSame('suspended', $this->service->refresh()->status);
+        $this->assertSame('non payment', $this->service->suspension_reason);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/shutdown'));
     }
 
     public function test_unsuspend_boots_the_instance(): void
     {
-        $this->withInstance();
-        $this->service->forceFill(['status' => 'suspended'])->save();
+        $this->withInstance(status: 'offline');
 
         Http::fake([
+            'api.linode.com/v4/linode/instances/123' => Http::response(['status' => 'offline'], 200),
             'api.linode.com/v4/linode/instances/123/boot' => Http::response([], 200),
-            'api.linode.com/v4/linode/instances/123' => Http::response(['id' => 123, 'status' => 'offline'], 200),
         ]);
 
         $result = $this->module->unsuspend($this->service);
 
         $this->assertTrue($result['success'], $result['message']);
-        Http::assertSent(fn ($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/instances/123/boot'));
         $this->assertSame('active', $this->service->refresh()->status);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/boot'));
     }
 
-    public function test_terminate_deletes_and_clears_module_data(): void
+    public function test_terminate_deletes_and_404_means_already_gone(): void
     {
         $this->withInstance();
-        Http::fake([
-            'api.linode.com/v4/linode/instances/123' => Http::response([], 200),
-        ]);
 
-        $result = $this->module->terminate($this->service);
-
-        $this->assertTrue($result['success'], $result['message']);
-        Http::assertSent(fn ($request) => $request->method() === 'DELETE' && str_ends_with($request->url(), '/linode/instances/123'));
-
-        $this->service->refresh();
-        $this->assertSame('terminated', $this->service->status);
-        $this->assertEmpty($this->service->module_data);
-    }
-
-    public function test_terminate_treats_a_missing_instance_as_done(): void
-    {
-        $this->withInstance();
-        Http::fake([
-            'api.linode.com/v4/linode/instances/123' => Http::response(['errors' => [['reason' => 'Not found']]], 404),
-        ]);
+        Http::fake(['api.linode.com/v4/linode/instances/123' => Http::response([], 404)]);
 
         $result = $this->module->terminate($this->service);
 
         $this->assertTrue($result['success']);
+        $this->assertStringContainsString('already deleted', $result['message']);
         $this->assertSame('terminated', $this->service->refresh()->status);
+        $this->assertSame([], $this->service->module_data);
     }
 
-    public function test_change_package_resizes(): void
+    public function test_change_password_is_relayed_to_linode(): void
+    {
+        $this->withInstance(status: 'offline');
+
+        Http::fake(['api.linode.com/v4/linode/instances/123/password' => Http::response([], 200)]);
+
+        $result = $this->module->changePassword($this->service, 'a-secure-password');
+
+        $this->assertTrue($result['success'], $result['message']);
+        $this->assertSame('a-secure-password', $this->service->refresh()->password);
+    }
+
+    public function test_change_package_resizes_to_the_new_package(): void
     {
         $this->withInstance();
+
         Http::fake([
             'api.linode.com/v4/linode/instances/123/resize' => Http::response([], 200),
         ]);
 
         $result = $this->module->changePackage($this->service, [
-            'config_options' => ['linode_type' => 'g6-standard-4'],
+            'config_options' => ['package_name' => 'g6-standard-4'],
         ]);
 
         $this->assertTrue($result['success'], $result['message']);
@@ -261,17 +368,25 @@ class LinodeModuleTest extends BaseTestCase
             return $request->method() === 'POST'
                 && str_ends_with($request->url(), '/instances/123/resize')
                 && ($body['type'] ?? '') === 'g6-standard-4'
-                && ($body['migration_type'] ?? '') === 'cold';
+                && ($body['migration_type'] ?? '') === 'cold'
+                && ($body['allow_auto_disk_resize'] ?? false) === true;
         });
         $this->assertSame('g6-standard-4', $this->service->refresh()->module_data['linode_type']);
     }
 
-    public function test_usage_update_refreshes_specs_and_disk_limit(): void
-    {
-        $this->withInstance();
+    // ─────────────────────────── usage ───────────────────────────
 
-        Http::fake([
-            'api.linode.com/v4/linode/instances*' => Http::response([
+    public function test_usage_update_refreshes_specs_and_transfer(): void
+    {
+        $this->withInstance(status: 'running');
+
+        Http::fake(function ($request) {
+            if (str_contains($request->url(), '/transfer')) {
+                // Linode: quota in GB, usage in bytes.
+                return Http::response(['used' => 2147483648, 'quota' => 2000, 'billable' => 0], 200);
+            }
+
+            return Http::response([
                 'data' => [[
                     'id' => 123,
                     'label' => 'web01',
@@ -282,8 +397,8 @@ class LinodeModuleTest extends BaseTestCase
                 'page' => 1,
                 'pages' => 1,
                 'results' => 1,
-            ], 200),
-        ]);
+            ], 200);
+        });
 
         $result = $this->module->usageUpdate($this->server);
 
@@ -292,36 +407,150 @@ class LinodeModuleTest extends BaseTestCase
 
         $this->service->refresh();
         $this->assertSame(81920, $this->service->disk_limit);
+        // 2 GiB used, 2000 GB quota, recorded in MB.
+        $this->assertSame(2048, $this->service->bw_usage);
+        $this->assertSame(2048000, $this->service->bw_limit);
         $this->assertSame('running', $this->service->module_data['linode_status']);
-        $this->assertSame(4096, $this->service->module_data['linode_specs']['memory']);
+        $this->assertSame('203.0.113.42', $this->service->primaryIp());
     }
 
     public function test_usage_update_pages_through_every_instance(): void
     {
         $this->withInstance();
 
-        Http::fake([
-            'api.linode.com/v4/linode/instances*' => Http::sequence()
-                ->push([
+        $page = 0;
+        Http::fake(function ($request) use (&$page) {
+            if (str_contains($request->url(), '/transfer')) {
+                return Http::response(['used' => 0, 'quota' => 1000, 'billable' => 0], 200);
+            }
+
+            $page++;
+
+            return 1 === $page
+                ? Http::response([
                     'data' => [['id' => 100, 'status' => 'running', 'ipv4' => ['203.0.113.1'], 'specs' => ['disk' => 1024]]],
-                    'page' => 1,
-                    'pages' => 2,
-                    'results' => 2,
+                    'page' => 1, 'pages' => 2, 'results' => 2,
                 ], 200)
-                ->push([
+                : Http::response([
                     'data' => [['id' => 123, 'status' => 'running', 'ipv4' => ['203.0.113.42'], 'specs' => ['disk' => 2048]]],
-                    'page' => 2,
-                    'pages' => 2,
-                    'results' => 2,
-                ], 200),
-        ]);
+                    'page' => 2, 'pages' => 2, 'results' => 2,
+                ], 200);
+        });
 
         $result = $this->module->usageUpdate($this->server);
 
         $this->assertSame(1, $result['updated']);
         $this->assertSame(2048, $this->service->refresh()->disk_limit);
-        Http::assertSentCount(2);
+        $this->assertSame(2, $page);
     }
+
+    public function test_usage_snapshot_reports_bytes(): void
+    {
+        $this->withInstance();
+
+        Http::fake(function ($request) {
+            if (str_contains($request->url(), '/transfer')) {
+                return Http::response(['used' => 2147483648, 'quota' => 2000, 'billable' => 0], 200);
+            }
+
+            return Http::response([
+                'id' => 123,
+                'status' => 'running',
+                'specs' => ['disk' => 81920, 'memory' => 4096, 'vcpus' => 2],
+            ], 200);
+        });
+
+        $snapshot = $this->module->snapshot($this->service);
+
+        $this->assertSame(81920 * 1048576, $snapshot['disk']['limit']);
+        $this->assertNull($snapshot['disk']['used']);
+        $this->assertSame(2147483648.0, $snapshot['bandwidth']['used']);
+        $this->assertSame(2000 * 1073741824, $snapshot['bandwidth']['limit']);
+    }
+
+    // ─────────────────────────── power and snapshots ───────────────────────────
+
+    public function test_the_buttons_follow_the_recorded_status(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->assertSame(
+            ['linodeShutdown', 'linodeReboot', 'linodeSnapshot'],
+            array_keys($this->module->clientFunctions($this->service)),
+        );
+        $this->assertSame(
+            array_keys($this->module->clientFunctions($this->service)),
+            array_keys($this->module->adminActions($this->service)),
+        );
+
+        $this->setInstanceStatus('offline');
+        $this->assertSame(['linodeBoot', 'linodeSnapshot'], array_keys($this->module->clientFunctions($this->service)));
+
+        $this->setInstanceStatus('provisioning');
+        $this->assertSame([], $this->module->clientFunctions($this->service));
+    }
+
+    public function test_a_customer_can_boot_a_stopped_instance(): void
+    {
+        $this->withInstance(status: 'offline');
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances/123' => Http::response(['status' => 'offline'], 200),
+            'api.linode.com/v4/linode/instances/123/boot' => Http::response([], 200),
+        ]);
+
+        $result = $this->module->linodeBoot($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        $this->assertSame('booting', $this->service->refresh()->module_data['linode_status']);
+    }
+
+    public function test_booting_a_running_instance_is_a_no_op(): void
+    {
+        $this->withInstance(status: 'running');
+
+        Http::fake(['api.linode.com/v4/*' => Http::response(['status' => 'running'], 200)]);
+
+        $result = $this->module->linodeBoot($this->service);
+
+        $this->assertTrue($result['success']);
+        $this->assertStringContainsString('already running', $result['message']);
+    }
+
+    public function test_a_snapshot_is_taken_with_a_label(): void
+    {
+        $this->withInstance(status: 'running');
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances/123/backups' => Http::response([], 200),
+        ]);
+
+        $result = $this->module->linodeSnapshot($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        Http::assertSent(function ($request) {
+            $body = $request->data();
+
+            return $request->method() === 'POST'
+                && str_ends_with($request->url(), '/backups')
+                && str_starts_with((string) ($body['label'] ?? ''), 'pnlcs-');
+        });
+        $this->assertSame(1, ModuleLog::where('module', 'linode')->where('action', 'linodeSnapshot')->count());
+    }
+
+    // ─────────────────────────── client and staff panels ───────────────────────────
+
+    public function test_the_panels_render_only_for_a_provisioned_service(): void
+    {
+        $this->assertNull($this->module->clientAreaPanel($this->service));
+        $this->assertNull($this->module->adminAreaPanel($this->service));
+
+        $this->withInstance(status: 'running');
+
+        $this->assertNotNull($this->module->clientAreaPanel($this->service));
+        $this->assertNotNull($this->module->adminAreaPanel($this->service));
+    }
+
+    // ─────────────────────────── connection ───────────────────────────
 
     public function test_test_connection_reports_success_and_failure(): void
     {
@@ -342,23 +571,40 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('invalid or expired', $result['error']);
     }
 
-    public function test_rate_limit_is_retried_once(): void
+    public function test_rate_limit_is_retried_once_and_reports_the_wait(): void
     {
         Http::fake([
             'api.linode.com/v4/account' => Http::sequence()
-                ->push([], 429, ['Retry-After' => '0'])
-                ->push(['company' => 'GVPS'], 200),
+                ->push([], 429, ['Retry-After' => '7'])
+                ->push([], 429, ['Retry-After' => '7']),
         ]);
 
         $result = (new \Modules\Servers\Linode\LinodeClient('test-token'))->get('account');
 
-        $this->assertTrue($result['ok']);
+        $this->assertFalse($result['ok']);
+        $this->assertSame(429, $result['status']);
+        $this->assertSame(7, $result['retry_after']);
         Http::assertSentCount(2);
     }
 
-    private function withInstance(int $id = 123): void
+    // ─────────────────────────── helpers ───────────────────────────
+
+    private function withInstance(int $id = 123, ?string $status = null): void
     {
-        $this->service->forceFill(['module_data' => ['linode_id' => $id]])->save();
+        $data = ['linode_id' => $id];
+        if ($status !== null) {
+            $data['linode_status'] = $status;
+        }
+
+        $this->service->forceFill(['module_data' => $data])->save();
+        $this->service->refresh();
+    }
+
+    private function setInstanceStatus(string $status): void
+    {
+        $data = $this->service->module_data;
+        $data['linode_status'] = $status;
+        $this->service->forceFill(['module_data' => $data])->save();
         $this->service->refresh();
     }
 }

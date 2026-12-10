@@ -4,7 +4,7 @@
     $badge = match (true) {
         $status === 'running' => 'badge-active',
         in_array($status, ['offline', 'stopped', 'shutting_down', 'billing_suspension'], true) => 'badge-suspended',
-        in_array($status, ['provisioning', 'booting', 'rebooting', 'migrating', 'rebuilding', 'cloning', 'restoring', 'busy'], true) => 'badge-pending',
+        in_array($status, ['provisioning', 'booting', 'rebooting', 'migrating', 'rebuilding', 'cloning', 'restoring', 'busy', 'deleting'], true) => 'badge-pending',
         default => 'badge-closed',
     };
     $statusLabel = ucfirst(str_replace('_', ' ', $status));
@@ -13,6 +13,8 @@
     $disk = (int) ($specs['disk'] ?? 0);
     $vcpus = (int) ($specs['vcpus'] ?? 0);
     $id = (int) ($data['linode_id'] ?? 0);
+    $offline = in_array($status, ['offline', 'stopped', 'shutting_down', 'billing_suspension'], true);
+    $busy = in_array($status, ['provisioning', 'booting', 'rebooting', 'migrating', 'rebuilding', 'cloning', 'restoring', 'busy', 'deleting'], true);
 @endphp
 
 <div class="pn-card" style="margin-bottom:20px;">
@@ -42,6 +44,32 @@
             <li><span class="key">Resources</span><span class="val">{{ $vcpus }} vCPU · {{ $memory >= 1024 ? rtrim(rtrim(number_format($memory / 1024, 1, '.', ''), '0'), '.') . ' GB' : $memory . ' MB' }} RAM · {{ $disk >= 1024 ? round($disk / 1024) . ' GB' : $disk . ' MB' }} disk</span></li>
             @endif
         </ul>
-        <p class="text-muted text-sm" style="margin:12px 0 0;">This server is managed for you by {{ company_name() }}. Rebooting, reinstalling and password changes are handled from this page or by opening a ticket.</p>
+
+        @if($id > 0 && $status !== '' && ! $busy)
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;">
+            @if($offline)
+            <form method="POST" action="{{ route('client.services.module-function', [$service, 'linodeBoot']) }}">
+                @csrf
+                <button type="submit" class="btn btn-default btn-sm">Boot instance</button>
+            </form>
+            @else
+            <form method="POST" action="{{ route('client.services.module-function', [$service, 'linodeReboot']) }}" onsubmit="return pnConfirm(event, 'Reboot this instance now?')">
+                @csrf
+                <button type="submit" class="btn btn-default btn-sm">Reboot</button>
+            </form>
+            <form method="POST" action="{{ route('client.services.module-function', [$service, 'linodeShutdown']) }}" onsubmit="return pnConfirm(event, 'Shut this instance down? You can boot it again from this page.')">
+                @csrf
+                <button type="submit" class="btn btn-danger btn-sm">Shut down</button>
+            </form>
+            @endif
+            <form method="POST" action="{{ route('client.services.module-function', [$service, 'linodeSnapshot']) }}" onsubmit="return pnConfirm(event, 'Take a backup snapshot now? It replaces the previous snapshot.')">
+                @csrf
+                <button type="submit" class="btn btn-default btn-sm">Take snapshot</button>
+            </form>
+        </div>
+        <p class="text-muted text-sm" style="margin:10px 0 0;">Linode keeps one manual snapshot per instance; a new one replaces the previous. The instance keeps billing while it is powered off.</p>
+        @endif
+
+        <p class="text-muted text-sm" style="margin:12px 0 0;">Reinstalling and password changes are handled from this page or by opening a ticket.</p>
     </div>
 </div>

@@ -1,10 +1,14 @@
 # Linode (Akamai) server module for PNLCS
 
 Sell and provision Linode compute instances from PNLCS: create, suspend,
-unsuspend, terminate, resize, reset the root password and keep usage data in
-sync.
+unsuspend, terminate, resize, reset the root password, power control and
+backup snapshots from the service pages, usage metrics, and a client-area
+instance card.
 
 Requires **PNLCS >= 1.36** and PHP 8.4 (the versions PNLCS itself runs on).
+Built on the PNLCS module platform: the server form, server defaults,
+credentials, panels and usage tiles are all declared by the module — nothing
+is edited in the core.
 
 ## Install
 
@@ -12,15 +16,23 @@ Requires **PNLCS >= 1.36** and PHP 8.4 (the versions PNLCS itself runs on).
 2. Open **Setup → Modules**: *Linode (Akamai)* appears under Servers, marked
    **Third-party**. Switch it on.
 3. Open **Setup → Servers → New server**:
-   - **Type**: Linode
-   - **Hostname / IP**: `api.linode.com` (or any value; the module always talks
-     to the Linode API)
-   - **Access Hash**: your Linode **Personal Access Token**
+   - **Type**: Linode — the hostname fills itself with `api.linode.com` and
+     the port with `443` (the Linode API is HTTPS on 443; PNLCS's generic
+     default is 8443, and this module overrides it).
+   - **Linode API Token**: your Linode **Personal Access Token** (the only
+     credential; PNLCS refuses to save an active Linode server without one).
+   - **Linode block** on the same form: the defaults used when a product or
+     order does not choose — default region, default instance type, default
+     image (`linode/ubuntu24.04`: image ids use a **dot** in the version,
+     never a dash) and the resize migration style.
    - Save, then use the module's test action to confirm the token works.
 4. Create a product under **Products → New product**:
    - **Server type**: Linode (choose the server or server group)
-   - In the **Linode** card pick the region, instance type and image. The
-     drop-downs come live from your Linode account once a server is saved.
+   - **Package**: pick the Linode plan (instance type) — the drop-down lists
+     your Linode account's plans live, with specs and price. This is PNLCS's
+     own Package field, so upgrades/downgrades and account import work.
+   - In the **Linode** card pick the region and image. The drop-downs come
+     live from your Linode account once a server is saved.
    - Set pricing and save.
 
 No `composer install` is needed: the module uses Laravel's HTTP client and the
@@ -36,23 +48,23 @@ encrypts at rest. It is never written to logs or invoices. Scopes:
 
 | Scope | Access | Why |
 |---|---|---|
-| Linodes | Read/Write | Create, boot, shut down, delete, resize, reset password |
+| Linodes | Read/Write | Create, boot, shut down, delete, resize, reset password, snapshots |
 | Account | Read only | Connection test |
 | Images | Read only | Image list in the product form (only if you use it) |
 
 ## Product settings
 
-Stored in the product's `config_options` by the Linode card (or set by hand):
+The **plan** is PNLCS's `package_name` (the Package field). The Linode card
+stores the rest in the product's `config_options`:
 
 | Key | Meaning |
 |---|---|
+| `package_name` | Instance type id, e.g. `g6-standard-2` (the Package field) |
 | `linode_region` | Region id, e.g. `us-east` |
-| `linode_type` | Instance type id, e.g. `g6-standard-2` |
-| `linode_image` | Image id, e.g. `linode/ubuntu24-04` |
+| `linode_image` | Image id, e.g. `linode/ubuntu24.04` |
 | `linode_backups` | `1` to enable Linode backups |
 | `linode_private_ip` | `1` to assign a private IPv4 |
 | `linode_ssh_keys` | SSH public keys, one per line |
-| `linode_authorized_users` | Linode account users allowed to log in by SSH |
 | `linode_user_data` | Cloud-init user data |
 | `linode_firewall_id` | Linode Cloud Firewall id |
 | `linode_swap_size` | Swap size in MB |
@@ -67,10 +79,10 @@ Create ordinary configurable options on the product with these option keys
 
 - `linode_region` (choices like `us-east|Newark, NJ`)
 - `linode_type` (choices like `g6-standard-2|Linode 4 GB`)
-- `linode_image` (choices like `linode/ubuntu24-04|Ubuntu 24.04`)
+- `linode_image` (choices like `linode/ubuntu24.04|Ubuntu 24.04`)
 
-The customer's choice wins over the product setting. Quantity-style options
-are ignored for these keys.
+The customer's choice wins over the product setting and the Package field.
+Quantity-style options are ignored for these keys.
 
 ## What the module does
 
@@ -82,12 +94,24 @@ are ignored for these keys.
 | Terminate | `DELETE /v4/linode/instances/{id}` |
 | Change password | `POST /v4/linode/instances/{id}/password` |
 | Change package | `POST /v4/linode/instances/{id}/resize` |
-| Usage update | `GET /v4/linode/instances` (paginated; disk limit, specs, IP, status) |
+| Usage update | `GET /v4/linode/instances` + per-instance transfer (disk limit, specs, IP, status, bandwidth quota/usage) |
 | Connection test | `GET /v4/account` |
+| Staff/customer buttons | boot, shutdown, reboot, backup snapshot |
 
 Create is idempotent: a service that already has a Linode id is never
-provisioned twice, so PNLCS's retry queue is safe. A failed create returns the
-API's own validation message and leaves the service pending.
+provisioned twice, so PNLCS's retry queue is safe.
+
+### Retries and errors
+
+A refusal from Linode is classified for the retry queue:
+
+| Outcome | Queue behaviour |
+|---|---|
+| Linode unreachable, 5xx, rate limit (429) | queued for automatic retry (`RATE_LIMIT` honours `Retry-After`) |
+| Bad image / region / type / label / password (`INVALID_IMAGE`, …) | **fails once** with a staff alert — retrying cannot fix a wrong id |
+
+Every API action is written to **Setup → Logs → Module** (request payloads
+have the generated password and SSH keys removed).
 
 ## Billing caveat
 
@@ -96,11 +120,17 @@ Linode bills an instance while it exists, even when it is powered off.
 is what frees the resources. If you suspend for non-payment, terminate after
 your retention period.
 
-## Client area
+## Service pages
 
-The service page shows a Linode card with the instance label, status, region,
-plan, image, IPv4/IPv6 and recorded specs, plus a link to Linode Cloud Manager.
-Data is refreshed by PNLCS's usage task; the page itself makes no API calls.
+- **Staff** page: a Linode instance card (status, region, plan, image, IPs,
+  created) plus boot/shutdown/reboot/snapshot buttons in Module Actions.
+- **Client** page: an instance card with boot / shut down / reboot / snapshot
+  buttons (confirmations included; buttons appear only where they apply) and
+  disk/transfer usage tiles from the module's usage provider.
+- On activation the customer receives a **"Your Linode VPS is ready"** email
+  with the IP addresses, plan, region, image, root password and links —
+  PNLCS's own welcome mail cannot carry these (it prints the API host as the
+  panel URL).
 
 ## Tests
 
@@ -114,3 +144,6 @@ cd modules/Servers/Linode
 It uses an in-memory SQLite database. If your PNLCS migrations are not SQLite
 compatible, run it against a disposable test database instead and pass
 `APP_ENV=testing` (the suite refuses to refresh a non-testing database).
+
+Platform conformance: `php artisan module:check --type=server --name=linode`
+should report no issues (manifest, contracts, schemas, credentials).

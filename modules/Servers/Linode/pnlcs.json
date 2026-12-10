@@ -6,5 +6,8 @@
     "display_name": "Linode (Akamai)",
     "description": "Sell and provision Linode compute instances through the Linode API v4.",
     "author": { "name": "GVPS" },
-    "requires": { "pnlcs": ">=1.36 <2" }
+    "requires": {
+        "pnlcs": ">=1.36 <2",
+        "contracts": ["config@1", "panel@1", "retry@1"]
+    }
 }

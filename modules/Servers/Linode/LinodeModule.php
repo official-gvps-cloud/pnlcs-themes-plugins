@@ -2,13 +2,23 @@
 
 namespace Modules\Servers\Linode;
 
+use App\Contracts\ModuleAdminPanelInterface;
+use App\Contracts\ModuleCapabilitiesInterface;
 use App\Contracts\ModuleClientAreaInterface;
+use App\Contracts\ModuleConfigProviderInterface;
+use App\Contracts\ModuleManifestInterface;
 use App\Contracts\ModuleProductPanelInterface;
-use App\Contracts\ModuleServerFormInterface;
+use App\Contracts\ModuleValidationInterface;
+use App\Contracts\UsageProvider;
+use App\Models\ModuleLog;
 use App\Models\Product;
 use App\Models\Server;
 use App\Models\Service;
+use App\Support\Module\ModuleManifest;
+use App\Support\Module\ServerFormProfile;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Modules\Servers\AbstractServerModule;
 
@@ -16,12 +26,22 @@ use Modules\Servers\AbstractServerModule;
  * Sell and provision Linode (Akamai) compute instances.
  *
  * The API token lives in the server record's encrypted access_hash column
- * (Setup → Servers). Plans, regions and images are ordinary product settings;
- * customer choices can also come from configurable options. The instance id
- * and its address are kept in services.module_data, so a retried job never
- * buys a second server.
+ * (Setup → Servers); the server's own defaults (region, image, instance type,
+ * resize migration) are declared on the platform so PNLCS renders and stores
+ * them. The plan a product sells is PNLCS's native Package field, filled from
+ * listPackages() — so upgrades, downgrades and account import work the way
+ * they do for every other module. The instance id and its addresses are kept
+ * in services.module_data, so a retried job never buys a second server.
  */
-class LinodeModule extends AbstractServerModule implements ModuleClientAreaInterface, ModuleProductPanelInterface, ModuleServerFormInterface
+final class LinodeModule extends AbstractServerModule implements
+    ModuleAdminPanelInterface,
+    ModuleCapabilitiesInterface,
+    ModuleClientAreaInterface,
+    ModuleConfigProviderInterface,
+    ModuleManifestInterface,
+    ModuleProductPanelInterface,
+    ModuleValidationInterface,
+    UsageProvider
 {
     /** Product config keys understood by this module, most specific first. */
     private const REGION_KEYS = ['linode_region', 'region', 'location'];
@@ -30,46 +50,130 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
 
     private const IMAGE_KEYS = ['linode_image', 'image', 'os', 'template'];
 
+    /** Linode statuses that count as "the customer can boot it". */
+    private const OFFLINE_STATUSES = ['offline', 'stopped', 'shutting_down', 'billing_suspension'];
+
+    /** Linode statuses that count as "on its way to running". */
+    private const BUSY_STATUSES = ['provisioning', 'booting', 'rebooting', 'migrating', 'rebuilding', 'cloning', 'restoring', 'busy', 'deleting'];
+
     public function getModuleName(): string
     {
         return 'linode';
     }
 
     /**
-     * Module-level defaults. Server credentials come from the server record.
-     *
-     * @return array<int, array<string, mixed>>
+     * One declaration for the platform: the server form this type uses and
+     * the usage metrics the poller reports. The port is 443 — the Linode API
+     * is HTTPS on 443, and without this PNLCS pre-fills 8443.
      */
-    public function getConfigFields(): array
+    public function manifest(): ModuleManifest
     {
+        // Form labels only — the field itself is unused by this token-only
+        // API, and PNLCS's standard server form always shows it.
+        $unusedFieldLabel = 'Password';
+        $unusedFieldNote = 'Not used by Linode';
+
+        return new ModuleManifest(
+            serverForm: new ServerFormProfile(
+                username: false,
+                nameservers: false,
+                hashLabel: 'Linode API Token',
+                hashPlaceholder: 'Paste a Linode Personal Access Token',
+                passwordLabel: $unusedFieldLabel,
+                passwordPlaceholder: $unusedFieldNote,
+                hint: 'Create the token in Linode Cloud Manager → API Tokens with <strong>read/write</strong> access to Linodes and read access to Account, then paste it below. The Linode API is reached at <code>api.linode.com</code> on port 443.',
+                port: 443,
+            ),
+            usage: $this,
+        );
+    }
+
+    public function capabilities(): array
+    {
+        return ['admin_panel', 'client_area', 'usage_metrics', 'product_card'];
+    }
+
+    /**
+     * Module-level defaults for the server record, stored in
+     * servers.settings and read with $server->setting(). Server scope allows
+     * no secrets; the API token is declared as a credential instead.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function configSchema(string $scope): array
+    {
+        if (strtolower(trim($scope)) !== 'server') {
+            return [];
+        }
+
         return [
-            ['name' => 'default_region', 'label' => 'Default region', 'type' => 'text', 'default' => 'us-east'],
-            ['name' => 'default_type', 'label' => 'Default instance type', 'type' => 'text', 'default' => 'g6-nanode-1'],
-            ['name' => 'default_image', 'label' => 'Default image', 'type' => 'text', 'default' => 'linode/ubuntu24-04'],
-            ['name' => 'migration_type', 'label' => 'Resize migration (cold or warm)', 'type' => 'select', 'options' => ['cold' => 'Cold', 'warm' => 'Warm'], 'default' => 'cold'],
+            ['name' => 'default_region', 'label' => 'Default region', 'type' => 'text', 'default' => 'us-east', 'description' => 'Used when the product and the order do not choose one. Example: us-east', 'placeholder' => 'us-east'],
+            ['name' => 'default_type', 'label' => 'Default instance type', 'type' => 'text', 'default' => 'g6-nanode-1', 'description' => 'Used when the product has no Package selected. Example: g6-nanode-1', 'placeholder' => 'g6-nanode-1'],
+            ['name' => 'default_image', 'label' => 'Default image', 'type' => 'text', 'default' => 'linode/ubuntu24.04', 'description' => 'A Linode image id — the version is separated by a dot (linode/ubuntu24.04), never a dash.', 'placeholder' => 'linode/ubuntu24.04'],
+            ['name' => 'migration_type', 'label' => 'Resize migration', 'type' => 'select', 'options' => ['cold' => 'Cold (power off during resize)', 'warm' => 'Warm (live, where the plan allows)'], 'default' => 'cold'],
         ];
     }
 
     /**
-     * The standard server form for a token-only API: one API token field.
+     * The token is the one credential: required before an active server can
+     * be saved, stored encrypted in access_hash, never rendered back.
      *
      * @return array<string, mixed>
      */
-    public function serverFormProfile(): array
+    public function credentialRequirement(): array
     {
         return [
-            'username' => false,
-            'access_hash' => true,
-            'nameservers' => false,
-            'hash_label' => 'Linode API Token',
-            'hash_placeholder' => 'Paste a Linode Personal Access Token',
-            'hint' => 'Create the token in Linode Cloud Manager → API Tokens with read/write access to Linodes and read access to Account.',
-            'port' => null,
+            'kind' => 'token',
+            'required' => true,
+            'label' => 'Linode API Token',
+            'fields' => [
+                ['key' => 'token', 'label' => 'Linode API Token', 'column' => 'access_hash'],
+            ],
         ];
     }
 
     /**
-     * The plans a Linode account offers, for the product form.
+     * Cross-field checks the schema cannot express: image, region and type
+     * ids are validated by shape, so a dash-for-dot image id is refused at
+     * save time instead of by Linode on a paid order.
+     *
+     * @param  array<string, mixed>  $values
+     * @param  array<string, mixed>  $existing
+     * @return array<string, string> field => message
+     */
+    public function validateConfig(string $scope, array $values, array $existing = []): array
+    {
+        $errors = [];
+
+        foreach (array_intersect_key($values, array_flip(['default_region', 'linode_region', 'region'])) as $value) {
+            $value = trim((string) $value);
+            if ($value !== '' && preg_match('/^[a-z0-9][a-z0-9-]{1,31}$/', $value) !== 1) {
+                $errors['default_region'] = 'The region id looks invalid (example: us-east).';
+                break;
+            }
+        }
+
+        foreach (array_intersect_key($values, array_flip(['default_image', 'linode_image', 'image'])) as $value) {
+            $value = trim((string) $value);
+            if ($value !== '' && $this->looksLikeImageId($value) === false) {
+                $errors['default_image'] = 'The image id looks invalid (example: linode/ubuntu24.04 — note the dot).';
+                break;
+            }
+        }
+
+        foreach (array_intersect_key($values, array_flip(['default_type', 'linode_type', 'type'])) as $value) {
+            $value = trim((string) $value);
+            if ($value !== '' && preg_match('/^[a-z0-9][a-z0-9.-]{1,63}$/', $value) !== 1) {
+                $errors['default_type'] = 'The instance type id looks invalid (example: g6-standard-2).';
+                break;
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * The plans a Linode account offers, for PNLCS's native Package field.
      *
      * @return array<int, array{id: string, name: string}>
      */
@@ -95,35 +199,46 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
      * Buy an instance for the service.
      *
      * Idempotent: a service that already has a Linode id is never bought twice,
-     * which matters because PNLCS retries a failed creation job.
+     * which matters because PNLCS retries a failed creation job. A refusal the
+     * retry queue cannot fix (a bad image id, a bad region) is marked
+     * retryable: false, so it fails once with an alert instead of retrying
+     * every five minutes.
      */
     public function create(Service $service): array
     {
         $server = $this->getServer($service);
         if (! $server) {
-            return $this->buildResult(false, 'No Linode server is configured for this product.');
+            return $this->fail('No Linode server is configured for this product.', 'NO_SERVER', false);
         }
 
         $api = $this->client($server);
         if (! $api->configured()) {
-            return $this->buildResult(false, 'The Linode server has no API token. Add one under Setup → Servers.');
+            return $this->fail('The Linode server has no API token. Add one under Setup → Servers.', 'NO_TOKEN', false);
         }
 
         $existing = $this->getModuleData($service);
         if (! empty($existing['linode_id'])) {
-            return $this->buildResult(true, 'Linode instance already provisioned.', ['linode_id' => (int) $existing['linode_id']]);
+            return $this->ok($service, 'Linode instance already provisioned.', ['linode_id' => (int) $existing['linode_id']]);
         }
 
         $cfg = $this->productConfig($service);
         $opts = $this->serviceOptions($service);
-        $catalog = new LinodeCatalog($api);
+
+        // The plan: the customer's choice, then PNLCS's Package field, then
+        // the product's own Linode key, then the server default.
+        $type = $this->pick([$opts], self::TYPE_KEYS, '');
+        if ($type === '') {
+            $type = trim((string) ($this->getRemotePackage($service) ?? ''));
+        }
+        if ($type === '') {
+            $type = $this->pick([$cfg], self::TYPE_KEYS, (string) $server->setting('default_type', 'g6-nanode-1'));
+        }
 
         $region = $this->pick([$opts, $cfg], self::REGION_KEYS, (string) $server->setting('default_region', 'us-east'));
-        $type = $this->pick([$opts, $cfg], self::TYPE_KEYS, (string) $server->setting('default_type', 'g6-nanode-1'));
-        $image = $this->pick([$opts, $cfg], self::IMAGE_KEYS, (string) $server->setting('default_image', 'linode/ubuntu24-04'));
+        $image = $this->pick([$opts, $cfg], self::IMAGE_KEYS, (string) $server->setting('default_image', 'linode/ubuntu24.04'));
 
         if ($region === '' || $type === '' || $image === '') {
-            return $this->buildResult(false, 'The product needs a Linode region, instance type and image.');
+            return $this->fail('The product needs a Linode region, instance type (Package) and image.', 'MISSING_PLAN', false);
         }
 
         $rootPassword = Str::password(24);
@@ -167,20 +282,30 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
 
         $result = $api->post('linode/instances', $payload);
         if (! $result['ok']) {
-            return $this->buildResult(false, 'Linode instance creation failed: '.$result['error']);
+            $this->logModule($service, 'create', $this->safeRequest($payload), $result);
+
+            return $this->fail(
+                'Linode instance creation failed: '.$result['error'],
+                $this->errorCodeFor($result),
+                $this->isRetryableStatus($result['status']),
+                $result['retry_after'] ?? null,
+            );
         }
 
         $instance = is_array($result['data']) ? $result['data'] : [];
         $id = (int) ($instance['id'] ?? 0);
         if ($id <= 0) {
-            return $this->buildResult(false, 'Linode accepted the request but returned no instance id.');
+            return $this->fail('Linode accepted the request but returned no instance id.', 'NO_INSTANCE_ID', true);
         }
 
         $specs = (array) ($instance['specs'] ?? []);
+        $ipv4 = $this->primaryIpv4($instance);
         $this->setModuleData($service, [
             'linode_id' => $id,
             'linode_label' => (string) ($instance['label'] ?? $label),
-            'linode_ipv4' => $this->primaryIpv4($instance),
+            'linode_ipv4' => $ipv4,
+            // primaryIp() on the staff and client lists reads this core key.
+            'vultr_main_ip' => $ipv4 !== '' ? $ipv4 : null,
             'linode_ipv6' => (string) ($instance['ipv6'] ?? ''),
             'linode_region' => (string) ($instance['region'] ?? $region),
             'linode_type' => (string) ($instance['type'] ?? $type),
@@ -190,23 +315,26 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
             'linode_created_at' => now()->toIso8601String(),
         ]);
 
-        $attributes = [
-            'status' => 'active',
-            'username' => 'root',
-            'password' => $rootPassword,
-        ];
+        $service->status = 'active';
+        $service->username = 'root';
+        // The services table's encrypted cast column (App\Models\Service).
+        $service->password = $rootPassword;
         if (! empty($specs['disk'])) {
-            $attributes['disk_limit'] = (int) $specs['disk'];
+            $service->disk_limit = (int) $specs['disk'];
         }
-        $service->update($attributes);
+        $service->save();
 
-        $out = $this->buildResult(true, 'Linode instance created.', [
+        $this->logModule($service, 'create', $this->safeRequest($payload), $result);
+
+        $out = $this->ok($service, 'Linode instance created.', [
             'linode_id' => $id,
-            'ipv4' => $this->primaryIpv4($instance),
+            'ipv4' => $ipv4,
             'region' => $region,
             'type' => $type,
+            'root_credential' => $rootPassword,
+            'instance' => $instance,
         ]);
-        $this->logAction($service, 'create', $out);
+        $this->sendReadyEmail($service, $out);
 
         return $out;
     }
@@ -219,47 +347,45 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
     {
         $server = $this->getServer($service);
         if (! $server) {
-            return $this->buildResult(false, 'No Linode server is configured.');
+            return $this->fail('No Linode server is configured.', 'NO_SERVER', false);
         }
 
         $id = $this->instanceId($service);
         if ($id === null) {
-            return $this->buildResult(false, 'This service has no Linode instance id.');
+            return $this->fail('This service has no Linode instance id.', 'NO_INSTANCE', false);
         }
 
         $api = $this->client($server);
         $status = $this->instanceStatus($api, $id);
 
-        if ($status !== null && in_array($status, ['offline', 'stopped', 'shutting_down', 'billing_suspension'], true)) {
+        if ($status !== null && in_array($status, self::OFFLINE_STATUSES, true)) {
             $service->update(['status' => 'suspended', 'suspension_date' => now(), 'suspension_reason' => $reason]);
 
-            return $this->buildResult(true, 'Linode instance is already stopped (suspended).');
+            return $this->ok($service, 'Linode instance is already stopped (suspended).');
         }
 
         $result = $api->post("linode/instances/{$id}/shutdown");
+        $this->logModule($service, 'suspend', [], $result);
         if (! $result['ok']) {
-            return $this->buildResult(false, 'Linode shutdown failed: '.$result['error']);
+            return $this->fail('Linode shutdown failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $service->update(['status' => 'suspended', 'suspension_date' => now(), 'suspension_reason' => $reason]);
         $this->setModuleData($service, ['linode_status' => 'shutting_down']);
 
-        $out = $this->buildResult(true, 'Linode instance shut down (suspended).');
-        $this->logAction($service, 'suspend', $out);
-
-        return $out;
+        return $this->ok($service, 'Linode instance shut down (suspended).');
     }
 
     public function unsuspend(Service $service): array
     {
         $server = $this->getServer($service);
         if (! $server) {
-            return $this->buildResult(false, 'No Linode server is configured.');
+            return $this->fail('No Linode server is configured.', 'NO_SERVER', false);
         }
 
         $id = $this->instanceId($service);
         if ($id === null) {
-            return $this->buildResult(false, 'This service has no Linode instance id.');
+            return $this->fail('This service has no Linode instance id.', 'NO_INSTANCE', false);
         }
 
         $api = $this->client($server);
@@ -268,42 +394,41 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
         if ($status !== null && in_array($status, ['running', 'booting', 'provisioning', 'rebooting'], true)) {
             $service->update(['status' => 'active', 'suspension_date' => null, 'suspension_reason' => null]);
 
-            return $this->buildResult(true, 'Linode instance is already running (unsuspended).');
+            return $this->ok($service, 'Linode instance is already running (unsuspended).');
         }
 
         $result = $api->post("linode/instances/{$id}/boot");
+        $this->logModule($service, 'unsuspend', [], $result);
         if (! $result['ok']) {
-            return $this->buildResult(false, 'Linode boot failed: '.$result['error']);
+            return $this->fail('Linode boot failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $service->update(['status' => 'active', 'suspension_date' => null, 'suspension_reason' => null]);
         $this->setModuleData($service, ['linode_status' => 'booting']);
 
-        $out = $this->buildResult(true, 'Linode instance booted (unsuspended).');
-        $this->logAction($service, 'unsuspend', $out);
-
-        return $out;
+        return $this->ok($service, 'Linode instance booted (unsuspended).');
     }
 
     public function terminate(Service $service): array
     {
         $server = $this->getServer($service);
         if (! $server) {
-            return $this->buildResult(false, 'No Linode server is configured.');
+            return $this->fail('No Linode server is configured.', 'NO_SERVER', false);
         }
 
         $id = $this->instanceId($service);
         if ($id === null) {
             $service->forceFill(['status' => 'terminated', 'termination_date' => now()])->save();
 
-            return $this->buildResult(true, 'No Linode instance to delete; service marked terminated.');
+            return $this->ok($service, 'No Linode instance to delete; service marked terminated.');
         }
 
         $result = $this->client($server)->delete("linode/instances/{$id}");
+        $this->logModule($service, 'terminate', [], $result);
 
         // A 404 means the instance is already gone: the wanted end state.
         if (! $result['ok'] && $result['status'] !== 404) {
-            return $this->buildResult(false, 'Linode deletion failed: '.$result['error']);
+            return $this->fail('Linode deletion failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $service->forceFill([
@@ -312,10 +437,7 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
             'module_data' => [],
         ])->save();
 
-        $out = $this->buildResult(true, $result['status'] === 404 ? 'Linode instance was already deleted.' : 'Linode instance deleted.');
-        $this->logAction($service, 'terminate', $out);
-
-        return $out;
+        return $this->ok($service, $result['status'] === 404 ? 'Linode instance was already deleted.' : 'Linode instance deleted.');
     }
 
     /**
@@ -329,40 +451,40 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
     {
         $server = $this->getServer($service);
         if (! $server) {
-            return $this->buildResult(false, 'No Linode server is configured.');
+            return $this->fail('No Linode server is configured.', 'NO_SERVER', false);
         }
 
         $id = $this->instanceId($service);
         if ($id === null) {
-            return $this->buildResult(false, 'This service has no Linode instance id.');
+            return $this->fail('This service has no Linode instance id.', 'NO_INSTANCE', false);
         }
 
         if (mb_strlen($newPassword) < 7) {
-            return $this->buildResult(false, 'The Linode root password must be at least 7 characters.');
+            return $this->fail('The Linode root credential must be at least 7 characters.', 'WEAK_PASSWORD', false);
         }
 
         $result = $this->client($server)->post("linode/instances/{$id}/password", ['root_pass' => $newPassword]);
+        $this->logModule($service, 'changePassword', [], $result);
         if (! $result['ok']) {
-            return $this->buildResult(false, 'Linode password reset failed: '.$result['error'].' (a rebuild from the image is the only other way, and it wipes the disk)');
+            return $this->fail('Linode password reset failed: '.$result['error'].' (a rebuild from the image is the only other way, and it wipes the disk)', $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
-        $service->update(['password' => $newPassword]);
-        $out = $this->buildResult(true, 'Linode root password changed.');
-        $this->logAction($service, 'changePassword', $out);
+        $service->password = $newPassword;
+        $service->save();
 
-        return $out;
+        return $this->ok($service, 'Linode root password changed.');
     }
 
     public function changePackage(Service $service, array $newPackage): array
     {
         $server = $this->getServer($service);
         if (! $server) {
-            return $this->buildResult(false, 'No Linode server is configured.');
+            return $this->fail('No Linode server is configured.', 'NO_SERVER', false);
         }
 
         $id = $this->instanceId($service);
         if ($id === null) {
-            return $this->buildResult(false, 'This service has no Linode instance id.');
+            return $this->fail('This service has no Linode instance id.', 'NO_INSTANCE', false);
         }
 
         $cfg = $newPackage;
@@ -373,9 +495,13 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
             $cfg = array_merge($newPackage, $newPackage['config_options']);
         }
 
-        $type = $this->pick([$cfg], self::TYPE_KEYS, '');
+        // PNLCS's Package field first, then the product's own Linode keys.
+        $type = trim((string) ($cfg['package_name'] ?? ''));
         if ($type === '') {
-            return $this->buildResult(false, 'The new package has no Linode instance type.');
+            $type = $this->pick([$cfg], self::TYPE_KEYS, '');
+        }
+        if ($type === '') {
+            return $this->fail('The new package has no Linode instance type (choose one in the Package field).', 'NO_TYPE', false);
         }
 
         $migration = (string) $server->setting('migration_type', 'cold');
@@ -385,20 +511,19 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
             'migration_type' => $migration === 'warm' ? 'warm' : 'cold',
             'allow_auto_disk_resize' => true,
         ]);
+        $this->logModule($service, 'changePackage', ['type' => $type], $result);
         if (! $result['ok']) {
-            return $this->buildResult(false, 'Linode resize failed: '.$result['error']);
+            return $this->fail('Linode resize failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $this->setModuleData($service, ['linode_type' => $type]);
-        $out = $this->buildResult(true, 'Linode instance resize started.');
-        $this->logAction($service, 'changePackage', $out);
 
-        return $out;
+        return $this->ok($service, 'Linode instance resize started.');
     }
 
     /**
-     * Refresh the recorded specs, address and status of each service on this
-     * server from Linode's own view of the instances.
+     * Refresh the recorded specs, addresses, transfer quota and status of
+     * each service on this server from Linode's own view of the instances.
      */
     public function usageUpdate(Server $server): array
     {
@@ -438,14 +563,33 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
             }
 
             $specs = (array) ($instance['specs'] ?? []);
+            $ipv4 = $this->primaryIpv4($instance);
 
+            $attributes = [];
             if (! empty($specs['disk'])) {
-                $service->update(['disk_limit' => (int) $specs['disk']]);
+                $attributes['disk_limit'] = (int) $specs['disk'];
+            }
+
+            // This month's transfer, for the bandwidth columns: quota in GB,
+            // usage in bytes on Linode's side, MB in the services table.
+            $transfer = $api->get("linode/instances/{$id}/transfer");
+            if ($transfer['ok']) {
+                $quotaGb = (float) ($transfer['data']['quota'] ?? 0);
+                $usedBytes = (float) ($transfer['data']['used'] ?? 0);
+                if ($quotaGb > 0) {
+                    $attributes['bw_limit'] = (int) round($quotaGb * 1024);
+                }
+                $attributes['bw_usage'] = (int) ceil($usedBytes / 1048576);
+            }
+
+            if ($attributes !== []) {
+                $service->update($attributes);
             }
 
             $this->setModuleData($service, [
                 'linode_status' => (string) ($instance['status'] ?? ''),
-                'linode_ipv4' => $this->primaryIpv4($instance),
+                'linode_ipv4' => $ipv4,
+                'vultr_main_ip' => $ipv4 !== '' ? $ipv4 : null,
                 'linode_specs' => $specs,
                 'linode_label' => (string) ($instance['label'] ?? ''),
             ]);
@@ -461,7 +605,185 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
      */
     public function renew(Service $service): array
     {
-        return $this->buildResult(true, 'Linode instance continues into the new billing period.');
+        return $this->ok($service, 'Linode instance continues into the new billing period.');
+    }
+
+    // ─────────────────────────── usage provider ───────────────────────────
+
+    /**
+     * The tiles on the staff and client service pages. Feeding the legacy
+     * columns keeps the disk/bandwidth numbers PNLCS already bills with.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function metrics(): array
+    {
+        return [
+            ['key' => 'disk', 'label' => 'Disk', 'unit' => 'bytes', 'icon' => 'fa-hard-drive', 'icon_client' => 'ri-hard-drive-2-line', 'order' => 1, 'legacy_used' => 'disk_usage', 'legacy_limit' => 'disk_limit'],
+            ['key' => 'bandwidth', 'label' => 'Monthly transfer', 'unit' => 'bytes', 'icon' => 'fa-exchange-alt', 'icon_client' => 'ri-exchange-line', 'order' => 2, 'legacy_used' => 'bw_usage', 'legacy_limit' => 'bw_limit'],
+        ];
+    }
+
+    /**
+     * Current values for one service, in bytes. Called by the usage poller
+     * and the live-usage endpoint only — never while a page renders.
+     *
+     * @return array<string, array{used: int|float|null, limit?: int|float|null}>
+     */
+    public function snapshot(Service $service): array
+    {
+        $server = $this->getServer($service);
+        $id = $this->instanceId($service);
+        if (! $server || $id === null) {
+            return [];
+        }
+
+        $api = $this->client($server, 15);
+
+        $instance = $api->get("linode/instances/{$id}");
+        $transfer = $api->get("linode/instances/{$id}/transfer");
+
+        if (! $instance['ok'] && ! $transfer['ok']) {
+            return [];
+        }
+
+        $snapshot = [];
+
+        if ($instance['ok']) {
+            $specs = (array) ($instance['data']['specs'] ?? []);
+            $diskMb = (int) ($specs['disk'] ?? 0);
+            $snapshot['disk'] = [
+                'used' => null,
+                'limit' => $diskMb > 0 ? $diskMb * 1048576 : null,
+            ];
+        }
+
+        if ($transfer['ok']) {
+            $quotaGb = (float) ($transfer['data']['quota'] ?? 0);
+            $snapshot['bandwidth'] = [
+                'used' => (float) ($transfer['data']['used'] ?? 0),
+                'limit' => $quotaGb > 0 ? $quotaGb * 1073741824 : null,
+            ];
+        }
+
+        return $snapshot;
+    }
+
+    // ─────────────────────────── staff service page ───────────────────────────
+
+    public function isProvisioned(Service $service): bool
+    {
+        return $this->instanceId($service) !== null;
+    }
+
+    public function adminAreaPanel(Service $service): ?Htmlable
+    {
+        $data = $this->getModuleData($service);
+        if (empty($data['linode_id'])) {
+            return null;
+        }
+
+        return view()->file(__DIR__.'/resources/views/admin-panel.blade.php', [
+            'service' => $service,
+            'data' => $data,
+        ]);
+    }
+
+    /**
+     * Staff buttons, gated on the last recorded instance status so the page
+     * never calls the API while rendering.
+     *
+     * @return array<string, string> method => label
+     */
+    public function adminActions(?Service $service = null): array
+    {
+        $status = $service instanceof Service ? (string) ($this->getModuleData($service)['linode_status'] ?? '') : '';
+
+        return $this->buttonsForStatus($status);
+    }
+
+    public function adminServiceFields(Service $service): array
+    {
+        return [];
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     */
+    public function saveAdminServiceFields(Service $service, array $values): void
+    {
+        // The staff tab needs no extra fields today.
+    }
+
+    // ─────────────────────────── client area ───────────────────────────
+
+    public function clientAreaPanel(Service $service): ?Htmlable
+    {
+        $data = $this->getModuleData($service);
+        if (empty($data['linode_id'])) {
+            return null;
+        }
+
+        return view()->file(__DIR__.'/resources/views/client-panel.blade.php', [
+            'service' => $service,
+            'data' => $data,
+        ]);
+    }
+
+    /**
+     * Customer buttons: power control and a backup snapshot, offered only
+     * where they apply.
+     *
+     * @return array<string, string> method => label
+     */
+    public function clientFunctions(?Service $service = null): array
+    {
+        if (! $service instanceof Service) {
+            return [];
+        }
+
+        $status = (string) ($this->getModuleData($service)['linode_status'] ?? '');
+
+        return $this->buttonsForStatus($status);
+    }
+
+    // ─────────────────────────── customer/staff buttons ───────────────────────────
+
+    public function linodeBoot(Service $service): array
+    {
+        return $this->power($service, 'boot', 'Linode instance booted.');
+    }
+
+    public function linodeShutdown(Service $service): array
+    {
+        return $this->power($service, 'shutdown', 'Linode instance shut down.');
+    }
+
+    public function linodeReboot(Service $service): array
+    {
+        return $this->power($service, 'reboot', 'Linode instance reboot started.');
+    }
+
+    /**
+     * Linode keeps one manual snapshot per instance: a new one replaces the
+     * previous.
+     */
+    public function linodeSnapshot(Service $service): array
+    {
+        $server = $this->getServer($service);
+        $id = $this->instanceId($service);
+        if (! $server || $id === null) {
+            return $this->fail('This service has no Linode instance to snapshot.', 'NO_INSTANCE', false);
+        }
+
+        $label = 'pnlcs-'.now()->format('Ymd-Hi');
+        $result = $this->client($server)->post("linode/instances/{$id}/backups", ['label' => $label]);
+        $this->logModule($service, 'linodeSnapshot', ['label' => $label], $result);
+        if (! $result['ok']) {
+            return $this->fail('Linode snapshot failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+        }
+
+        return $this->ok($service, 'Snapshot '.$label.' started. It replaces any previous snapshot.');
     }
 
     // ─────────────────────────── product panel ───────────────────────────
@@ -539,8 +861,8 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
         }
 
         $image = trim((string) ($input['linode_image'] ?? ''));
-        if ($image !== '' && ! preg_match('#^[a-z0-9][a-z0-9._/-]{1,100}$#i', $image)) {
-            $errors['linode_image'] = 'The image id looks invalid (example: linode/ubuntu24-04).';
+        if ($image !== '' && ! $this->looksLikeImageId($image)) {
+            $errors['linode_image'] = 'The image id looks invalid (example: linode/ubuntu24.04 — note the dot).';
         }
 
         foreach (preg_split('/[\r\n]+/', (string) ($input['linode_ssh_keys'] ?? '')) ?: [] as $line) {
@@ -595,21 +917,6 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
         $product->save();
     }
 
-    // ─────────────────────────── client panel ───────────────────────────
-
-    public function clientAreaPanel(Service $service): ?Htmlable
-    {
-        $data = $this->getModuleData($service);
-        if (empty($data['linode_id'])) {
-            return null;
-        }
-
-        return view()->file(__DIR__.'/resources/views/client-panel.blade.php', [
-            'service' => $service,
-            'data' => $data,
-        ]);
-    }
-
     // ─────────────────────────── helpers ───────────────────────────
 
     private function client(Server $server, int $timeout = 60): LinodeClient
@@ -629,6 +936,64 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
         $result = $api->get("linode/instances/{$id}");
 
         return $result['ok'] ? (string) ($result['data']['status'] ?? '') : null;
+    }
+
+    /**
+     * Power control shared by the staff buttons, the customer buttons and
+     * PNLCS's own suspend/unsuspend.
+     */
+    private function power(Service $service, string $action, string $successMessage): array
+    {
+        $server = $this->getServer($service);
+        $id = $this->instanceId($service);
+        if (! $server || $id === null) {
+            return $this->fail('This service has no Linode instance.', 'NO_INSTANCE', false);
+        }
+
+        $api = $this->client($server);
+        $status = $this->instanceStatus($api, $id);
+
+        if ($action === 'boot' && $status !== null && ! in_array($status, self::OFFLINE_STATUSES, true)) {
+            return $this->ok($service, 'The instance is already running.');
+        }
+        if (in_array($action, ['shutdown', 'reboot'], true) && $status !== null && ! in_array($status, ['running', 'booting', 'rebooting', 'busy'], true)) {
+            return $this->ok($service, 'The instance is not running.');
+        }
+
+        $result = $api->post("linode/instances/{$id}/{$action}");
+        $this->logModule($service, $action, [], $result);
+        if (! $result['ok']) {
+            return $this->fail('Linode '.$action.' failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+        }
+
+        $this->setModuleData($service, ['linode_status' => $action === 'boot' ? 'booting' : ($action === 'reboot' ? 'rebooting' : 'shutting_down')]);
+
+        return $this->ok($service, $successMessage);
+    }
+
+    /**
+     * The buttons an instance with the given recorded status is offered.
+     *
+     * @return array<string, string> method => label
+     */
+    private function buttonsForStatus(string $status): array
+    {
+        if ($status === '' || in_array($status, self::BUSY_STATUSES, true)) {
+            return [];
+        }
+
+        $buttons = [];
+
+        if (in_array($status, self::OFFLINE_STATUSES, true)) {
+            $buttons['linodeBoot'] = 'Boot instance';
+        } else {
+            $buttons['linodeShutdown'] = 'Shut down';
+            $buttons['linodeReboot'] = 'Reboot';
+        }
+
+        $buttons['linodeSnapshot'] = 'Take snapshot';
+
+        return $buttons;
     }
 
     /**
@@ -753,18 +1118,191 @@ class LinodeModule extends AbstractServerModule implements ModuleClientAreaInter
     }
 
     /**
-     * A Linode label: 3-64 chars, letters, numbers, dashes and underscores,
-     * starting and ending alphanumeric.
+     * A Linode label: 3-64 chars, starts with a letter, ends alphanumeric,
+     * no two dashes in a row.
      */
     private function safeLabel(string $raw): string
     {
-        $label = preg_replace('/[^A-Za-z0-9_-]+/', '-', $raw) ?? '';
+        $label = preg_replace('/[^A-Za-z0-9_.-]+/', '-', $raw) ?? '';
+        $label = preg_replace('/-{2,}/', '-', $label) ?? '';
         $label = trim($label, '-_');
+
+        if ($label !== '' && preg_match('/^[A-Za-z]/', $label) !== 1) {
+            // Linode rejects labels that do not begin with a letter.
+            $label = 'srv-'.$label;
+        }
 
         if (mb_strlen($label) < 3) {
             $label = 'pnlcs-'.$label;
         }
 
         return mb_substr($label, 0, 64);
+    }
+
+    /**
+     * Whether the string can be a Linode image id: a namespace, a slash and
+     * a name — linode/ubuntu24.04 or private/my-image. A dash where the dot
+     * belongs is not caught here (only Linode knows its names), but the
+     * missing-slash mistake is.
+     */
+    private function looksLikeImageId(string $id): bool
+    {
+        return preg_match('#^[a-z0-9][a-z0-9._-]{0,62}/[a-z0-9][a-z0-9._-]{0,126}$#i', $id) === 1;
+    }
+
+    /**
+     * A stable error code for the retry queue, from Linode's errors[] (each
+     * carries a field when the refusal is about one input).
+     */
+    private function errorCodeFor(array $result): string
+    {
+        $status = (int) ($result['status'] ?? 0);
+
+        if ($status === 429) {
+            return 'RATE_LIMIT';
+        }
+        if ($status === 0) {
+            return 'UNREACHABLE';
+        }
+
+        $field = '';
+        foreach ((array) ($result['errors'] ?? []) as $error) {
+            $candidate = trim((string) ($error['field'] ?? ''));
+            if ($candidate !== '') {
+                $field = $candidate;
+                break;
+            }
+        }
+
+        if ($field === 'image') {
+            return 'INVALID_IMAGE';
+        }
+        if ($field === 'region') {
+            return 'INVALID_REGION';
+        }
+        if ($field === 'type') {
+            return 'INVALID_TYPE';
+        }
+        if ($field === 'label') {
+            return 'INVALID_LABEL';
+        }
+        if ($field === 'root_pass') {
+            return 'WEAK_PASSWORD';
+        }
+
+        return 'HTTP_'.$status;
+    }
+
+    /**
+     * Only genuine maybes are worth retrying: Linode down, rate limited, or
+     * its own server error. A refusal about the payload (bad image, bad
+     * region) will not change on the next try.
+     */
+    private function isRetryableStatus(int $status): bool
+    {
+        return $status === 0 || $status === 429 || $status >= 500;
+    }
+
+    /**
+     * The request as it may be logged: the generated secret and the keys
+     * are left out.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function safeRequest(array $payload): array
+    {
+        unset($payload['root_pass'], $payload['authorized_keys'], $payload['authorized_users']);
+
+        if (isset($payload['metadata']['user_data'])) {
+            $payload['metadata']['user_data'] = '(redacted)';
+        }
+
+        return $payload;
+    }
+
+    /**
+     * One row in Setup → Logs → Module for every API action, so staff can
+     * see what the module did without reading log files. Logging must never
+     * break the action.
+     */
+    private function logModule(Service $service, string $action, array $request, array $result): void
+    {
+        try {
+            ModuleLog::create([
+                'module' => $this->getModuleName(),
+                'action' => $action,
+                'request' => json_encode($request, JSON_UNESCAPED_SLASHES),
+                'response' => json_encode([
+                    'ok' => (bool) ($result['ok'] ?? false),
+                    'status' => $result['status'] ?? 0,
+                    'error' => mb_substr((string) ($result['error'] ?? ''), 0, 500),
+                ], JSON_UNESCAPED_SLASHES),
+                'service_id' => $service->id,
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('Linode module log failed: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * The customer's own "your VPS is ready" mail. PNLCS's welcome email
+     * cannot name the instance's addresses (it prints the API host as the
+     * panel URL), so this one carries the details that matter for a VPS.
+     */
+    private function sendReadyEmail(Service $service, array $result): void
+    {
+        try {
+            $email = $service->client?->email;
+            if (! $email) {
+                return;
+            }
+
+            $data = $result['data'] ?? [];
+            $data['ipv6'] = (string) ($this->getModuleData($service)['linode_ipv6'] ?? '');
+            $data['label'] = (string) ($this->getModuleData($service)['linode_label'] ?? '');
+            $data['image'] = (string) ($this->getModuleData($service)['linode_image'] ?? '');
+            $data['service_url'] = route('client.services.show', $service);
+            $data['manager_url'] = 'https://cloud.linode.com/linodes/'.($data['linode_id'] ?? '');
+
+            $lines = [
+                'Your Linode VPS is ready!',
+                '',
+                'Server:    '.($service->domain ?: ($data['label'] ?: '#'.($data['linode_id'] ?? ''))),
+                'Plan:      '.($data['type'] ?? ''),
+                'Region:    '.($data['region'] ?? ''),
+                'Image:     '.$data['image'],
+                'IPv4:      '.($data['ipv4'] ?: 'being assigned'),
+                'IPv6:      '.($data['ipv6'] ?: '—'),
+                '',
+                'Root user: root',
+                $data['root_credential'] !== '' ? 'The root password is: '.$data['root_credential'] : 'Ask support for the root password.',
+                '',
+                'Manage your server: '.$data['service_url'],
+                'Linode Cloud Manager: '.$data['manager_url'],
+                '',
+                'Please store this in a safe place; it is also shown on your service page.',
+            ];
+
+            Mail::raw(implode("\n", $lines), function ($mail) use ($email, $service) {
+                $mail->to($email)->subject('Your Linode VPS is ready — '.($service->domain ?: '#'.$service->id));
+            });
+        } catch (\Throwable $e) {
+            Log::warning('Linode ready email could not be sent: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * A success, logged under the action that produced it.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function ok(Service $service, string $message, array $data = []): array
+    {
+        $out = $this->buildResult(true, $message, $data);
+        $this->logAction($service, debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2)[1]['function'] ?? 'action', $out);
+
+        return $out;
     }
 }
