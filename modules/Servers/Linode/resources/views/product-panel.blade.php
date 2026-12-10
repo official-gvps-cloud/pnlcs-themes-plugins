@@ -96,6 +96,39 @@
             <label class="form-label" style="font-size:11px;">Cloud-init user data <span style="color:#888;font-weight:400;">(optional)</span></label>
             <textarea name="linode_user_data" rows="3" class="form-control" style="font-size:12px;font-family:monospace;" placeholder="#cloud-config&#10;packages:&#10;  - nginx">{{ $cfg['linode_user_data'] ?? '' }}</textarea>
         </div>
+
+        <hr style="margin:16px 0;border:none;border-top:1px solid #eee;">
+
+        <div style="font-size:12px;font-weight:600;margin-bottom:8px;">Customer order form</div>
+        <p style="font-size:11px;color:#888;margin:0 0 8px;">
+            What the customer can choose when ordering. The fields are asked on the order form and read when the server is built.
+        </p>
+
+        <div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:10px;">
+            @foreach(['hostname' => 'Hostname', 'root_password' => 'Root password', 'ssh_keys' => 'SSH keys', 'user_data' => 'Cloud-init user data'] as $key => $label)
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
+                <input type="checkbox" name="order_field_{{ $key }}" value="1" @checked(!empty($orderFields[$key]))> {{ $label }}
+            </label>
+            @endforeach
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:14px;margin-bottom:10px;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
+                <input type="checkbox" name="order_option_image" value="1" @checked(!empty($orderOptions['image']))> Operating system choice
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
+                <input type="checkbox" name="order_option_backups" value="1" @checked(!empty($orderOptions['backups']))> Backups choice
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
+                <input type="checkbox" name="order_option_private_ip" value="1" @checked(!empty($orderOptions['private_ip']))> Private IPv4 choice
+            </label>
+        </div>
+
+        <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" style="font-size:11px;">Backups price per month</label>
+            <input type="number" step="0.01" min="0" name="order_backups_price" value="{{ number_format((float) ($orderBackupsPrice ?? 0), 2, '.', '') }}" class="form-control" style="font-size:12px;max-width:160px;">
+            <div style="font-size:11px;color:#888;margin-top:4px;">Charged for the "Enable Linode backups" choice. Linode bills backups at about 20% of the instance; set what you sell it for.</div>
+        </div>
     </div>
 </div>
 

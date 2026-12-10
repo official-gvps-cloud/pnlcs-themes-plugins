@@ -10,7 +10,15 @@ use App\Contracts\ModuleManifestInterface;
 use App\Contracts\ModuleProductPanelInterface;
 use App\Contracts\ModuleValidationInterface;
 use App\Contracts\UsageProvider;
+use App\Models\ConfigOption;
+use App\Models\ConfigOptionGroup;
+use App\Models\ConfigOptionLink;
+use App\Models\ConfigOptionSub;
+use App\Models\Currency;
+use App\Models\CustomField;
+use App\Models\CustomFieldValue;
 use App\Models\ModuleLog;
+use App\Models\Pricing;
 use App\Models\Product;
 use App\Models\Server;
 use App\Models\Service;
@@ -18,6 +26,8 @@ use App\Support\Module\ModuleManifest;
 use App\Support\Module\ModuleResult;
 use App\Support\Module\ServerFormProfile;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Facades\Mail;
@@ -57,6 +67,27 @@ final class LinodeModule extends AbstractServerModule implements
 
     /** Linode statuses that count as "on its way to running". */
     private const BUSY_STATUSES = ['provisioning', 'booting', 'rebooting', 'migrating', 'rebuilding', 'cloning', 'restoring', 'busy', 'deleting'];
+
+    /**
+     * Checkout custom fields the Linode product page can create: the input
+     * key on the product form, and the PNLCS product field it maps to.
+     */
+    private const ORDER_FIELDS = [
+        'hostname' => ['name' => 'linode_hostname', 'label' => 'Hostname', 'type' => 'text', 'hint' => 'The name given to the instance. When empty, the service domain is used.'],
+        'root_password' => ['name' => 'linode_root_password', 'label' => 'Root password', 'type' => 'text', 'hint' => 'Leave empty to have one generated.'],
+        'ssh_keys' => ['name' => 'linode_ssh_keys', 'label' => 'SSH public keys', 'type' => 'textarea', 'hint' => 'One key per line.'],
+        'user_data' => ['name' => 'linode_user_data', 'label' => 'Cloud-init user data', 'type' => 'textarea', 'hint' => 'Advanced: cloud-config run on first boot.'],
+    ];
+
+    /** Configurable options the Linode product page can create. */
+    private const ORDER_OPTIONS = [
+        'image' => ['key' => 'linode_image', 'title' => 'Operating system'],
+        'backups' => ['key' => 'linode_backups', 'title' => 'Backups'],
+        'private_ip' => ['key' => 'linode_private_ip', 'title' => 'Private IPv4'],
+    ];
+
+    /** Pricing columns, with the months each covers. */
+    private const PRICE_MONTHS = ['monthly' => 1, 'quarterly' => 3, 'semiannually' => 6, 'annually' => 12, 'biennially' => 24, 'triennially' => 36];
 
     public function getModuleName(): string
     {
@@ -250,6 +281,7 @@ final class LinodeModule extends AbstractServerModule implements
 
         $cfg = $this->productConfig($service);
         $opts = $this->serviceOptions($service);
+        $order = $this->orderAnswers($service);
 
         // The plan: the customer's choice, then PNLCS's Package field, then
         // the product's own Linode key, then the server default.
@@ -268,12 +300,22 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->fail('The product needs a Linode region, instance type (Package) and image.', 'MISSING_PLAN', false);
         }
 
-        // The order form asks for no hostname. One that was given names the
-        // instance; without one no label is sent and Linode names the instance
-        // itself, as it does for its own customers.
-        $hostname = trim((string) $service->domain);
+        // The order form asks for the hostname when the product offers that
+        // question. One that was given names the instance; without one no
+        // label is sent and Linode names the instance itself, as it does for
+        // its own customers.
+        $hostname = trim((string) ($order['linode_hostname'] ?? $service->domain));
         $label = $hostname !== '' ? $this->safeLabel($hostname) : '';
-        $rootPassword = Str::password(24);
+
+        // The root password: the customer's own when they chose one on the
+        // order form, otherwise a strong generated one.
+        $rootPassword = trim((string) ($order['linode_root_password'] ?? ''));
+        if ($rootPassword !== '' && ! $this->passwordLooksValid($rootPassword)) {
+            return $this->fail('The root password from the order needs at least 10 characters with letters and numbers.', 'WEAK_PASSWORD', false);
+        }
+        if ($rootPassword === '') {
+            $rootPassword = Str::password(24);
+        }
 
         $payload = [
             'region' => $region,
@@ -289,6 +331,11 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         $sshKeys = $this->sshKeys($cfg);
+        foreach ($this->sshKeyLines((string) ($order['linode_ssh_keys'] ?? '')) as $line) {
+            if (! in_array($line, $sshKeys, true)) {
+                $sshKeys[] = $line;
+            }
+        }
         if ($sshKeys !== []) {
             $payload['authorized_keys'] = $sshKeys;
         }
@@ -298,14 +345,21 @@ final class LinodeModule extends AbstractServerModule implements
             $payload['authorized_users'] = $authorizedUsers;
         }
 
-        if (! empty($cfg['linode_backups'])) {
+        // A choice the customer made at checkout wins over the product's
+        // default; the option is what they paid for.
+        if ($this->optionBool($opts, 'linode_backups', $this->optionBool($cfg, 'linode_backups', false))) {
             $payload['backups_enabled'] = true;
         }
-        if (! empty($cfg['linode_private_ip'])) {
+        if ($this->optionBool($opts, 'linode_private_ip', $this->optionBool($cfg, 'linode_private_ip', false))) {
             $payload['private_ip'] = true;
         }
-        if (! empty($cfg['linode_user_data'])) {
-            $payload['metadata'] = ['user_data' => base64_encode((string) $cfg['linode_user_data'])];
+
+        $userData = trim((string) ($order['linode_user_data'] ?? ''));
+        if ($userData === '') {
+            $userData = trim((string) ($cfg['linode_user_data'] ?? ''));
+        }
+        if ($userData !== '') {
+            $payload['metadata'] = ['user_data' => base64_encode($userData)];
         }
         if (isset($cfg['linode_firewall_id']) && (string) $cfg['linode_firewall_id'] !== '') {
             $payload['firewall_id'] = (int) $cfg['linode_firewall_id'];
@@ -366,6 +420,10 @@ final class LinodeModule extends AbstractServerModule implements
             $service->disk_limit = (int) $specs['disk'];
         }
         $service->save();
+
+        // The checkout password now lives on the service, encrypted: the
+        // plain-text order answer must not linger (or show on the page).
+        $this->forgetOrderValue($service, 'linode_root_password');
 
         $this->logModule($service, 'create', $this->safeRequest($payload), $result);
 
@@ -755,7 +813,14 @@ final class LinodeModule extends AbstractServerModule implements
 
     public function clientAreaPanel(Service $service): ?Htmlable
     {
-        return $this->panel('client-panel.blade.php', $service);
+        // The reinstall form lists the same images the product form does. A
+        // cold cache with Linode unreachable falls back to the text input.
+        $images = [];
+        if ($service->server !== null) {
+            $images = $this->catalog($service->server, 5)['images'] ?? [];
+        }
+
+        return $this->panel('client-panel.blade.php', $service, ['images' => $images]);
     }
 
     /**
@@ -908,7 +973,7 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->fail('The two passwords do not match.', 'WEAK_PASSWORD', false);
         }
 
-        if (mb_strlen($password) < 10 || preg_match('/[A-Za-z]/', $password) !== 1 || preg_match('/\d/', $password) !== 1) {
+        if (! $this->passwordLooksValid($password)) {
             return $this->fail('Use at least 10 characters with letters and numbers (Linode also checks the password strength).', 'WEAK_PASSWORD', false);
         }
 
@@ -1016,7 +1081,7 @@ final class LinodeModule extends AbstractServerModule implements
         $password = (string) request()->input('new_password', '');
         if ($password === '') {
             $password = Str::password(24);
-        } elseif (mb_strlen($password) < 10 || preg_match('/[A-Za-z]/', $password) !== 1 || preg_match('/\d/', $password) !== 1) {
+        } elseif (! $this->passwordLooksValid($password)) {
             return $this->fail('Use at least 10 characters with letters and numbers (Linode also checks the password strength).', 'WEAK_PASSWORD', false);
         }
 
@@ -1058,22 +1123,7 @@ final class LinodeModule extends AbstractServerModule implements
 
         $server = Server::query()->where('type', 'linode')->where('active', true)->where('disabled', false)->first();
         if ($server !== null) {
-            // The product form renders often; a live catalog on every render
-            // would make saving a product wait on Linode. Five minutes is
-            // short enough that a new type or image shows up quickly.
-            $catalogData = \Illuminate\Support\Facades\Cache::remember(
-                'linode_catalog_'.$server->id,
-                now()->addMinutes(5),
-                function () use ($server) {
-                    $catalog = new LinodeCatalog($this->client($server, 10));
-
-                    return [
-                        'regions' => $catalog->regionOptions(),
-                        'types' => $catalog->typeOptions(),
-                        'images' => $catalog->imageOptions(),
-                    ];
-                }
-            );
+            $catalogData = $this->catalog($server, 10);
             $regions = $catalogData['regions'] ?? [];
             $types = $catalogData['types'] ?? [];
             $images = $catalogData['images'] ?? [];
@@ -1084,6 +1134,24 @@ final class LinodeModule extends AbstractServerModule implements
             $catalogError = 'No active Linode server yet: save one under Setup → Servers to get live drop-downs. You can still type ids by hand.';
         }
 
+        // What the order form already offers for this product.
+        $orderFields = [];
+        foreach (self::ORDER_FIELDS as $key => $field) {
+            $orderFields[$key] = CustomField::productFields((int) $product->id)->where('field_name', $field['name'])->exists();
+        }
+
+        $orderOptions = [];
+        $orderBackupsPrice = 0.0;
+        foreach (self::ORDER_OPTIONS as $key => $option) {
+            $linked = $this->linkedOption($product, $option['key']);
+            $orderOptions[$key] = $linked !== null;
+
+            if ($key === 'backups' && $linked !== null) {
+                $sub = $linked->subs->first(fn ($choice) => str_starts_with((string) $choice->option_name, '1|'));
+                $orderBackupsPrice = (float) ($sub?->priceFor('monthly') ?? 0.0);
+            }
+        }
+
         return view()->file(__DIR__.'/resources/views/product-panel.blade.php', [
             'product' => $product,
             'cfg' => $cfg,
@@ -1091,6 +1159,9 @@ final class LinodeModule extends AbstractServerModule implements
             'types' => $types,
             'images' => $images,
             'catalogError' => $catalogError,
+            'orderFields' => $orderFields,
+            'orderOptions' => $orderOptions,
+            'orderBackupsPrice' => $orderBackupsPrice,
         ]);
     }
 
@@ -1171,6 +1242,174 @@ final class LinodeModule extends AbstractServerModule implements
 
         $product->config_options = $config;
         $product->save();
+
+        $this->saveOrderFields($product, $input);
+        $this->saveOrderOptions($product, $input);
+    }
+
+    /**
+     * The checkout questions ticked on the product page, as ordinary PNLCS
+     * product custom fields. They are the module's own namespaced fields
+     * (linode_*), so unticking removes the question and its answers.
+     *
+     * @param  array<string, mixed>  $input
+     */
+    private function saveOrderFields(Product $product, array $input): void
+    {
+        foreach (self::ORDER_FIELDS as $key => $field) {
+            $wanted = filter_var($input['order_field_'.$key] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $existing = CustomField::productFields((int) $product->id)->where('field_name', $field['name'])->first();
+
+            if ($wanted && $existing === null) {
+                CustomField::create([
+                    'type' => 'product',
+                    'rel_id' => $product->id,
+                    'field_name' => $field['name'],
+                    'field_type' => $field['type'],
+                    'description' => $field['hint'],
+                    'admin_only' => false,
+                    'required' => false,
+                    'sort_order' => 100,
+                ]);
+            } elseif (! $wanted && $existing !== null) {
+                CustomFieldValue::where('field_id', $existing->id)->delete();
+                $existing->delete();
+            }
+        }
+    }
+
+    /**
+     * The priced choices ticked on the product page, as ordinary PNLCS
+     * configurable options. They are created or updated, never deleted: an
+     * option already sold to a service must keep working, so removing one is
+     * the operator's call under the product's configurable options.
+     *
+     * @param  array<string, mixed>  $input
+     */
+    private function saveOrderOptions(Product $product, array $input): void
+    {
+        $wanted = array_filter(
+            self::ORDER_OPTIONS,
+            fn (array $option, string $key) => filter_var($input['order_option_'.$key] ?? false, FILTER_VALIDATE_BOOLEAN),
+            ARRAY_FILTER_USE_BOTH
+        );
+
+        if ($wanted === []) {
+            return;
+        }
+
+        $imageChoices = [];
+        if (isset($wanted['image'])) {
+            $server = Server::query()->where('type', 'linode')->where('active', true)->where('disabled', false)->first();
+            $images = $server !== null ? ($this->catalog($server, 10)['images'] ?? []) : [];
+            $current = (string) ($this->productConfigValues($product)['linode_image'] ?? '');
+            if ($current !== '' && ! isset($images[$current])) {
+                $images = [$current => $current] + $images;
+            }
+            foreach ($images as $id => $label) {
+                $imageChoices[(string) $id] = ['label' => $label, 'monthly' => 0.0];
+            }
+        }
+
+        $backupsPrice = max(0.0, min(100000.0, (float) ($input['order_backups_price'] ?? 0)));
+
+        foreach ($wanted as $key => $option) {
+            $choices = match ($key) {
+                'image' => $imageChoices,
+                'backups' => [
+                    '0' => ['label' => 'No backups', 'monthly' => 0.0],
+                    '1' => ['label' => 'Enable Linode backups', 'monthly' => $backupsPrice],
+                ],
+                'private_ip' => [
+                    '0' => ['label' => 'No private IP', 'monthly' => 0.0],
+                    '1' => ['label' => 'Private IPv4', 'monthly' => 0.0],
+                ],
+                default => [],
+            };
+
+            if ($choices !== []) {
+                $this->ensureOrderOption($product, $option['key'], $option['title'], $choices);
+            }
+        }
+    }
+
+    /**
+     * The checkout option with this key already linked to the product, if any.
+     */
+    private function linkedOption(Product $product, string $key): ?ConfigOption
+    {
+        return ConfigOption::query()
+            ->whereHas('group.productLinks', fn ($query) => $query->where('product_id', $product->id))
+            ->where('option_name', 'like', $key.'|%')
+            ->with('subs.pricing')
+            ->first();
+    }
+
+    /**
+     * Create or update one checkout option as an ordinary PNLCS configurable
+     * option (what the cart and the service already understand).
+     *
+     * @param  array<string, array{label: string, monthly: float}>  $choices value => choice
+     */
+    private function ensureOrderOption(Product $product, string $key, string $title, array $choices): void
+    {
+        $option = $this->linkedOption($product, $key);
+
+        if ($option === null) {
+            // One group per product, however many options are ticked.
+            $group = ConfigOptionGroup::query()
+                ->whereHas('productLinks', fn ($query) => $query->where('product_id', $product->id))
+                ->where('name', 'like', 'Linode order options%')
+                ->first();
+
+            if ($group === null) {
+                $group = ConfigOptionGroup::create([
+                    'name' => mb_substr('Linode order options · '.$product->name, 0, 190),
+                    'description' => 'Created by the Linode module: the choices a customer makes when ordering this product.',
+                ]);
+                ConfigOptionLink::create(['group_id' => $group->id, 'product_id' => $product->id]);
+            }
+
+            $option = ConfigOption::create([
+                'group_id' => $group->id,
+                'option_name' => $key.'|'.$title,
+                'option_type' => 'dropdown',
+                'sort_order' => ((int) $group->options()->max('sort_order')) + 1,
+            ]);
+        } else {
+            $option->update(['option_name' => $key.'|'.$title]);
+        }
+
+        $currencyId = (Currency::getDefault() ?? Currency::query()->orderBy('id')->first())?->id;
+        $existing = $option->subs()->get()->keyBy(
+            fn (ConfigOptionSub $sub) => explode('|', (string) $sub->option_name, 2)[0]
+        );
+
+        $sort = 0;
+        foreach ($choices as $value => $choice) {
+            $value = (string) $value;
+
+            $sub = $existing->get($value);
+            if ($sub === null) {
+                $sub = ConfigOptionSub::create([
+                    'config_id' => $option->id,
+                    'option_name' => $value.'|'.$choice['label'],
+                    'sort_order' => $sort,
+                ]);
+            } else {
+                $sub->update(['option_name' => $value.'|'.$choice['label'], 'sort_order' => $sort]);
+            }
+            $sort++;
+
+            if ($currencyId === null) {
+                continue;
+            }
+
+            Pricing::updateOrCreate(
+                ['type' => ConfigOptionSub::PRICING_TYPE, 'rel_id' => $sub->id, 'currency_id' => $currencyId],
+                array_map(fn (int $months) => round($choice['monthly'] * $months, 2), self::PRICE_MONTHS),
+            );
+        }
     }
 
     // ─────────────────────────── helpers ───────────────────────────
@@ -1184,19 +1423,39 @@ final class LinodeModule extends AbstractServerModule implements
      * then escapes — the customer read the markup. An HtmlString is not
      * Renderable, so it reaches the page as it is.
      */
-    private function panel(string $view, Service $service): ?Htmlable
+    private function panel(string $view, Service $service, array $extra = []): ?Htmlable
     {
         $data = $this->getModuleData($service);
         if (empty($data['linode_id'])) {
             return null;
         }
 
-        return new HtmlString(view()->file(__DIR__.'/resources/views/'.$view, [
+        return new HtmlString(view()->file(__DIR__.'/resources/views/'.$view, array_merge([
             'service' => $service,
             'data' => $data,
             'actions' => $this->clientActionSpecs($service),
             'confirmWord' => $this->confirmationWord($service),
-        ])->render());
+        ], $extra))->render());
+    }
+
+    /**
+     * The live Linode catalog (regions, types, images), cached briefly: the
+     * product form and the service card both render often, and a live call on
+     * every render would make a page wait on Linode.
+     *
+     * @return array{regions: array<string, string>, types: array<string, string>, images: array<string, string>}
+     */
+    private function catalog(Server $server, int $timeout = 10): array
+    {
+        return Cache::remember('linode_catalog_'.$server->id, now()->addMinutes(5), function () use ($server, $timeout) {
+            $catalog = new LinodeCatalog($this->client($server, $timeout));
+
+            return [
+                'regions' => $catalog->regionOptions(),
+                'types' => $catalog->typeOptions(),
+                'images' => $catalog->imageOptions(),
+            ];
+        });
     }
 
     private function client(Server $server, int $timeout = 60): LinodeClient
@@ -1459,7 +1718,14 @@ final class LinodeModule extends AbstractServerModule implements
      */
     private function sshKeys(array $cfg): array
     {
-        $raw = (string) ($cfg['linode_ssh_keys'] ?? '');
+        return $this->sshKeyLines((string) ($cfg['linode_ssh_keys'] ?? ''));
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function sshKeyLines(string $raw): array
+    {
         if ($raw === '') {
             return [];
         }
@@ -1488,6 +1754,79 @@ final class LinodeModule extends AbstractServerModule implements
             ->unique()
             ->values()
             ->all();
+    }
+
+    /**
+     * A yes/no answer from a product or order-option map. An absent key is
+     * the caller's default; "0", "no" and "off" are a real no.
+     */
+    private function optionBool(array $source, string $key, bool $default): bool
+    {
+        if (! array_key_exists($key, $source)) {
+            return $default;
+        }
+
+        $raw = $source[$key];
+        if (is_bool($raw)) {
+            return $raw;
+        }
+
+        $raw = strtolower(trim((string) $raw));
+        if ($raw === '') {
+            return $default;
+        }
+
+        return in_array($raw, ['1', 'yes', 'on', 'true', 'enabled', 'enable'], true);
+    }
+
+    /**
+     * The product's order-form answers for this service, keyed by the module's
+     * field names (linode_hostname, linode_root_password, ...).
+     *
+     * @return array<string, string>
+     */
+    private function orderAnswers(Service $service): array
+    {
+        if (! $service->product_id) {
+            return [];
+        }
+
+        $wanted = array_column(self::ORDER_FIELDS, 'name');
+        $answers = [];
+
+        foreach (CustomField::productFields((int) $service->product_id)->where('admin_only', false)->get() as $field) {
+            if (! in_array($field->field_name, $wanted, true)) {
+                continue;
+            }
+
+            $value = trim((string) $field->valueFor($service->id));
+            if ($value !== '') {
+                $answers[$field->field_name] = $value;
+            }
+        }
+
+        return $answers;
+    }
+
+    /** Delete a checkout answer once the module has used it. */
+    private function forgetOrderValue(Service $service, string $fieldName): void
+    {
+        if (! $service->product_id) {
+            return;
+        }
+
+        $field = CustomField::productFields((int) $service->product_id)->where('field_name', $fieldName)->first();
+        if ($field !== null) {
+            CustomFieldValue::where('field_id', $field->id)->where('rel_id', $service->id)->delete();
+        }
+    }
+
+    /** Linode scores password strength itself; this is the part it always wants. */
+    private function passwordLooksValid(string $password): bool
+    {
+        return mb_strlen($password) >= 10
+            && preg_match('/[A-Za-z]/', $password) === 1
+            && preg_match('/\d/', $password) === 1;
     }
 
     private function primaryIpv4(array $instance): string

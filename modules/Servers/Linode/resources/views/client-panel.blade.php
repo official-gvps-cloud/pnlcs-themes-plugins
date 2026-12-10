@@ -20,6 +20,8 @@
     }
     $ipv4 = (string) ($data['linode_ipv4'] ?? '');
     $canManage = strtolower((string) $service->status) === 'active';
+    $images = (array) ($images ?? []);
+    $currentImage = (string) ($data['linode_image'] ?? '');
 @endphp
 
 <div class="pn-card" style="margin-bottom:20px;">
@@ -119,7 +121,18 @@
             <form method="POST" action="{{ route('client.services.module-function', [$service, 'linodeRebuild']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
                 @csrf
                 <span class="text-muted text-sm" style="flex-basis:100%;">Erase the disk and install the image again. This cannot be undone.</span>
-                <input type="text" name="image" value="{{ $data['linode_image'] ?? '' }}" placeholder="linode/ubuntu24.04" class="form-control" style="max-width:220px;">
+                @if($images !== [])
+                <select name="image" class="form-control" style="max-width:280px;" aria-label="Operating system">
+                    @if($currentImage !== '' && ! array_key_exists($currentImage, $images))
+                    <option value="{{ $currentImage }}" selected>{{ $currentImage }} (current)</option>
+                    @endif
+                    @foreach($images as $imageId => $imageLabel)
+                    <option value="{{ $imageId }}" @selected($currentImage === (string) $imageId)>{{ $imageLabel }}</option>
+                    @endforeach
+                </select>
+                @else
+                <input type="text" name="image" value="{{ $currentImage }}" placeholder="linode/ubuntu24.04" class="form-control" style="max-width:220px;">
+                @endif
                 <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password (blank = generated + emailed)" class="form-control" style="max-width:320px;">
                 <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
                 <button type="submit" class="btn btn-danger btn-sm">Reinstall server</button>

@@ -3,10 +3,17 @@
 namespace Modules\Servers\Linode\Tests;
 
 use App\Models\Client;
+use App\Models\ConfigOption;
+use App\Models\ConfigOptionGroup;
+use App\Models\ConfigOptionSub;
+use App\Models\Currency;
+use App\Models\CustomField;
+use App\Models\CustomFieldValue;
 use App\Models\ModuleLog;
 use App\Models\Product;
 use App\Models\Server;
 use App\Models\Service;
+use App\Models\ServiceConfigOption;
 use Illuminate\Contracts\Support\Renderable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
@@ -54,6 +61,12 @@ class LinodeModuleTest extends BaseTestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // The service card reads the Linode catalog while it renders. With
+        // stray requests prevented, a test that does not fake the catalog gets
+        // an empty one (the client turns the refusal into a failed result)
+        // instead of a real API call; tests that need a catalog fake one.
+        Http::preventStrayRequests();
 
         $this->module = new LinodeModule();
 
@@ -891,7 +904,205 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame('rebooting', $this->service->refresh()->module_data['linode_status']);
     }
 
+    // ─────────────────────────── checkout options ───────────────────────────
+
+    public function test_the_product_page_creates_the_checkout_fields_and_options(): void
+    {
+        $product = $this->service->product;
+        Currency::create(['code' => 'USD', 'prefix' => '$', 'suffix' => '', 'format' => 1, 'rate' => 1, 'is_default' => true]);
+
+        $this->fakeCatalog();
+
+        $this->module->saveProductPanel($product, [
+            'linode_section' => '1',
+            'order_field_hostname' => '1',
+            'order_field_root_password' => '1',
+            'order_field_ssh_keys' => '1',
+            'order_field_user_data' => '1',
+            'order_option_image' => '1',
+            'order_option_backups' => '1',
+            'order_backups_price' => '2.50',
+            'order_option_private_ip' => '1',
+        ]);
+
+        $fields = CustomField::productFields((int) $product->id)->pluck('field_name')->all();
+        foreach (['linode_hostname', 'linode_root_password', 'linode_ssh_keys', 'linode_user_data'] as $name) {
+            $this->assertContains($name, $fields);
+        }
+
+        $backups = ConfigOption::where('option_name', 'like', 'linode_backups|%')->first();
+        $this->assertNotNull($backups);
+        $yes = $backups->subs->first(fn ($sub) => str_starts_with((string) $sub->option_name, '1|'));
+        $this->assertNotNull($yes);
+        // The price is what the operator sells backups for, on every cycle.
+        $this->assertSame(2.5, $yes->priceFor('monthly'));
+        $this->assertSame(7.5, $yes->priceFor('quarterly'));
+
+        $this->assertNotNull(ConfigOption::where('option_name', 'like', 'linode_private_ip|%')->first());
+        $this->assertNotNull(ConfigOption::where('option_name', 'like', 'linode_image|%')->first());
+
+        // All the choices live in one group on the product.
+        $this->assertSame(1, ConfigOptionGroup::where('name', 'like', 'Linode order options%')->count());
+
+        // The card shows what already exists.
+        $html = $this->module->productPanel($product)->render();
+        $this->assertStringContainsString('Customer order form', $html);
+        $this->assertStringContainsString('name="order_field_hostname" value="1" checked', $html);
+    }
+
+    public function test_unticking_a_checkout_field_removes_it_and_its_answers(): void
+    {
+        $product = $this->service->product;
+        $field = CustomField::create([
+            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'linode_hostname',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+        CustomFieldValue::create(['field_id' => $field->id, 'rel_id' => $this->service->id, 'value' => 'web01']);
+
+        $this->module->saveProductPanel($product, ['linode_section' => '1']);
+
+        $this->assertFalse(CustomField::productFields((int) $product->id)->where('field_name', 'linode_hostname')->exists());
+        $this->assertDatabaseMissing('custom_field_values', ['field_id' => $field->id]);
+    }
+
+    public function test_create_uses_the_customer_order_answers(): void
+    {
+        $product = $this->service->product;
+
+        $passwordField = CustomField::create([
+            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'linode_root_password',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+        CustomFieldValue::create(['field_id' => $passwordField->id, 'rel_id' => $this->service->id, 'value' => 'CustomerPass123']);
+
+        $keysField = CustomField::create([
+            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'linode_ssh_keys',
+            'field_type' => 'textarea', 'admin_only' => false, 'required' => false,
+        ]);
+        CustomFieldValue::create(['field_id' => $keysField->id, 'rel_id' => $this->service->id, 'value' => 'ssh-ed25519 AAAAC3Nza test@example']);
+
+        $hostnameField = CustomField::create([
+            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'linode_hostname',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+        CustomFieldValue::create(['field_id' => $hostnameField->id, 'rel_id' => $this->service->id, 'value' => 'ordered-host']);
+
+        // What the customer paid for at checkout.
+        $group = ConfigOptionGroup::create(['name' => 'Linode choices']);
+        foreach (['linode_backups' => '1', 'linode_private_ip' => '1'] as $key => $value) {
+            $option = ConfigOption::create(['group_id' => $group->id, 'option_name' => $key.'|Choice', 'option_type' => 'dropdown']);
+            $sub = ConfigOptionSub::create(['config_id' => $option->id, 'option_name' => $value.'|Yes']);
+            ServiceConfigOption::create([
+                'service_id' => $this->service->id, 'config_id' => $option->id,
+                'option_id' => $sub->id, 'qty' => 1, 'unit_price' => 0,
+            ]);
+        }
+
+        Http::fake(['api.linode.com/v4/linode/instances' => Http::response([
+            'id' => 77, 'label' => 'ordered-host', 'status' => 'provisioning', 'ipv4' => ['203.0.113.9'],
+        ], 200)]);
+
+        $result = $this->module->create($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+
+        Http::assertSent(function ($request) {
+            $body = $request->data();
+
+            return ($body['root_pass'] ?? '') === 'CustomerPass123'
+                && in_array('ssh-ed25519 AAAAC3Nza test@example', $body['authorized_keys'] ?? [], true)
+                && ($body['backups_enabled'] ?? false) === true
+                && ($body['private_ip'] ?? false) === true
+                && ($body['label'] ?? '') === 'ordered-host';
+        });
+
+        $this->assertSame('CustomerPass123', $this->service->refresh()->password);
+
+        // The plain-text answer is deleted once the password is on the
+        // service, encrypted.
+        $this->assertDatabaseMissing('custom_field_values', ['field_id' => $passwordField->id, 'rel_id' => $this->service->id]);
+    }
+
+    public function test_a_weak_checkout_password_fails_once_and_is_kept_for_the_fix(): void
+    {
+        $product = $this->service->product;
+        $field = CustomField::create([
+            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'linode_root_password',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+        CustomFieldValue::create(['field_id' => $field->id, 'rel_id' => $this->service->id, 'value' => 'short']);
+
+        $result = $this->module->create($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('WEAK_PASSWORD', $result['error_code']);
+        $this->assertFalse($result['retryable']);
+
+        // Kept so staff can read what the customer asked for.
+        $this->assertDatabaseHas('custom_field_values', ['field_id' => $field->id, 'rel_id' => $this->service->id]);
+    }
+
+    public function test_the_reinstall_form_lists_the_catalog_images(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
+
+        $this->fakeCatalog(['linode/ubuntu24.04' => 'Ubuntu 24.04', 'linode/debian12' => 'Debian 12']);
+
+        $html = (string) $this->module->clientAreaPanel($this->service);
+
+        $this->assertStringContainsString('<select name="image"', $html);
+        $this->assertStringContainsString('value="linode/debian12"', $html);
+    }
+
+    public function test_the_reinstall_form_falls_back_to_text_without_a_catalog(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
+
+        Http::fake(['api.linode.com/v4/*' => Http::response([], 500)]);
+
+        $html = (string) $this->module->clientAreaPanel($this->service);
+
+        $this->assertStringNotContainsString('<select name="image"', $html);
+        $this->assertStringContainsString('name="image" value="linode/ubuntu24.04"', $html);
+    }
+
     // ─────────────────────────── helpers ───────────────────────────
+
+    /**
+     * A Linode catalog the module can read: one region, one type and the
+     * given images (id => label).
+     *
+     * @param  array<string, string>  $images
+     */
+    private function fakeCatalog(array $images = []): void
+    {
+        if ($images === []) {
+            $images = ['linode/ubuntu24.04' => 'Ubuntu 24.04'];
+        }
+
+        Http::fake(function ($request) use ($images) {
+            $url = $request->url();
+
+            if (str_contains($url, '/regions')) {
+                return Http::response([
+                    'data' => [['id' => 'us-east', 'label' => 'Newark, NJ', 'capabilities' => ['Linodes'], 'status' => 'ok']],
+                    'page' => 1, 'pages' => 1, 'results' => 1,
+                ], 200);
+            }
+
+            if (str_contains($url, '/linode/types')) {
+                return Http::response([
+                    'data' => [['id' => 'g6-nanode-1', 'label' => 'Nanode 1GB', 'memory' => 1024, 'vcpus' => 1, 'disk' => 25600, 'price' => ['monthly' => 5, 'hourly' => 0.0075]]],
+                    'page' => 1, 'pages' => 1, 'results' => 1,
+                ], 200);
+            }
+
+            return Http::response([
+                'data' => collect($images)->map(fn ($label, $id) => ['id' => $id, 'label' => $label, 'status' => 'available'])->values()->all(),
+                'page' => 1, 'pages' => 1, 'results' => count($images),
+            ], 200);
+        });
+    }
 
     private function withInstance(int $id = 123, ?string $status = null, array $data = []): void
     {

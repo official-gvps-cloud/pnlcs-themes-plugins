@@ -80,15 +80,34 @@ Create ordinary configurable options on the product with these option keys
 - `linode_region` (choices like `us-east|Newark, NJ`)
 - `linode_type` (choices like `g6-standard-2|Linode 4 GB`)
 - `linode_image` (choices like `linode/ubuntu24.04|Ubuntu 24.04`)
+- `linode_backups` (`0|No backups`, `1|Enable Linode backups` - price it)
+- `linode_private_ip` (`0|No private IP`, `1|Private IPv4`)
 
 The customer's choice wins over the product setting and the Package field.
 Quantity-style options are ignored for these keys.
+
+### The customer order form
+
+The Linode card on the product page has a **Customer order form** section.
+Ticking a box creates the PNLCS field for you (unticking removes it):
+
+- Configurable options: **operating system**, **backups** (with the monthly
+  price you sell them for) and **private IPv4**.
+- Product questions: **hostname**, **root password**, **SSH keys** and
+  **cloud-init user data**.
+
+The order answers are read when the instance is built: a supplied root
+password (at least 10 characters with letters and numbers) is used instead of
+a generated one, SSH keys are installed with the product's, backups and
+private IPv4 follow the customer's choice, and the hostname wins over the
+service domain. The plain-text password answer is deleted once the password is
+stored encrypted on the service.
 
 ## What the module does
 
 | PNLCS action | Linode API |
 |---|---|
-| Create | `POST /v4/linode/instances` (root password generated and stored encrypted on the service; SSH keys installed when configured) |
+| Create | `POST /v4/linode/instances` (the customer's checkout choices are applied; the root password is stored encrypted on the service) |
 | Suspend | `POST /v4/linode/instances/{id}/shutdown` |
 | Unsuspend | `POST /v4/linode/instances/{id}/boot` |
 | Terminate | `DELETE /v4/linode/instances/{id}` |
@@ -138,8 +157,9 @@ your retention period.
   username, IPv4/IPv6), power controls, hostname change, root password reset,
   snapshot and snapshot restore, rescue mode and reinstall - each offered only
   where it applies, with confirmations and a typed server-name confirmation for
-  the destructive ones. Disk/transfer usage tiles come from the module's usage
-  provider.
+  the destructive ones. The reinstall form picks the operating system from the
+  live Linode image catalog. Disk/transfer usage tiles come from the module's
+  usage provider.
 - The customer's page does **not** show the server record's hostname or
   address (that is the Linode API endpoint, `api.linode.com`, not the
   customer's machine): the module hides PNLCS's Server Information panel
