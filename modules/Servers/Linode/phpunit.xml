@@ -5,13 +5,13 @@
     Run from this folder so the relative bootstrap path resolves:
 
         cd modules/Servers/Linode
-        ../../../../vendor/bin/phpunit -c phpunit.xml
+        ../../../vendor/bin/phpunit -c phpunit.xml
 
     The database is an in-memory SQLite database, never the live one.
 -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/10.5/phpunit.xsd"
-         bootstrap="../../../../vendor/autoload.php"
+         bootstrap="../../../vendor/autoload.php"
          colors="true"
          cacheDirectory=".phpunit.cache">
     <testsuites>

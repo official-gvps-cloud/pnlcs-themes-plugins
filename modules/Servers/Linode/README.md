@@ -96,7 +96,7 @@ Quantity-style options are ignored for these keys.
 | Change package | `POST /v4/linode/instances/{id}/resize` |
 | Usage update | `GET /v4/linode/instances` + per-instance transfer (disk limit, specs, IP, status, bandwidth quota/usage) |
 | Connection test | `GET /v4/account` |
-| Staff/customer buttons | boot, shutdown, reboot, backup snapshot |
+| Staff/customer buttons | boot, shutdown, reboot, rescue, snapshot, restore snapshot, reinstall, rename, root password, status refresh |
 
 Create is idempotent: a service that already has a Linode id is never
 provisioned twice, so PNLCS's retry queue is safe.
@@ -132,18 +132,31 @@ your retention period.
 ## Service pages
 
 - **Staff** page: a Linode instance card (status, region, plan, image, IPs,
-  created) plus boot/shutdown/reboot/snapshot buttons in Module Actions.
-- **Client** page: an instance card with boot / shut down / reboot / snapshot
-  buttons (confirmations included; buttons appear only where they apply) and
-  disk/transfer usage tiles from the module's usage provider.
+  created, Cloud Manager link) plus boot/shutdown/reboot/snapshot/rescue and
+  status-refresh buttons in Module Actions.
+- **Client** page: an instance card with the real access details (hostname,
+  username, IPv4/IPv6), power controls, hostname change, root password reset,
+  snapshot and snapshot restore, rescue mode and reinstall - each offered only
+  where it applies, with confirmations and a typed server-name confirmation for
+  the destructive ones. Disk/transfer usage tiles come from the module's usage
+  provider.
+- The customer's page does **not** show the server record's hostname or
+  address (that is the Linode API endpoint, `api.linode.com`, not the
+  customer's machine): the module hides PNLCS's Server Information panel
+  (`servicePageHides()`) and shows the instance's own details instead. There is
+  also no "Open in Linode" link for customers - Cloud Manager belongs to the
+  operator's Linode account, not theirs.
+- A stale recorded status (for example "provisioning" long after the instance
+  is up) hides status-dependent buttons; **Refresh status** re-reads the
+  instance and stores what Linode reports.
 - Both cards are returned as rendered HTML rather than as views: PNLCS passes
   a panel to its page as view data and prints it with `{{ }}`, and a view
   handed over that way is rendered to a string and escaped — the customer
   would read the markup.
 - On activation the customer receives a **"Your Linode VPS is ready"** email
-  with the IP addresses, plan, region, image, root password and links —
-  PNLCS's own welcome mail cannot carry these (it prints the API host as the
-  panel URL).
+  with the IP addresses, plan, region, image, root password and a link to the
+  service page — PNLCS's own welcome mail cannot carry these (it prints the API
+  host as the panel URL). A reinstall mails the new root password the same way.
 
 ## Tests
 
@@ -151,7 +164,7 @@ The suite fakes every HTTP call and needs no token:
 
 ```bash
 cd modules/Servers/Linode
-../../../../vendor/bin/phpunit -c phpunit.xml
+../../../vendor/bin/phpunit -c phpunit.xml
 ```
 
 It uses an in-memory SQLite database. If your PNLCS migrations are not SQLite

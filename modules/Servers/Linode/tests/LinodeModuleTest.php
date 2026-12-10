@@ -540,19 +540,24 @@ class LinodeModuleTest extends BaseTestCase
     {
         $this->withInstance(status: 'running');
         $this->assertSame(
-            ['linodeShutdown', 'linodeReboot', 'linodeSnapshot'],
+            ['linodeRefresh', 'linodeReboot', 'linodeShutdown', 'linodeSnapshot', 'linodeRestore', 'linodeRescue', 'linodeRebuild', 'linodeRename'],
             array_keys($this->module->clientFunctions($this->service)),
         );
         $this->assertSame(
-            array_keys($this->module->clientFunctions($this->service)),
+            ['linodeShutdown', 'linodeReboot', 'linodeSnapshot', 'linodeRefresh', 'linodeRescue'],
             array_keys($this->module->adminActions($this->service)),
         );
 
         $this->setInstanceStatus('offline');
-        $this->assertSame(['linodeBoot', 'linodeSnapshot'], array_keys($this->module->clientFunctions($this->service)));
+        $this->assertSame(
+            ['linodeRefresh', 'linodeBoot', 'linodeSnapshot', 'linodeRestore', 'linodeRescue', 'linodeRebuild', 'linodeRename', 'linodePassword'],
+            array_keys($this->module->clientFunctions($this->service)),
+        );
 
+        // A busy (or not yet known) status no longer leaves the card with
+        // nothing: refreshing is exactly what a stale "provisioning" needs.
         $this->setInstanceStatus('provisioning');
-        $this->assertSame([], $this->module->clientFunctions($this->service));
+        $this->assertSame(['linodeRefresh', 'linodeRename'], array_keys($this->module->clientFunctions($this->service)));
     }
 
     public function test_a_customer_can_boot_a_stopped_instance(): void
@@ -637,10 +642,12 @@ class LinodeModuleTest extends BaseTestCase
 
     public function test_test_connection_reports_success_and_failure(): void
     {
-        Http::fake(['api.linode.com/v4/account' => Http::response(['company' => 'GVPS'], 200)]);
-        $this->assertTrue($this->module->testConnection($this->server));
+        Http::fake(['api.linode.com/v4/account' => Http::sequence()
+            ->push(['company' => 'GVPS'], 200)
+            ->push(['errors' => [['reason' => 'Invalid Token']]], 401),
+        ]);
 
-        Http::fake(['api.linode.com/v4/account' => Http::response(['errors' => [['reason' => 'Invalid Token']]], 401)]);
+        $this->assertTrue($this->module->testConnection($this->server));
         $this->assertFalse($this->module->testConnection($this->server));
     }
 
@@ -670,16 +677,232 @@ class LinodeModuleTest extends BaseTestCase
         Http::assertSentCount(2);
     }
 
+    // ─────────────────────────── customer management ───────────────────────────
+
+    public function test_the_customer_page_never_links_to_the_operators_cloud_manager(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_label' => 'web01', 'linode_ipv4' => '203.0.113.42']);
+        $this->service->update(['status' => 'active']);
+
+        $html = (string) $this->module->clientAreaPanel($this->service);
+
+        // The Linode account is the operator's, not the customer's.
+        $this->assertStringNotContainsString('cloud.linode.com', $html);
+        $this->assertStringNotContainsString('Open in Linode', $html);
+
+        // The customer's own details, not the API endpoint.
+        $this->assertStringContainsString('web01', $html);
+        $this->assertStringContainsString('203.0.113.42', $html);
+        $this->assertStringNotContainsString('api.linode.com', $html);
+    }
+
+    public function test_server_information_is_hidden_on_the_customer_page(): void
+    {
+        // The core panel prints the server record's hostname (the API
+        // endpoint) as the customer's hostname; the module card replaces it.
+        $this->assertSame(['server_details'], $this->module->servicePageHides());
+    }
+
+    public function test_refreshing_resyncs_a_stale_status(): void
+    {
+        $this->withInstance(status: 'provisioning');
+
+        Http::fake(['https://api.linode.com/v4/linode/instances/123' => Http::response([
+            'id' => 123,
+            'label' => 'web01',
+            'status' => 'running',
+            'region' => 'us-east',
+            'type' => 'g6-nanode-1',
+            'image' => 'linode/ubuntu24.04',
+            'ipv4' => ['203.0.113.42'],
+            'ipv6' => '2600:3c04::1/128',
+            'specs' => ['disk' => 25600, 'memory' => 1024, 'vcpus' => 1],
+            'created' => '2026-01-02T03:04:05',
+        ], 200)]);
+
+        $result = $this->module->linodeRefresh($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+
+        $data = $this->service->refresh()->module_data;
+        $this->assertSame('running', $data['linode_status']);
+        $this->assertSame('web01', $data['linode_label']);
+        $this->assertSame('203.0.113.42', $data['vultr_main_ip']);
+        $this->assertSame('2026-01-02T03:04:05', $data['linode_created_at']);
+        $this->assertSame(25600, $this->service->disk_limit);
+    }
+
+    public function test_renaming_the_instance_follows_an_auto_derived_service_name(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_label' => 'web01-example-com']);
+        $this->service->update(['domain' => 'web01-example-com']);
+
+        $this->app['request']->merge(['new_hostname' => 'renamed.example.com']);
+
+        Http::fake(['https://api.linode.com/v4/linode/instances/123' => Http::response(['label' => 'renamed.example.com'], 200)]);
+
+        $result = $this->module->linodeRename($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        Http::assertSent(fn ($request) => $request->method() === 'PUT'
+            && ($request->data()['label'] ?? '') === 'renamed.example.com');
+
+        $this->assertSame('renamed.example.com', $this->service->refresh()->module_data['linode_label']);
+        // It was the Linode name, so it follows the rename.
+        $this->assertSame('renamed.example.com', $this->service->domain);
+    }
+
+    public function test_renaming_leaves_a_customer_chosen_domain_alone(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_label' => 'linode123']);
+        $this->service->update(['domain' => 'myapp.example.net']);
+
+        $this->app['request']->merge(['new_hostname' => 'new-label']);
+
+        Http::fake(['https://api.linode.com/v4/linode/instances/123' => Http::response(['label' => 'new-label'], 200)]);
+
+        $this->assertTrue($this->module->linodeRename($this->service)['success']);
+
+        $this->assertSame('new-label', $this->service->refresh()->module_data['linode_label']);
+        $this->assertSame('myapp.example.net', $this->service->domain);
+    }
+
+    public function test_a_password_reset_needs_the_instance_powered_off(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->app['request']->merge(['new_password' => 'Sup3rSecret!', 'new_password_confirmation' => 'Sup3rSecret!']);
+
+        Http::fake(['https://api.linode.com/v4/linode/instances/123' => Http::response(['status' => 'running'], 200)]);
+
+        $result = $this->module->linodePassword($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('INSTANCE_RUNNING', $result['error_code']);
+        $this->assertStringContainsString('Shut the instance down', $result['message']);
+        Http::assertNotSent(fn ($request) => str_ends_with($request->url(), '/password'));
+    }
+
+    public function test_a_password_reset_is_relayed_when_offline(): void
+    {
+        $this->withInstance(status: 'offline');
+        $this->app['request']->merge(['new_password' => 'Sup3rSecret!', 'new_password_confirmation' => 'Sup3rSecret!']);
+
+        Http::fake(function ($request) {
+            return str_ends_with($request->url(), '/password')
+                ? Http::response([], 200)
+                : Http::response(['status' => 'offline'], 200);
+        });
+
+        $result = $this->module->linodePassword($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        $this->assertSame('Sup3rSecret!', $this->service->refresh()->password);
+    }
+
+    public function test_a_snapshot_says_backups_are_off_instead_of_a_raw_error(): void
+    {
+        $this->withInstance(status: 'running');
+
+        Http::fake(['https://api.linode.com/v4/linode/instances/123' => Http::response([
+            'status' => 'running',
+            'backups' => ['enabled' => false],
+        ], 200)]);
+
+        $result = $this->module->linodeSnapshot($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('BACKUPS_DISABLED', $result['error_code']);
+        $this->assertStringContainsString('Backups are not enabled', $result['message']);
+    }
+
+    public function test_restoring_uses_the_latest_snapshot(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->service->update(['domain' => 'web01.example.com']);
+        $this->app['request']->merge(['confirm' => 'web01.example.com']);
+
+        Http::fake(function ($request) {
+            if (str_ends_with($request->url(), '/backups/55/restore')) {
+                return Http::response([], 200);
+            }
+
+            if (str_ends_with($request->url(), '/backups')) {
+                return Http::response(['snapshot' => ['current' => ['id' => 55, 'created' => '2026-12-01T00:00:00']]], 200);
+            }
+
+            return Http::response([], 200);
+        });
+
+        $result = $this->module->linodeRestore($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/backups/55/restore')
+            && ($request->data()['linode_id'] ?? 0) === 123
+            && ($request->data()['overwrite'] ?? false) === true);
+    }
+
+    public function test_a_restore_needs_the_typed_confirmation(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->service->update(['domain' => 'web01.example.com']);
+        $this->app['request']->merge(['confirm' => 'wrong']);
+
+        $result = $this->module->linodeRestore($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('CONFIRM_MISMATCH', $result['error_code']);
+    }
+
+    public function test_a_reinstall_needs_the_typed_confirmation_and_mails_the_new_password(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
+        $this->service->update(['domain' => 'web01.example.com']);
+
+        // Wrong word: nothing is sent.
+        $this->app['request']->merge(['confirm' => 'nope']);
+        $result = $this->module->linodeRebuild($this->service);
+        $this->assertFalse($result['success']);
+        $this->assertSame('CONFIRM_MISMATCH', $result['error_code']);
+
+        $this->app['request']->merge(['confirm' => 'web01.example.com']);
+        Http::fake(['https://api.linode.com/v4/linode/instances/123/rebuild' => Http::response([], 200)]);
+
+        $result = $this->module->linodeRebuild($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        $this->assertNotEmpty($this->service->refresh()->password);
+        $this->assertSame('rebuilding', $this->service->module_data['linode_status']);
+
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/rebuild')
+            && ($request->data()['image'] ?? '') === 'linode/ubuntu24.04'
+            && ! empty($request->data()['root_pass']));
+    }
+
+    public function test_rescue_mode_posts_to_the_rescue_endpoint(): void
+    {
+        $this->withInstance(status: 'running');
+
+        Http::fake(['https://api.linode.com/v4/linode/instances/123/rescue' => Http::response([], 200)]);
+
+        $result = $this->module->linodeRescue($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/rescue'));
+        $this->assertSame('rebooting', $this->service->refresh()->module_data['linode_status']);
+    }
+
     // ─────────────────────────── helpers ───────────────────────────
 
-    private function withInstance(int $id = 123, ?string $status = null): void
+    private function withInstance(int $id = 123, ?string $status = null, array $data = []): void
     {
-        $data = ['linode_id' => $id];
+        $data = array_merge(['linode_id' => $id], $data);
         if ($status !== null) {
             $data['linode_status'] = $status;
         }
 
-        $this->service->forceFill(['module_data' => $data])->save();
+        // An instance exists only for a live service; the usage poll and the
+        // customer card both key off that.
+        $this->service->forceFill(['status' => 'active', 'module_data' => $data])->save();
         $this->service->refresh();
     }
 

@@ -96,6 +96,19 @@ final class LinodeModule extends AbstractServerModule implements
     }
 
     /**
+     * The customer's page must not print the server record's hostname and
+     * address: for an API-bought instance they are the vendor's endpoint
+     * (api.linode.com), not the customer's machine. The module card shows
+     * the instance's own hostname and addresses instead.
+     *
+     * @return list<string>
+     */
+    public function servicePageHides(): array
+    {
+        return ['server_details'];
+    }
+
+    /**
      * Required by ServerModuleInterface, but PNLCS never renders or stores
      * it for a server module: the settings below (configSchema) are what the
      * server form shows. Leaving it out is a fatal error at class load.
@@ -335,7 +348,8 @@ final class LinodeModule extends AbstractServerModule implements
             'linode_image' => (string) ($instance['image'] ?? $image),
             'linode_status' => (string) ($instance['status'] ?? 'provisioning'),
             'linode_specs' => $specs,
-            'linode_created_at' => now()->toIso8601String(),
+            // Linode's own timestamp beats the moment the module first saw it.
+            'linode_created_at' => (string) ($instance['created'] ?? now()->toIso8601String()),
         ]);
 
         $service->status = 'active';
@@ -591,13 +605,9 @@ final class LinodeModule extends AbstractServerModule implements
                 continue;
             }
 
-            $specs = (array) ($instance['specs'] ?? []);
-            $ipv4 = $this->primaryIpv4($instance);
-
-            $attributes = [];
-            if (! empty($specs['disk'])) {
-                $attributes['disk_limit'] = (int) $specs['disk'];
-            }
+            // Specs, addresses, status, label and the disk limit: one place
+            // writes what Linode says about the instance.
+            $this->syncInstance($service, $instance);
 
             // This month's transfer, for the bandwidth columns: quota in GB,
             // usage in bytes on Linode's side, MB in the services table.
@@ -605,23 +615,15 @@ final class LinodeModule extends AbstractServerModule implements
             if ($transfer['ok']) {
                 $quotaGb = (float) ($transfer['data']['quota'] ?? 0);
                 $usedBytes = (float) ($transfer['data']['used'] ?? 0);
+
+                $attributes = [];
                 if ($quotaGb > 0) {
                     $attributes['bw_limit'] = (int) round($quotaGb * 1024);
                 }
                 $attributes['bw_usage'] = (int) ceil($usedBytes / 1048576);
-            }
 
-            if ($attributes !== []) {
                 $service->update($attributes);
             }
-
-            $this->setModuleData($service, [
-                'linode_status' => (string) ($instance['status'] ?? ''),
-                'linode_ipv4' => $ipv4,
-                'vultr_main_ip' => $ipv4 !== '' ? $ipv4 : null,
-                'linode_specs' => $specs,
-                'linode_label' => (string) ($instance['label'] ?? ''),
-            ]);
 
             $updated++;
         }
@@ -691,7 +693,9 @@ final class LinodeModule extends AbstractServerModule implements
             $quotaGb = (float) ($transfer['data']['quota'] ?? 0);
             $snapshot['bandwidth'] = [
                 'used' => (float) ($transfer['data']['used'] ?? 0),
-                'limit' => $quotaGb > 0 ? $quotaGb * 1073741824 : null,
+                // Bytes are whole: the API's quota is GB, so the product is a
+                // float unless it is rounded back to an int.
+                'limit' => $quotaGb > 0 ? (int) round($quotaGb * 1073741824) : null,
             ];
         }
 
@@ -718,9 +722,20 @@ final class LinodeModule extends AbstractServerModule implements
      */
     public function adminActions(?Service $service = null): array
     {
-        $status = $service instanceof Service ? (string) ($this->getModuleData($service)['linode_status'] ?? '') : '';
+        if (! $service instanceof Service) {
+            return [];
+        }
 
-        return $this->buttonsForStatus($status);
+        $status = (string) ($this->getModuleData($service)['linode_status'] ?? '');
+
+        $buttons = $this->buttonsForStatus($status);
+        $buttons['linodeRefresh'] = 'Refresh status';
+
+        if ($status !== '' && ! in_array($status, self::BUSY_STATUSES, true)) {
+            $buttons['linodeRescue'] = 'Rescue mode';
+        }
+
+        return $buttons;
     }
 
     public function adminServiceFields(Service $service): array
@@ -744,8 +759,9 @@ final class LinodeModule extends AbstractServerModule implements
     }
 
     /**
-     * Customer buttons: power control and a backup snapshot, offered only
-     * where they apply.
+     * Customer buttons. This is also the authorization list for the forms on
+     * the customer's card: the core route runs only a function listed here,
+     * so it is built from the same specs the card renders.
      *
      * @return array<string, string> method => label
      */
@@ -755,9 +771,10 @@ final class LinodeModule extends AbstractServerModule implements
             return [];
         }
 
-        $status = (string) ($this->getModuleData($service)['linode_status'] ?? '');
-
-        return $this->buttonsForStatus($status);
+        return array_map(
+            fn (array $spec) => (string) $spec['label'],
+            $this->clientActionSpecs($service)
+        );
     }
 
     // ─────────────────────────── customer/staff buttons ───────────────────────────
@@ -789,14 +806,240 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->fail('This service has no Linode instance to snapshot.', 'NO_INSTANCE', false);
         }
 
-        $label = 'pnlcs-'.now()->format('Ymd-Hi');
-        $result = $this->client($server)->post("linode/instances/{$id}/backups", ['label' => $label]);
+        $api = $this->client($server);
+
+        // Snapshots are part of Linode's Backup service: without backups the
+        // API's refusal is a raw error a customer cannot act on.
+        $instance = $api->get("linode/instances/{$id}");
+        if ($instance['ok'] && ($instance['data']['backups']['enabled'] ?? false) === false) {
+            return $this->fail('Backups are not enabled for this instance, so Linode cannot take a snapshot. Ask support to enable Linode backups.', 'BACKUPS_DISABLED', false);
+        }
+
+        $label = 'pnlcs-'.now()->format('Ymd-His');
+        $result = $api->post("linode/instances/{$id}/backups", ['label' => $label]);
         $this->logModule($service, 'linodeSnapshot', ['label' => $label], $result);
         if (! $result['ok']) {
             return $this->fail('Linode snapshot failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         return $this->ok($service, 'Snapshot '.$label.' started. It replaces any previous snapshot.');
+    }
+
+    /**
+     * Re-read the instance from Linode and store what it says. The customer's
+     * refresh is the way out of a stale status (the card hides actions while
+     * the recorded status is "provisioning"); the usage poll uses it too.
+     */
+    public function linodeRefresh(Service $service): array
+    {
+        $server = $this->getServer($service);
+        $id = $this->instanceId($service);
+        if (! $server || $id === null) {
+            return $this->fail('This service has no Linode instance.', 'NO_INSTANCE', false);
+        }
+
+        $result = $this->client($server)->get("linode/instances/{$id}");
+        $this->logModule($service, 'linodeRefresh', [], $result);
+        if (! $result['ok']) {
+            return $this->fail('Could not read the Linode instance: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+        }
+
+        $this->syncInstance($service, (array) $result['data']);
+
+        return $this->ok($service, 'Status refreshed: '.((string) ($result['data']['status'] ?? 'unknown')).'.');
+    }
+
+    /**
+     * Rename the instance (Linode's label). The label is constrained by
+     * Linode's naming rules, so the customer's input is cleaned the same way
+     * an order's hostname is.
+     */
+    public function linodeRename(Service $service): array
+    {
+        $server = $this->getServer($service);
+        $id = $this->instanceId($service);
+        if (! $server || $id === null) {
+            return $this->fail('This service has no Linode instance.', 'NO_INSTANCE', false);
+        }
+
+        $raw = trim((string) request()->input('new_hostname', ''));
+        if ($raw === '') {
+            return $this->fail('Enter a hostname first.', 'INVALID_LABEL', false);
+        }
+
+        $label = $this->safeLabel($raw);
+        $old = (string) ($this->getModuleData($service)['linode_label'] ?? '');
+
+        $result = $this->client($server)->call('PUT', "linode/instances/{$id}", ['label' => $label]);
+        $this->logModule($service, 'linodeRename', ['label' => $label], $result);
+        if (! $result['ok']) {
+            return $this->fail('Linode rename failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+        }
+
+        $this->setModuleData($service, ['linode_label' => $label]);
+
+        // The service name followed the Linode name when it was auto-derived
+        // from it; a domain the customer chose is theirs and is left alone.
+        if ($old !== '' && strcasecmp(trim((string) $service->domain), $old) === 0) {
+            $service->update(['domain' => $label]);
+        }
+
+        return $this->ok($service, 'Hostname changed to '.$label.($label !== $raw ? ' (Linode naming rules applied).' : '.'));
+    }
+
+    /**
+     * Reset the root password from the customer's card. Linode only applies a
+     * root password reset while the instance is powered off, so that is
+     * checked before the API call rather than leaving the customer with a
+     * password that was never set.
+     */
+    public function linodePassword(Service $service): array
+    {
+        $server = $this->getServer($service);
+        $id = $this->instanceId($service);
+        if (! $server || $id === null) {
+            return $this->fail('This service has no Linode instance.', 'NO_INSTANCE', false);
+        }
+
+        $password = (string) request()->input('new_password', '');
+        $confirmation = (string) request()->input('new_password_confirmation', '');
+
+        if ($password !== $confirmation) {
+            return $this->fail('The two passwords do not match.', 'WEAK_PASSWORD', false);
+        }
+
+        if (mb_strlen($password) < 10 || preg_match('/[A-Za-z]/', $password) !== 1 || preg_match('/\d/', $password) !== 1) {
+            return $this->fail('Use at least 10 characters with letters and numbers (Linode also checks the password strength).', 'WEAK_PASSWORD', false);
+        }
+
+        $status = $this->instanceStatus($this->client($server), $id);
+        if ($status !== null && ! in_array($status, self::OFFLINE_STATUSES, true)) {
+            return $this->fail('Shut the instance down first: Linode applies a root password reset only while it is powered off.', 'INSTANCE_RUNNING', false);
+        }
+
+        return $this->changePassword($service, $password);
+    }
+
+    /**
+     * Put the last manual snapshot back on the instance. It overwrites the
+     * disks, so the customer types the server name to confirm.
+     */
+    public function linodeRestore(Service $service): array
+    {
+        $server = $this->getServer($service);
+        $id = $this->instanceId($service);
+        if (! $server || $id === null) {
+            return $this->fail('This service has no Linode instance.', 'NO_INSTANCE', false);
+        }
+
+        if (! $this->typedConfirmationMatches($service)) {
+            return $this->fail('Type the server name to confirm the restore.', 'CONFIRM_MISMATCH', false);
+        }
+
+        $api = $this->client($server);
+
+        $backups = $api->get("linode/instances/{$id}/backups");
+        $this->logModule($service, 'linodeRestore', [], $backups);
+        if (! $backups['ok']) {
+            return $this->fail('Could not read the instance backups: '.$backups['error'], $this->errorCodeFor($backups), $this->isRetryableStatus($backups['status']), $backups['retry_after'] ?? null);
+        }
+
+        $snapshot = $backups['data']['snapshot']['current'] ?? null;
+        if (! is_array($snapshot) || empty($snapshot['id'])) {
+            return $this->fail('There is no finished snapshot to restore yet. Take one first.', 'NO_SNAPSHOT', false);
+        }
+
+        $result = $api->post("linode/instances/{$id}/backups/".(int) $snapshot['id'].'/restore', [
+            'linode_id' => $id,
+            'overwrite' => true,
+        ]);
+        $this->logModule($service, 'linodeRestore', ['backup_id' => (int) $snapshot['id']], $result);
+        if (! $result['ok']) {
+            return $this->fail('Linode restore failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+        }
+
+        $this->setModuleData($service, ['linode_status' => 'rebooting']);
+
+        return $this->ok($service, 'Snapshot from '.((string) ($snapshot['created'] ?? 'the last snapshot')).' is being restored. The server reboots when it finishes.');
+    }
+
+    /**
+     * Boot into Linode's rescue environment (Finnix). The customer leaves it
+     * by rebooting.
+     */
+    public function linodeRescue(Service $service): array
+    {
+        $server = $this->getServer($service);
+        $id = $this->instanceId($service);
+        if (! $server || $id === null) {
+            return $this->fail('This service has no Linode instance.', 'NO_INSTANCE', false);
+        }
+
+        $result = $this->client($server)->post("linode/instances/{$id}/rescue");
+        $this->logModule($service, 'linodeRescue', [], $result);
+        if (! $result['ok']) {
+            return $this->fail('Linode rescue mode failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+        }
+
+        $this->setModuleData($service, ['linode_status' => 'rebooting']);
+
+        return $this->ok($service, 'Rescue mode is booting (Finnix). Connect over SSH with your root key, then reboot to return to your normal system.');
+    }
+
+    /**
+     * Wipe the instance and install the image again. Destructive: the
+     * customer types the server name to confirm, and the new root password is
+     * mailed rather than shown where it would be logged.
+     */
+    public function linodeRebuild(Service $service): array
+    {
+        $server = $this->getServer($service);
+        $id = $this->instanceId($service);
+        if (! $server || $id === null) {
+            return $this->fail('This service has no Linode instance.', 'NO_INSTANCE', false);
+        }
+
+        if (! $this->typedConfirmationMatches($service)) {
+            return $this->fail('Type the server name to confirm the reinstall. It erases the disk.', 'CONFIRM_MISMATCH', false);
+        }
+
+        $data = $this->getModuleData($service);
+
+        $image = trim((string) request()->input('image', ''));
+        if ($image === '') {
+            $image = (string) ($data['linode_image'] ?? '');
+        }
+        if (! $this->looksLikeImageId($image)) {
+            return $this->fail('Choose a valid Linode image id (example: linode/ubuntu24.04).', 'INVALID_IMAGE', false);
+        }
+
+        $password = (string) request()->input('new_password', '');
+        if ($password === '') {
+            $password = Str::password(24);
+        } elseif (mb_strlen($password) < 10 || preg_match('/[A-Za-z]/', $password) !== 1 || preg_match('/\d/', $password) !== 1) {
+            return $this->fail('Use at least 10 characters with letters and numbers (Linode also checks the password strength).', 'WEAK_PASSWORD', false);
+        }
+
+        $payload = ['image' => $image, 'root_pass' => $password, 'booted' => true];
+
+        $sshKeys = $this->sshKeys($this->productConfig($service));
+        if ($sshKeys !== []) {
+            $payload['authorized_keys'] = $sshKeys;
+        }
+
+        $result = $this->client($server)->post("linode/instances/{$id}/rebuild", $payload);
+        $this->logModule($service, 'linodeRebuild', $this->safeRequest($payload), $result);
+        if (! $result['ok']) {
+            return $this->fail('Linode reinstall failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
+        }
+
+        $service->password = $password;
+        $service->save();
+        $this->setModuleData($service, ['linode_status' => 'rebuilding', 'linode_image' => $image]);
+
+        $this->sendRebuildEmail($service, $image, $password);
+
+        return $this->ok($service, 'Reinstall started on '.$image.'. The new root password was emailed to you and saved on the service.');
     }
 
     // ─────────────────────────── product panel ───────────────────────────
@@ -951,6 +1194,8 @@ final class LinodeModule extends AbstractServerModule implements
         return new HtmlString(view()->file(__DIR__.'/resources/views/'.$view, [
             'service' => $service,
             'data' => $data,
+            'actions' => $this->clientActionSpecs($service),
+            'confirmWord' => $this->confirmationWord($service),
         ])->render());
     }
 
@@ -1029,6 +1274,117 @@ final class LinodeModule extends AbstractServerModule implements
         $buttons['linodeSnapshot'] = 'Take snapshot';
 
         return $buttons;
+    }
+
+    /**
+     * What the customer's card offers for this instance right now, keyed by
+     * module function. One source for the rendered forms and for
+     * clientFunctions(), so the page cannot show a form the route refuses
+     * (or hide one it would run).
+     *
+     * @return array<string, array{label: string, style?: string, confirm?: string, typed?: bool, form?: bool}>
+     */
+    private function clientActionSpecs(Service $service): array
+    {
+        $status = (string) ($this->getModuleData($service)['linode_status'] ?? '');
+        $busy = $status === '' || in_array($status, self::BUSY_STATUSES, true);
+        $offline = in_array($status, self::OFFLINE_STATUSES, true);
+
+        $specs = [];
+
+        // A stale "provisioning" used to leave the card with no buttons at
+        // all; refreshing is the way out of that state.
+        $specs['linodeRefresh'] = ['label' => 'Refresh status'];
+
+        if (! $busy) {
+            if ($offline) {
+                $specs['linodeBoot'] = ['label' => 'Boot instance', 'confirm' => 'Boot this instance now?'];
+            } else {
+                $specs['linodeReboot'] = ['label' => 'Reboot', 'confirm' => 'Reboot this instance now?'];
+                $specs['linodeShutdown'] = ['label' => 'Shut down', 'style' => 'danger', 'confirm' => 'Shut this instance down? You can boot it again from this page.'];
+            }
+
+            $specs['linodeSnapshot'] = ['label' => 'Take snapshot', 'confirm' => 'Take a backup snapshot now? It replaces the previous snapshot.'];
+            $specs['linodeRestore'] = ['label' => 'Restore latest snapshot', 'style' => 'danger', 'typed' => true];
+            $specs['linodeRescue'] = ['label' => 'Rescue mode', 'confirm' => 'Boot into rescue mode? The server is unavailable until you reboot it.'];
+            $specs['linodeRebuild'] = ['label' => 'Reinstall', 'style' => 'danger', 'typed' => true];
+        }
+
+        $specs['linodeRename'] = ['label' => 'Change hostname', 'form' => true];
+
+        if ($offline) {
+            $specs['linodePassword'] = ['label' => 'Reset root password', 'form' => true];
+        }
+
+        return $specs;
+    }
+
+    /**
+     * What Linode says about the instance, written onto the service: status,
+     * label, addresses, specs, region, type, image, created. The usage poll
+     * and the customer's refresh both come through here so the fields cannot
+     * drift.
+     */
+    private function syncInstance(Service $service, array $instance): void
+    {
+        $specs = (array) ($instance['specs'] ?? []);
+        $ipv4 = $this->primaryIpv4($instance);
+
+        $data = [
+            'linode_status' => (string) ($instance['status'] ?? ''),
+            'linode_label' => (string) ($instance['label'] ?? ''),
+            'linode_ipv4' => $ipv4,
+            // primaryIp() on the staff and client lists reads this core key.
+            'vultr_main_ip' => $ipv4 !== '' ? $ipv4 : null,
+            'linode_ipv6' => (string) ($instance['ipv6'] ?? ''),
+            'linode_specs' => $specs,
+        ];
+
+        foreach (['region' => 'linode_region', 'type' => 'linode_type', 'image' => 'linode_image', 'created' => 'linode_created_at'] as $key => $field) {
+            $value = (string) ($instance[$key] ?? '');
+            if ($value !== '') {
+                $data[$field] = $value;
+            }
+        }
+
+        $this->setModuleData($service, $data);
+
+        $attributes = [];
+        if (! empty($specs['disk'])) {
+            $attributes['disk_limit'] = (int) $specs['disk'];
+        }
+
+        // A service that never had a hostname takes the instance's name.
+        $label = (string) ($instance['label'] ?? '');
+        if (trim((string) $service->domain) === '' && $label !== '') {
+            $attributes['domain'] = $label;
+        }
+
+        if ($attributes !== []) {
+            $service->update($attributes);
+        }
+    }
+
+    /**
+     * Whether the customer typed the server name into a destructive form's
+     * confirmation field. The same rule the platform's VPS panel uses.
+     */
+    private function typedConfirmationMatches(Service $service): bool
+    {
+        $expected = $this->confirmationWord($service);
+
+        return strcasecmp(trim((string) request()->input('confirm', '')), $expected) === 0;
+    }
+
+    /** The word a customer types to confirm a destructive action. */
+    private function confirmationWord(Service $service): string
+    {
+        $word = trim((string) $service->domain);
+        if ($word === '') {
+            $word = (string) ($this->getModuleData($service)['linode_label'] ?? '');
+        }
+
+        return $word !== '' ? $word : 'service-'.$service->id;
     }
 
     /**
@@ -1297,7 +1653,6 @@ final class LinodeModule extends AbstractServerModule implements
             $data['label'] = (string) ($this->getModuleData($service)['linode_label'] ?? '');
             $data['image'] = (string) ($this->getModuleData($service)['linode_image'] ?? '');
             $data['service_url'] = route('client.services.show', $service);
-            $data['manager_url'] = 'https://cloud.linode.com/linodes/'.($data['linode_id'] ?? '');
 
             $lines = [
                 'Your Linode VPS is ready!',
@@ -1313,7 +1668,6 @@ final class LinodeModule extends AbstractServerModule implements
                 $data['root_credential'] !== '' ? 'The root password is: '.$data['root_credential'] : 'Ask support for the root password.',
                 '',
                 'Manage your server: '.$data['service_url'],
-                'Linode Cloud Manager: '.$data['manager_url'],
                 '',
                 'Please store this in a safe place; it is also shown on your service page.',
             ];
@@ -1323,6 +1677,40 @@ final class LinodeModule extends AbstractServerModule implements
             });
         } catch (\Throwable $e) {
             Log::warning('Linode ready email could not be sent: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * A reinstall's new root password is mailed, not flashed on the page: the
+     * flash message is written to the module log, a mailbox is not.
+     */
+    private function sendRebuildEmail(Service $service, string $image, string $password): void
+    {
+        try {
+            $email = $service->client?->email;
+            if (! $email) {
+                return;
+            }
+
+            $lines = [
+                'Your Linode VPS has been reinstalled.',
+                '',
+                'Server:    '.($service->domain ?: '#'.$service->id),
+                'Image:     '.$image,
+                '',
+                'Root user: root',
+                'The new root password is: '.$password,
+                '',
+                'Manage your server: '.route('client.services.show', $service),
+                '',
+                'Please store this in a safe place.',
+            ];
+
+            Mail::raw(implode("\n", $lines), function ($mail) use ($email, $service) {
+                $mail->to($email)->subject('Your Linode VPS was reinstalled — '.($service->domain ?: '#'.$service->id));
+            });
+        } catch (\Throwable $e) {
+            Log::warning('Linode reinstall email could not be sent: '.$e->getMessage());
         }
     }
 
