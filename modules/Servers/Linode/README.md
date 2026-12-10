@@ -189,13 +189,14 @@ your retention period.
 - **Staff** page: a Linode instance card (status, region, plan, image, IPs,
   created, Cloud Manager link) plus boot/shutdown/reboot/snapshot/rescue and
   status-refresh buttons in Module Actions.
-- **Client** page: an instance card with the real access details (hostname,
-  username, IPv4/IPv6), power controls, hostname change, root password reset,
-  snapshot and snapshot restore, rescue mode and reinstall - each offered only
-  where it applies, with confirmations and a typed server-name confirmation for
-  the destructive ones. The reinstall form picks the operating system from the
-  live Linode image catalog. Disk/transfer usage tiles come from the module's
-  usage provider.
+- **Client** page: a two-column instance card with the real access details
+  (hostname, username, IPv4/IPv6, a copyable SSH command), the specs without
+  the plan's name or price, power controls, hostname change, root password
+  reset, snapshot and snapshot restore, rescue mode (the instance's disks are
+  attached as sda/sdb/sdc) and reinstall - each offered only where it applies,
+  with confirmations and a typed server-name confirmation for the destructive
+  ones. The reinstall form picks the operating system from the allowed Linode
+  images. Disk/transfer usage tiles come from the module's usage provider.
 - The customer's page does **not** show the server record's hostname or
   address (that is the Linode API endpoint, `api.linode.com`, not the
   customer's machine): the module hides PNLCS's Server Information panel

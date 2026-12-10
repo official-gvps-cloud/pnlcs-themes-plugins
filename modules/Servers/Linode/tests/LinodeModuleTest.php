@@ -1286,6 +1286,83 @@ class LinodeModuleTest extends BaseTestCase
         Http::assertSent(fn ($request) => ($request->data()['tags'] ?? []) === ['acme-'.$this->service->id]);
     }
 
+    // ─────────────────────────── rescue and card details ───────────────────────────
+
+    public function test_rescue_sends_an_object_body_and_maps_the_disks(): void
+    {
+        $this->withInstance(status: 'running');
+
+        Http::fake(function ($request) {
+            if (str_ends_with($request->url(), '/disks')) {
+                return Http::response(['data' => [
+                    ['id' => 111, 'label' => 'Boot'],
+                    ['id' => 222, 'label' => 'Swap'],
+                ], 'page' => 1, 'pages' => 1], 200);
+            }
+
+            return Http::response([], 200);
+        });
+
+        $result = $this->module->serverRescue($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        Http::assertSent(function ($request) {
+            if (! str_ends_with($request->url(), '/rescue')) {
+                return false;
+            }
+
+            $body = $request->data();
+
+            return ($body['devices']['sda']['disk_id'] ?? 0) === 111
+                && ($body['devices']['sdb']['disk_id'] ?? 0) === 222;
+        });
+    }
+
+    public function test_rescue_without_disks_sends_an_empty_json_object(): void
+    {
+        $this->withInstance(status: 'running');
+
+        Http::fake(fn ($request) => str_ends_with($request->url(), '/disks')
+            ? Http::response(['data' => [], 'page' => 1, 'pages' => 1], 200)
+            : Http::response([], 200));
+
+        $result = $this->module->serverRescue($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        // An empty PHP array encodes as [], which the API answered with
+        // "Invalid JSON"; the body must be an object.
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/rescue') && $request->body() === '{}');
+    }
+
+    public function test_the_card_shows_specs_not_the_plan_name_or_price(): void
+    {
+        $this->withInstance(status: 'running', data: [
+            'linode_label' => 'web01',
+            'linode_ipv4' => '203.0.113.42',
+            'linode_image' => 'linode/ubuntu24.04-lke',
+            'linode_specs' => ['memory' => 1024, 'vcpus' => 1, 'disk' => 25600],
+        ]);
+
+        $this->fakeCatalog(['linode/ubuntu24.04' => 'Ubuntu 24.04 for LKE']);
+
+        $html = (string) $this->module->clientAreaPanel($this->service);
+
+        $this->assertStringContainsString('Specs', $html);
+        $this->assertStringContainsString('1 vCPU · 1 GB RAM · 25 GB disk', $html);
+
+        // No plan name, price or managed-service wording.
+        $this->assertStringNotContainsString('Nanode', $html);
+        $this->assertStringNotContainsString('$5.00', $html);
+        $this->assertStringNotContainsString('for LKE', $html);
+
+        // An SSH command the customer can copy.
+        $this->assertStringContainsString('ssh root@203.0.113.42', $html);
+        $this->assertStringContainsString('pnlcsCopy', $html);
+
+        // Details and management sit side by side (stacks when narrow).
+        $this->assertStringContainsString('grid-template-columns', $html);
+    }
+
     // ─────────────────────────── helpers ───────────────────────────
 
     /**

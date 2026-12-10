@@ -847,12 +847,11 @@ final class LinodeModule extends AbstractServerModule implements
         $currentImage = (string) ($this->getModuleData($service)['linode_image'] ?? '');
         $currentImageToken = $currentImage !== '' ? $this->imageToken($currentImage) : '';
         if ($currentImageToken !== '' && ! isset($images[$currentImageToken])) {
-            $images = [$currentImageToken => $this->imageLabel($currentImage, $catalog['images'])] + $images;
+            $images = [$currentImageToken => $this->imageLabel($currentImage, $catalog['all_images'] ?? [])] + $images;
         }
 
         return $this->panel('client-panel.blade.php', $service, [
             'regions' => $catalog['regions'],
-            'types' => array_map(fn ($label) => $this->withoutProviderName((string) $label), $catalog['types']),
             'images' => $images,
             'currentImageToken' => $currentImageToken,
         ]);
@@ -1075,8 +1074,25 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->fail('This service has no instance.', 'NO_INSTANCE', false);
         }
 
-        $result = $this->client($server)->post("linode/instances/{$id}/rescue");
-        $this->logModule($service, 'serverRescue', [], $result);
+        $api = $this->client($server);
+
+        // Rescue is only useful with the disks attached: the API takes them in
+        // sda/sdb/sdc slots. An empty object is a valid request when there are
+        // none - the old empty array was answered with "Invalid JSON".
+        $devices = [];
+        $disks = $api->get("linode/instances/{$id}/disks");
+        if ($disks['ok']) {
+            $slots = ['sda', 'sdb', 'sdc'];
+            foreach (array_slice((array) ($disks['data']['data'] ?? []), 0, count($slots)) as $index => $disk) {
+                $diskId = (int) ($disk['id'] ?? 0);
+                if ($diskId > 0) {
+                    $devices[$slots[$index]] = ['disk_id' => $diskId, 'volume_id' => null];
+                }
+            }
+        }
+
+        $result = $api->post("linode/instances/{$id}/rescue", $devices !== [] ? ['devices' => $devices] : []);
+        $this->logModule($service, 'serverRescue', ['devices' => array_keys($devices)], $result);
         if (! $result['ok']) {
             return $this->fail('Recovery mode failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
@@ -1607,6 +1623,8 @@ final class LinodeModule extends AbstractServerModule implements
                 // Only what a customer may deploy: no deprecated or
                 // Kubernetes/LKE images.
                 'images' => $catalog->deployableImageOptions(),
+                // Every label, for naming the image a service already runs.
+                'all_images' => collect($catalog->images())->mapWithKeys(fn ($image) => [$image['id'] => $image['label']])->all(),
             ];
         });
     }
@@ -2139,11 +2157,15 @@ final class LinodeModule extends AbstractServerModule implements
     private function imageLabel(string $imageId, array $images = []): string
     {
         $label = (string) ($images[$imageId] ?? '');
-        if ($label !== '') {
-            return $label;
+        if ($label === '') {
+            $label = \Illuminate\Support\Str::after($imageId, '/') ?: $imageId;
         }
 
-        return \Illuminate\Support\Str::after($imageId, '/') ?: $imageId;
+        // Managed-service wording ("for LKE", "Kubernetes ... on") is the
+        // provider's, not the customer's.
+        $label = preg_replace('/\s+for\s+LKE\b/i', '', $label) ?? $label;
+
+        return preg_replace('/^Kubernetes\s+\S+\s+on\s+/i', '', $label) ?? $label;
     }
 
     private function primaryIpv4(array $instance): string

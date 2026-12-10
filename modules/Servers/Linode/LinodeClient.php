@@ -146,7 +146,9 @@ final class LinodeClient
     private function send($request, string $method, string $url, array $body, array $query)
     {
         return match (strtoupper($method)) {
-            'POST' => $request->post($url, $body),
+            // An empty PHP array encodes as [] (a JSON array); the API's
+            // object-bodied endpoints answer that with "Invalid JSON".
+            'POST' => $request->post($url, $body === [] ? (object) [] : $body),
             'PUT' => $request->put($url, $body),
             'PATCH' => $request->patch($url, $body),
             'DELETE' => $request->delete($url, $body),

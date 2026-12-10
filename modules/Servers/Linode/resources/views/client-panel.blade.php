@@ -1,4 +1,4 @@
-{{-- The customer's Linode instance, as recorded by the provisioning module. --}}
+{{-- The customer's instance, as recorded by the provisioning module. --}}
 @php
     $status = (string) ($data['linode_status'] ?? 'unknown');
     $badge = match (true) {
@@ -23,18 +23,23 @@
 
     $brand = trim((string) ($brand ?? '')) ?: 'Cloud VPS';
     $regions = (array) ($regions ?? []);
-    $types = (array) ($types ?? []);
     $images = (array) ($images ?? []);
 
     $currentImage = (string) ($data['linode_image'] ?? '');
     $currentImageToken = (string) ($currentImageToken ?? '');
     $imageLabel = (string) ($images[$currentImageToken] ?? '');
-    if ($imageLabel === '' && $currentImage !== '') {
-        $imageLabel = \Illuminate\Support\Str::after($currentImage, '/') ?: $currentImage;
-    }
 
     $regionLabel = (string) ($regions[$data['linode_region'] ?? ''] ?? ($data['linode_region'] ?? ''));
-    $planLabel = (string) ($types[$data['linode_type'] ?? ''] ?? ($data['linode_type'] ?? ''));
+
+    // The specs only: the plan's name and price are the provider's, not
+    // something the customer bought from us.
+    $specLine = [];
+    if ($vcpus > 0) { $specLine[] = $vcpus.' vCPU'; }
+    if ($memory > 0) { $specLine[] = ($memory >= 1024 ? rtrim(rtrim(number_format($memory / 1024, 1, '.', ''), '0'), '.') . ' GB' : $memory . ' MB').' RAM'; }
+    if ($disk > 0) { $specLine[] = ($disk >= 1024 ? round($disk / 1024) . ' GB' : $disk . ' MB').' disk'; }
+    $specLine = implode(' · ', $specLine);
+
+    $sshCommand = $ipv4 !== '' ? 'ssh root@'.$ipv4 : ($hostname !== '' ? 'ssh root@'.$hostname : '');
 @endphp
 
 <div class="pn-card" style="margin-bottom:20px;">
@@ -45,114 +50,154 @@
         </span>
     </div>
     <div class="pn-card-body">
-        <ul class="pn-detail-list" style="margin:0;">
-            <li><span class="key">Hostname</span><span class="val">{{ $hostname !== '' ? $hostname : '#'.$id }}</span></li>
-            <li><span class="key">Instance ID</span><span class="val"><span class="pn-code">{{ $id }}</span></span></li>
-            <li><span class="key">Username</span><span class="val"><span class="pn-code">{{ $service->username ?: 'root' }}</span></span></li>
-            <li><span class="key">Primary IPv4</span><span class="val"><span class="pn-code">{{ $ipv4 !== '' ? $ipv4 : 'pending' }}</span></span></li>
-            @if(!empty($data['linode_ipv6']))
-            <li><span class="key">IPv6</span><span class="val"><span class="pn-code">{{ $data['linode_ipv6'] }}</span></span></li>
-            @endif
-            <li><span class="key">Region</span><span class="val">{{ $regionLabel !== '' ? $regionLabel : '—' }}</span></li>
-            <li><span class="key">Plan</span><span class="val">{{ $planLabel !== '' ? $planLabel : '—' }}</span></li>
-            <li><span class="key">Image</span><span class="val">{{ $imageLabel !== '' ? $imageLabel : '—' }}</span></li>
-            @if($memory > 0 || $vcpus > 0 || $disk > 0)
-            <li><span class="key">Resources</span><span class="val">{{ $vcpus }} vCPU · {{ $memory >= 1024 ? rtrim(rtrim(number_format($memory / 1024, 1, '.', ''), '0'), '.') . ' GB' : $memory . ' MB' }} RAM · {{ $disk >= 1024 ? round($disk / 1024) . ' GB' : $disk . ' MB' }} disk</span></li>
-            @endif
-        </ul>
+        {{-- Details and controls side by side on a wide screen, stacked on a
+             phone. --}}
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px;align-items:start;">
+            <div>
+                <div style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px;">Server</div>
+                <ul class="pn-detail-list" style="margin:0;">
+                    <li><span class="key">Hostname</span><span class="val">{{ $hostname !== '' ? $hostname : '#'.$id }}</span></li>
+                    <li><span class="key">Instance ID</span><span class="val"><span class="pn-code">{{ $id }}</span></span></li>
+                    <li><span class="key">Username</span><span class="val"><span class="pn-code">{{ $service->username ?: 'root' }}</span></span></li>
+                    <li><span class="key">Primary IPv4</span><span class="val"><span class="pn-code">{{ $ipv4 !== '' ? $ipv4 : 'pending' }}</span></span></li>
+                    @if(!empty($data['linode_ipv6']))
+                    <li><span class="key">IPv6</span><span class="val"><span class="pn-code">{{ $data['linode_ipv6'] }}</span></span></li>
+                    @endif
+                    @if($sshCommand !== '')
+                    <li>
+                        <span class="key">SSH</span>
+                        <span class="val" style="display:flex;align-items:center;gap:8px;justify-content:flex-end;">
+                            <span class="pn-code">{{ $sshCommand }}</span>
+                            <button type="button" class="btn btn-default btn-sm" data-copy="{{ $sshCommand }}" onclick="pnlcsCopy(this)">Copy</button>
+                        </span>
+                    </li>
+                    @endif
+                    <li><span class="key">Region</span><span class="val">{{ $regionLabel !== '' ? $regionLabel : '—' }}</span></li>
+                    <li><span class="key">Image</span><span class="val">{{ $imageLabel !== '' ? $imageLabel : '—' }}</span></li>
+                    @if($specLine !== '')
+                    <li><span class="key">Specs</span><span class="val">{{ $specLine }}</span></li>
+                    @endif
+                </ul>
+            </div>
 
-        @if($canManage && $actions !== [])
-        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;">
-            @if(isset($actions['serverBoot']))
-            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverBoot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverBoot']['confirm']))">
-                @csrf
-                <button type="submit" class="btn btn-default btn-sm">Boot instance</button>
-            </form>
-            @endif
-            @if(isset($actions['serverReboot']))
-            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverReboot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverReboot']['confirm']))">
-                @csrf
-                <button type="submit" class="btn btn-default btn-sm">Reboot</button>
-            </form>
-            @endif
-            @if(isset($actions['serverShutdown']))
-            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverShutdown']) }}" onsubmit="return pnConfirm(event, @js($actions['serverShutdown']['confirm']))">
-                @csrf
-                <button type="submit" class="btn btn-danger btn-sm">Shut down</button>
-            </form>
-            @endif
-            @if(isset($actions['serverRescue']))
-            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRescue']) }}" onsubmit="return pnConfirm(event, @js($actions['serverRescue']['confirm']))">
-                @csrf
-                <button type="submit" class="btn btn-default btn-sm">Rescue mode</button>
-            </form>
-            @endif
-            @if(isset($actions['serverSnapshot']))
-            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverSnapshot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverSnapshot']['confirm']))">
-                @csrf
-                <button type="submit" class="btn btn-default btn-sm">Take snapshot</button>
-            </form>
-            @endif
-            @if(isset($actions['serverRefresh']))
-            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRefresh']) }}">
-                @csrf
-                <button type="submit" class="btn btn-default btn-sm">Refresh status</button>
-            </form>
-            @endif
-        </div>
+            <div>
+                <div style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px;">Manage</div>
 
-        @if(isset($actions['serverRename']))
-        <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRename']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px;">
-            @csrf
-            <label for="server-hostname" class="text-muted text-sm" style="margin:0;">Hostname</label>
-            <input id="server-hostname" type="text" name="new_hostname" value="{{ $hostname }}" maxlength="64" class="form-control" style="max-width:260px;" required>
-            <button type="submit" class="btn btn-default btn-sm">Save hostname</button>
-        </form>
-        @endif
+                @if($canManage && $actions !== [])
+                <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                    @if(isset($actions['serverBoot']))
+                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverBoot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverBoot']['confirm']))">
+                        @csrf
+                        <button type="submit" class="btn btn-default btn-sm">Boot instance</button>
+                    </form>
+                    @endif
+                    @if(isset($actions['serverReboot']))
+                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverReboot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverReboot']['confirm']))">
+                        @csrf
+                        <button type="submit" class="btn btn-default btn-sm">Reboot</button>
+                    </form>
+                    @endif
+                    @if(isset($actions['serverShutdown']))
+                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverShutdown']) }}" onsubmit="return pnConfirm(event, @js($actions['serverShutdown']['confirm']))">
+                        @csrf
+                        <button type="submit" class="btn btn-danger btn-sm">Shut down</button>
+                    </form>
+                    @endif
+                    @if(isset($actions['serverRescue']))
+                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRescue']) }}" onsubmit="return pnConfirm(event, @js($actions['serverRescue']['confirm']))">
+                        @csrf
+                        <button type="submit" class="btn btn-default btn-sm">Rescue mode</button>
+                    </form>
+                    @endif
+                    @if(isset($actions['serverSnapshot']))
+                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverSnapshot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverSnapshot']['confirm']))">
+                        @csrf
+                        <button type="submit" class="btn btn-default btn-sm">Take snapshot</button>
+                    </form>
+                    @endif
+                    @if(isset($actions['serverRefresh']))
+                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRefresh']) }}">
+                        @csrf
+                        <button type="submit" class="btn btn-default btn-sm">Refresh status</button>
+                    </form>
+                    @endif
+                </div>
 
-        @if(isset($actions['serverPassword']))
-        <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverPassword']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
-            @csrf
-            <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password" class="form-control" style="max-width:220px;" required>
-            <input type="password" name="new_password_confirmation" minlength="10" autocomplete="new-password" placeholder="Repeat password" class="form-control" style="max-width:220px;" required>
-            <button type="submit" class="btn btn-default btn-sm">Reset root password</button>
-        </form>
-        @endif
-
-        @if(isset($actions['serverRestore']) || isset($actions['serverRebuild']))
-        <details style="margin-top:16px;">
-            <summary class="text-muted text-sm" style="cursor:pointer;">Advanced / destructive actions</summary>
-            @if(isset($actions['serverRestore']))
-            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRestore']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
-                @csrf
-                <span class="text-muted text-sm" style="flex-basis:100%;">Restore the latest snapshot over the disk. Everything written since it was taken is lost.</span>
-                <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
-                <button type="submit" class="btn btn-danger btn-sm">Restore latest snapshot</button>
-            </form>
-            @endif
-            @if(isset($actions['serverRebuild']))
-            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRebuild']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
-                @csrf
-                <span class="text-muted text-sm" style="flex-basis:100%;">Erase the disk and install the image again. This cannot be undone.</span>
-                @if($images !== [])
-                <select name="image" class="form-control" style="max-width:280px;" aria-label="Operating system">
-                    @foreach($images as $imageToken => $imageLabel)
-                    <option value="{{ $imageToken }}" @selected($currentImageToken === (string) $imageToken)>{{ $imageLabel }}</option>
-                    @endforeach
-                </select>
+                @if(isset($actions['serverRename']))
+                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRename']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px;">
+                    @csrf
+                    <label for="server-hostname" class="text-muted text-sm" style="margin:0;">Hostname</label>
+                    <input id="server-hostname" type="text" name="new_hostname" value="{{ $hostname }}" maxlength="64" class="form-control" style="max-width:260px;" required>
+                    <button type="submit" class="btn btn-default btn-sm">Save hostname</button>
+                </form>
                 @endif
-                <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password (blank = generated + emailed)" class="form-control" style="max-width:320px;">
-                <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
-                <button type="submit" class="btn btn-danger btn-sm">Reinstall server</button>
-            </form>
-            @endif
-        </details>
-        @endif
 
-        <p class="text-muted text-sm" style="margin:12px 0 0;">One manual snapshot is kept per instance; a new one replaces the previous. The instance keeps billing while it is powered off.</p>
-        @elseif(! $canManage)
-        <p class="text-muted text-sm" style="margin:12px 0 0;">Management actions are available while the service is active.</p>
-        @endif
+                @if(isset($actions['serverPassword']))
+                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverPassword']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
+                    @csrf
+                    <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password" class="form-control" style="max-width:220px;" required>
+                    <input type="password" name="new_password_confirmation" minlength="10" autocomplete="new-password" placeholder="Repeat password" class="form-control" style="max-width:220px;" required>
+                    <button type="submit" class="btn btn-default btn-sm">Reset root password</button>
+                </form>
+                @endif
 
+                @if(isset($actions['serverRestore']) || isset($actions['serverRebuild']))
+                <details style="margin-top:16px;">
+                    <summary class="text-muted text-sm" style="cursor:pointer;">Advanced / destructive actions</summary>
+                    @if(isset($actions['serverRestore']))
+                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRestore']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
+                        @csrf
+                        <span class="text-muted text-sm" style="flex-basis:100%;">Restore the latest snapshot over the disk. Everything written since it was taken is lost.</span>
+                        <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
+                        <button type="submit" class="btn btn-danger btn-sm">Restore latest snapshot</button>
+                    </form>
+                    @endif
+                    @if(isset($actions['serverRebuild']))
+                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRebuild']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
+                        @csrf
+                        <span class="text-muted text-sm" style="flex-basis:100%;">Erase the disk and install the image again. This cannot be undone.</span>
+                        @if($images !== [])
+                        <select name="image" class="form-control" style="max-width:280px;" aria-label="Operating system">
+                            @foreach($images as $imageToken => $imageOptionLabel)
+                            <option value="{{ $imageToken }}" @selected($currentImageToken === (string) $imageToken)>{{ $imageOptionLabel }}</option>
+                            @endforeach
+                        </select>
+                        @endif
+                        <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password (blank = generated + emailed)" class="form-control" style="max-width:320px;">
+                        <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
+                        <button type="submit" class="btn btn-danger btn-sm">Reinstall server</button>
+                    </form>
+                    @endif
+                </details>
+                @endif
+
+                <p class="text-muted text-sm" style="margin:12px 0 0;">One manual snapshot is kept per instance; a new one replaces the previous. The instance keeps billing while it is powered off.</p>
+                @elseif(! $canManage)
+                <p class="text-muted text-sm" style="margin:0;">Management actions are available while the service is active.</p>
+                @endif
+            </div>
+        </div>
     </div>
 </div>
+
+<script>
+function pnlcsCopy(button) {
+    var text = button.getAttribute('data-copy') || '';
+    function done(ok) {
+        button.textContent = ok ? 'Copied' : 'Copy failed';
+        setTimeout(function () { button.textContent = 'Copy'; }, 1500);
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+        return;
+    }
+    var field = document.createElement('textarea');
+    field.value = text;
+    document.body.appendChild(field);
+    field.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(field);
+    done(ok);
+}
+</script>
