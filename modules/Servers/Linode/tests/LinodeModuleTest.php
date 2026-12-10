@@ -427,10 +427,10 @@ class LinodeModuleTest extends BaseTestCase
 
         Http::fake(['api.linode.com/v4/linode/instances/123/password' => Http::response([], 200)]);
 
-        $result = $this->module->changePassword($this->service, 'a-secure-password');
+        $result = $this->module->changePassword($this->service, 'a-secure-password1');
 
         $this->assertTrue($result['success'], $result['message']);
-        $this->assertSame('a-secure-password', $this->service->refresh()->password);
+        $this->assertSame('a-secure-password1', $this->service->refresh()->password);
     }
 
     public function test_change_package_resizes_to_the_new_package(): void
@@ -558,17 +558,17 @@ class LinodeModuleTest extends BaseTestCase
     {
         $this->withInstance(status: 'running');
         $this->assertSame(
-            ['serverRefresh', 'serverReboot', 'serverShutdown', 'serverSnapshot', 'serverRestore', 'serverRescue', 'serverRebuild', 'serverRename', 'serverRdns'],
+            ['serverRefresh', 'serverReboot', 'serverShutdown', 'serverSnapshot', 'serverRestore', 'serverRebuild', 'serverRename', 'serverRdns'],
             array_keys($this->module->clientFunctions($this->service)),
         );
         $this->assertSame(
-            ['serverShutdown', 'serverReboot', 'serverSnapshot', 'serverRefresh', 'serverRescue'],
+            ['serverShutdown', 'serverReboot', 'serverSnapshot', 'serverRefresh'],
             array_keys($this->module->adminActions($this->service)),
         );
 
         $this->setInstanceStatus('offline');
         $this->assertSame(
-            ['serverRefresh', 'serverBoot', 'serverSnapshot', 'serverRestore', 'serverRescue', 'serverRebuild', 'serverRename', 'serverRdns', 'serverPassword'],
+            ['serverRefresh', 'serverBoot', 'serverSnapshot', 'serverRestore', 'serverRebuild', 'serverRename', 'serverRdns', 'serverPassword'],
             array_keys($this->module->clientFunctions($this->service)),
         );
 
@@ -896,19 +896,6 @@ class LinodeModuleTest extends BaseTestCase
             && ! empty($request->data()['root_pass']));
     }
 
-    public function test_rescue_mode_posts_to_the_rescue_endpoint(): void
-    {
-        $this->withInstance(status: 'running');
-
-        Http::fake(['https://api.linode.com/v4/linode/instances/123/rescue' => Http::response([], 200)]);
-
-        $result = $this->module->serverRescue($this->service);
-
-        $this->assertTrue($result['success'], $result['message']);
-        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/rescue'));
-        $this->assertSame('rebooting', $this->service->refresh()->module_data['linode_status']);
-    }
-
     // ─────────────────────────── checkout options ───────────────────────────
 
     public function test_the_product_page_creates_the_checkout_fields_and_options(): void
@@ -1197,7 +1184,7 @@ class LinodeModuleTest extends BaseTestCase
 
         $html = (string) $this->module->clientAreaPanel($this->service);
 
-        $this->assertStringContainsString('Acme Cloud instance', $html);
+        $this->assertStringContainsString('Acme Cloud server', $html);
         $this->assertStringContainsString('Ubuntu 24.04', $html);
         $this->assertStringContainsString('Newark, NJ', $html);
         // Nothing names the provider, not even a form URL.
@@ -1286,53 +1273,7 @@ class LinodeModuleTest extends BaseTestCase
         Http::assertSent(fn ($request) => ($request->data()['tags'] ?? []) === ['acme-'.$this->service->id]);
     }
 
-    // ─────────────────────────── rescue and card details ───────────────────────────
-
-    public function test_rescue_sends_an_object_body_and_maps_the_disks(): void
-    {
-        $this->withInstance(status: 'running');
-
-        Http::fake(function ($request) {
-            if (str_ends_with($request->url(), '/disks')) {
-                return Http::response(['data' => [
-                    ['id' => 111, 'label' => 'Boot'],
-                    ['id' => 222, 'label' => 'Swap'],
-                ], 'page' => 1, 'pages' => 1], 200);
-            }
-
-            return Http::response([], 200);
-        });
-
-        $result = $this->module->serverRescue($this->service);
-
-        $this->assertTrue($result['success'], $result['message']);
-        Http::assertSent(function ($request) {
-            if (! str_ends_with($request->url(), '/rescue')) {
-                return false;
-            }
-
-            $body = $request->data();
-
-            return ($body['devices']['sda']['disk_id'] ?? 0) === 111
-                && ($body['devices']['sdb']['disk_id'] ?? 0) === 222;
-        });
-    }
-
-    public function test_rescue_without_disks_sends_an_empty_json_object(): void
-    {
-        $this->withInstance(status: 'running');
-
-        Http::fake(fn ($request) => str_ends_with($request->url(), '/disks')
-            ? Http::response(['data' => [], 'page' => 1, 'pages' => 1], 200)
-            : Http::response([], 200));
-
-        $result = $this->module->serverRescue($this->service);
-
-        $this->assertTrue($result['success'], $result['message']);
-        // An empty PHP array encodes as [], which the API answered with
-        // "Invalid JSON"; the body must be an object.
-        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/rescue') && $request->body() === '{}');
-    }
+    // ─────────────────────────── card details ───────────────────────────
 
     public function test_the_card_shows_specs_not_the_plan_name_or_price(): void
     {
@@ -1466,6 +1407,55 @@ class LinodeModuleTest extends BaseTestCase
 
         $this->assertStringNotContainsString('linodeusercontent', $html);
         $this->assertStringContainsString('default', $html);
+    }
+
+    public function test_the_card_is_broken_into_separate_cards(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_label' => 'web01', 'linode_ipv4' => '203.0.113.42']);
+
+        $html = (string) $this->module->clientAreaPanel($this->service);
+
+        foreach (['Cloud VPS server', 'Access &amp; DNS', 'Controls', 'Snapshots &amp; reinstall'] as $heading) {
+            $this->assertStringContainsString($heading, $html);
+        }
+
+        // One card per section, side by side on a wide screen.
+        $this->assertSame(4, substr_count($html, 'class="pn-card"'));
+        $this->assertStringContainsString('repeat(auto-fit,minmax(340px,1fr))', $html);
+    }
+
+    public function test_account_on_server_answers_true_false_or_unknown(): void
+    {
+        // Nothing provisioned: there is no account to look after.
+        $this->assertFalse($this->module->accountOnServer($this->service));
+
+        $this->withInstance();
+
+        Http::fake(['https://api.linode.com/v4/linode/instances/123' => Http::sequence()
+            ->push(['id' => 123], 200)
+            ->push([], 404)
+            ->push([], 500),
+        ]);
+
+        $this->assertTrue($this->module->accountOnServer($this->service));
+        $this->assertFalse($this->module->accountOnServer($this->service));
+        // The API could not answer: staff must not be told it is gone.
+        $this->assertNull($this->module->accountOnServer($this->service));
+    }
+
+    public function test_email_merge_fields_carry_the_server_details(): void
+    {
+        $this->withInstance(status: 'running', data: [
+            'linode_label' => 'web01',
+            'linode_ipv4' => '203.0.113.42',
+            'linode_image' => 'linode/ubuntu24.04',
+        ]);
+
+        $fields = $this->module->emailMergeFields($this->service);
+
+        $this->assertSame('web01', $fields['linode_hostname']);
+        $this->assertSame('203.0.113.42', $fields['linode_ipv4']);
+        $this->assertSame('ubuntu24.04', $fields['linode_image']);
     }
 
     // ─────────────────────────── helpers ───────────────────────────

@@ -69,160 +69,172 @@
     };
 @endphp
 
-<div class="pn-card" style="margin-bottom:20px;">
-    <div class="pn-card-header">
-        <span class="pn-card-title" style="display:flex;align-items:center;gap:8px;">
-            {{ $brand }} instance
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:20px;margin-bottom:20px;align-items:start;">
+
+    {{-- What the server is. --}}
+    <div class="pn-card" style="margin-bottom:0;">
+        <div class="pn-card-header">
+            <span class="pn-card-title">{{ $brand }} server</span>
             <span class="badge {{ $badge }}">{{ $statusLabel }}</span>
-        </span>
+        </div>
+        <div class="pn-card-body">
+            <ul class="pn-detail-list" style="margin:0;">
+                <li><span class="key">Hostname</span><span class="val">{{ $hostname !== '' ? $hostname : '#'.$id }}</span></li>
+                <li><span class="key">Instance ID</span><span class="val"><span class="pn-code">{{ $id }}</span></span></li>
+                <li><span class="key">Username</span><span class="val"><span class="pn-code">{{ $service->username ?: 'root' }}</span></span></li>
+                <li><span class="key">Region</span><span class="val">{{ $regionLabel !== '' ? $regionLabel : '—' }}</span></li>
+                <li><span class="key">Image</span><span class="val">{{ $imageLabel !== '' ? $imageLabel : '—' }}</span></li>
+                @if($specLine !== '')
+                <li><span class="key">Specs</span><span class="val">{{ $specLine }}</span></li>
+                @endif
+                @if(!empty($data['linode_created_at']))
+                <li><span class="key">Created</span><span class="val">{{ \Illuminate\Support\Carbon::parse($data['linode_created_at'])->format(config('app.date_format', 'Y-m-d') ?: 'Y-m-d') }}</span></li>
+                @endif
+            </ul>
+        </div>
     </div>
-    <div class="pn-card-body">
-        {{-- Details and controls side by side on a wide screen, stacked on a
-             phone. --}}
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px;align-items:start;">
-            <div>
-                <div style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px;">Server</div>
-                <ul class="pn-detail-list" style="margin:0;">
-                    <li><span class="key">Hostname</span><span class="val">{{ $hostname !== '' ? $hostname : '#'.$id }}</span></li>
-                    <li><span class="key">Instance ID</span><span class="val"><span class="pn-code">{{ $id }}</span></span></li>
-                    <li><span class="key">Username</span><span class="val"><span class="pn-code">{{ $service->username ?: 'root' }}</span></span></li>
-                    <li><span class="key">Primary IPv4</span><span class="val"><span class="pn-code">{{ $ipv4 !== '' ? $ipv4 : 'pending' }}</span></span></li>
-                    @if(!empty($data['linode_ipv6']))
-                    <li><span class="key">IPv6</span><span class="val"><span class="pn-code">{{ $data['linode_ipv6'] }}</span></span></li>
-                    @endif
-                    @if($sshCommand !== '')
-                    <li>
-                        <span class="key">SSH</span>
-                        <span class="val" style="display:flex;align-items:center;gap:8px;justify-content:flex-end;">
-                            <span class="pn-code">{{ $sshCommand }}</span>
-                            <button type="button" class="btn btn-default btn-sm" data-copy="{{ $sshCommand }}" onclick="pnlcsCopy(this)">Copy</button>
-                        </span>
-                    </li>
-                    @endif
-                    <li><span class="key">Region</span><span class="val">{{ $regionLabel !== '' ? $regionLabel : '—' }}</span></li>
-                    <li><span class="key">Image</span><span class="val">{{ $imageLabel !== '' ? $imageLabel : '—' }}</span></li>
-                    @if($specLine !== '')
-                    <li><span class="key">Specs</span><span class="val">{{ $specLine }}</span></li>
-                    @endif
-                </ul>
-            </div>
 
-            <div>
-                <div style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px;">Manage</div>
+    {{-- How to reach it. --}}
+    <div class="pn-card" style="margin-bottom:0;">
+        <div class="pn-card-header"><span class="pn-card-title">Access &amp; DNS</span></div>
+        <div class="pn-card-body">
+            <ul class="pn-detail-list" style="margin:0;">
+                <li><span class="key">Primary IPv4</span><span class="val"><span class="pn-code">{{ $ipv4 !== '' ? $ipv4 : 'pending' }}</span></span></li>
+                @if(!empty($data['linode_ipv6']))
+                <li><span class="key">IPv6</span><span class="val"><span class="pn-code">{{ $data['linode_ipv6'] }}</span></span></li>
+                @endif
+                @if($sshCommand !== '')
+                <li>
+                    <span class="key">SSH</span>
+                    <span class="val" style="display:flex;align-items:center;gap:8px;justify-content:flex-end;">
+                        <span class="pn-code">{{ $sshCommand }}</span>
+                        <button type="button" class="btn btn-default btn-sm" data-copy="{{ $sshCommand }}" onclick="pnlcsCopy(this)">Copy</button>
+                    </span>
+                </li>
+                @endif
+            </ul>
 
-                @if($canManage && $actions !== [])
-                <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                    @if(isset($actions['serverBoot']))
-                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverBoot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverBoot']['confirm']))">
-                        @csrf
-                        <button type="submit" class="btn btn-default btn-sm">Boot instance</button>
-                    </form>
-                    @endif
-                    @if(isset($actions['serverReboot']))
-                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverReboot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverReboot']['confirm']))">
-                        @csrf
-                        <button type="submit" class="btn btn-default btn-sm">Reboot</button>
-                    </form>
-                    @endif
-                    @if(isset($actions['serverShutdown']))
-                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverShutdown']) }}" onsubmit="return pnConfirm(event, @js($actions['serverShutdown']['confirm']))">
-                        @csrf
-                        <button type="submit" class="btn btn-danger btn-sm">Shut down</button>
-                    </form>
-                    @endif
-                    @if(isset($actions['serverRescue']))
-                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRescue']) }}" onsubmit="return pnConfirm(event, @js($actions['serverRescue']['confirm']))">
-                        @csrf
-                        <button type="submit" class="btn btn-default btn-sm">Rescue mode</button>
-                    </form>
-                    @endif
-                    @if(isset($actions['serverSnapshot']))
-                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverSnapshot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverSnapshot']['confirm']))">
-                        @csrf
-                        <button type="submit" class="btn btn-default btn-sm">Take snapshot</button>
-                    </form>
-                    @endif
-                    @if(isset($actions['serverRefresh']))
-                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRefresh']) }}">
-                        @csrf
-                        <button type="submit" class="btn btn-default btn-sm">Refresh status</button>
-                    </form>
-                    @endif
-                </div>
-
-                @if(isset($actions['serverRename']))
-                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRename']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px;">
+            @if(isset($actions['serverRdns']) && $ipRows !== [])
+            <div style="margin-top:16px;">
+                <div class="text-muted text-sm" style="font-weight:600;margin-bottom:6px;">Reverse DNS</div>
+                @foreach($ipRows as $ip)
+                @php($currentRdns = (string) ($ip['rdns'] ?? ''))
+                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRdns']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;">
                     @csrf
-                    <label for="server-hostname" class="text-muted text-sm" style="margin:0;">Hostname</label>
-                    <input id="server-hostname" type="text" name="new_hostname" value="{{ $hostname }}" maxlength="64" class="form-control" style="max-width:260px;" required>
-                    <button type="submit" class="btn btn-default btn-sm">Save hostname</button>
+                    <input type="hidden" name="address" value="{{ $ip['address'] }}">
+                    <span class="pn-code" style="min-width:140px;">{{ $ip['address'] }}</span>
+                    <input type="text" name="rdns" value="{{ $isDefaultRdns($currentRdns) ? '' : $currentRdns }}" placeholder="hostname.example.com" class="form-control" style="max-width:240px;" aria-label="Reverse DNS for {{ $ip['address'] }}">
+                    <button type="submit" class="btn btn-default btn-sm">Save rDNS</button>
+                    @if($isDefaultRdns($currentRdns))
+                    <span class="text-muted text-sm">default</span>
+                    @endif
+                </form>
+                @endforeach
+                <p class="text-muted text-sm" style="margin:0;">Forward DNS must already point at the address. Leave the field empty to reset to the default.</p>
+            </div>
+            @endif
+        </div>
+    </div>
+
+    {{-- Power and identity. --}}
+    <div class="pn-card" style="margin-bottom:0;">
+        <div class="pn-card-header"><span class="pn-card-title">Controls</span></div>
+        <div class="pn-card-body">
+            @if($canManage && $actions !== [])
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                @if(isset($actions['serverBoot']))
+                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverBoot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverBoot']['confirm']))">
+                    @csrf
+                    <button type="submit" class="btn btn-default btn-sm">Boot instance</button>
                 </form>
                 @endif
-
-                @if(isset($actions['serverRdns']) && $ipRows !== [])
-                <div style="margin-top:16px;">
-                    <div class="text-muted text-sm" style="font-weight:600;margin-bottom:6px;">Reverse DNS</div>
-                    @foreach($ipRows as $ip)
-                    @php($currentRdns = (string) ($ip['rdns'] ?? ''))
-                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRdns']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;">
-                        @csrf
-                        <input type="hidden" name="address" value="{{ $ip['address'] }}">
-                        <span class="pn-code" style="min-width:140px;">{{ $ip['address'] }}</span>
-                        <input type="text" name="rdns" value="{{ $isDefaultRdns($currentRdns) ? '' : $currentRdns }}" placeholder="hostname.example.com" class="form-control" style="max-width:240px;" aria-label="Reverse DNS for {{ $ip['address'] }}">
-                        <button type="submit" class="btn btn-default btn-sm">Save rDNS</button>
-                        @if($isDefaultRdns($currentRdns))
-                        <span class="text-muted text-sm">default</span>
-                        @endif
-                    </form>
-                    @endforeach
-                    <p class="text-muted text-sm" style="margin:0;">Forward DNS must already point at the address. Leave the field empty to reset to the default.</p>
-                </div>
-                @endif
-
-                @if(isset($actions['serverPassword']))
-                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverPassword']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
+                @if(isset($actions['serverReboot']))
+                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverReboot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverReboot']['confirm']))">
                     @csrf
-                    <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password" class="form-control" style="max-width:220px;" required>
-                    <input type="password" name="new_password_confirmation" minlength="10" autocomplete="new-password" placeholder="Repeat password" class="form-control" style="max-width:220px;" required>
-                    <button type="submit" class="btn btn-default btn-sm">Reset root password</button>
+                    <button type="submit" class="btn btn-default btn-sm">Reboot</button>
                 </form>
                 @endif
-
-                @if(isset($actions['serverRestore']) || isset($actions['serverRebuild']))
-                <details style="margin-top:16px;">
-                    <summary class="text-muted text-sm" style="cursor:pointer;">Advanced / destructive actions</summary>
-                    @if(isset($actions['serverRestore']))
-                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRestore']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
-                        @csrf
-                        <span class="text-muted text-sm" style="flex-basis:100%;">Restore the latest snapshot over the disk. Everything written since it was taken is lost.</span>
-                        <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
-                        <button type="submit" class="btn btn-danger btn-sm">Restore latest snapshot</button>
-                    </form>
-                    @endif
-                    @if(isset($actions['serverRebuild']))
-                    <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRebuild']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
-                        @csrf
-                        <span class="text-muted text-sm" style="flex-basis:100%;">Erase the disk and install the image again. This cannot be undone.</span>
-                        @if($images !== [])
-                        <select name="image" class="form-control" style="max-width:280px;" aria-label="Operating system">
-                            @foreach($images as $imageToken => $imageOptionLabel)
-                            <option value="{{ $imageToken }}" @selected($currentImageToken === (string) $imageToken)>{{ $imageOptionLabel }}</option>
-                            @endforeach
-                        </select>
-                        @endif
-                        <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password (blank = generated + emailed)" class="form-control" style="max-width:320px;">
-                        <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
-                        <button type="submit" class="btn btn-danger btn-sm">Reinstall server</button>
-                    </form>
-                    @endif
-                </details>
+                @if(isset($actions['serverShutdown']))
+                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverShutdown']) }}" onsubmit="return pnConfirm(event, @js($actions['serverShutdown']['confirm']))">
+                    @csrf
+                    <button type="submit" class="btn btn-danger btn-sm">Shut down</button>
+                </form>
                 @endif
-
-                <p class="text-muted text-sm" style="margin:12px 0 0;">One manual snapshot is kept per instance; a new one replaces the previous. The instance keeps billing while it is powered off.</p>
-                @elseif(! $canManage)
-                <p class="text-muted text-sm" style="margin:0;">Management actions are available while the service is active.</p>
+                @if(isset($actions['serverRefresh']))
+                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRefresh']) }}">
+                    @csrf
+                    <button type="submit" class="btn btn-default btn-sm">Refresh status</button>
+                </form>
                 @endif
             </div>
+
+            @if(isset($actions['serverRename']))
+            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRename']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px;">
+                @csrf
+                <label for="server-hostname" class="text-muted text-sm" style="margin:0;">Hostname</label>
+                <input id="server-hostname" type="text" name="new_hostname" value="{{ $hostname }}" maxlength="64" class="form-control" style="max-width:260px;" required>
+                <button type="submit" class="btn btn-default btn-sm">Save hostname</button>
+            </form>
+            @endif
+
+            @if(isset($actions['serverPassword']))
+            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverPassword']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
+                @csrf
+                <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password" class="form-control" style="max-width:220px;" required>
+                <input type="password" name="new_password_confirmation" minlength="10" autocomplete="new-password" placeholder="Repeat password" class="form-control" style="max-width:220px;" required>
+                <button type="submit" class="btn btn-default btn-sm">Reset root password</button>
+            </form>
+            @endif
+            @elseif(! $canManage)
+            <p class="text-muted text-sm" style="margin:0;">Management actions are available while the service is active.</p>
+            @endif
+        </div>
+    </div>
+
+    {{-- Snapshots and reinstall. --}}
+    <div class="pn-card" style="margin-bottom:0;">
+        <div class="pn-card-header"><span class="pn-card-title">Snapshots &amp; reinstall</span></div>
+        <div class="pn-card-body">
+            @if($canManage && $actions !== [])
+            @if(isset($actions['serverSnapshot']))
+            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverSnapshot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverSnapshot']['confirm']))">
+                @csrf
+                <button type="submit" class="btn btn-default btn-sm">Take snapshot</button>
+            </form>
+            @endif
+
+            @if(isset($actions['serverRestore']) || isset($actions['serverRebuild']))
+            <details style="margin-top:12px;">
+                <summary class="text-muted text-sm" style="cursor:pointer;">Advanced / destructive actions</summary>
+                @if(isset($actions['serverRestore']))
+                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRestore']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
+                    @csrf
+                    <span class="text-muted text-sm" style="flex-basis:100%;">Restore the latest snapshot over the disk. Everything written since it was taken is lost.</span>
+                    <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
+                    <button type="submit" class="btn btn-danger btn-sm">Restore latest snapshot</button>
+                </form>
+                @endif
+                @if(isset($actions['serverRebuild']))
+                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRebuild']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
+                    @csrf
+                    <span class="text-muted text-sm" style="flex-basis:100%;">Erase the disk and install the image again. This cannot be undone.</span>
+                    @if($images !== [])
+                    <select name="image" class="form-control" style="max-width:280px;" aria-label="Operating system">
+                        @foreach($images as $imageToken => $imageOptionLabel)
+                        <option value="{{ $imageToken }}" @selected($currentImageToken === (string) $imageToken)>{{ $imageOptionLabel }}</option>
+                        @endforeach
+                    </select>
+                    @endif
+                    <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password (blank = generated + emailed)" class="form-control" style="max-width:320px;">
+                    <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
+                    <button type="submit" class="btn btn-danger btn-sm">Reinstall server</button>
+                </form>
+                @endif
+            </details>
+            @endif
+            @endif
+
+            <p class="text-muted text-sm" style="margin:12px 0 0;">One manual snapshot is kept per instance; a new one replaces the previous. The instance keeps billing while it is powered off.</p>
         </div>
     </div>
 </div>

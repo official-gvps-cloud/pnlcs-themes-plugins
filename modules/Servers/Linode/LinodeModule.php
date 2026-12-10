@@ -570,8 +570,8 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->fail('This service has no instance id.', 'NO_INSTANCE', false);
         }
 
-        if (mb_strlen($newPassword) < 7) {
-            return $this->fail('The root password must be at least 7 characters.', 'WEAK_PASSWORD', false);
+        if (! $this->passwordLooksValid($newPassword)) {
+            return $this->fail('Use at least 10 characters with letters and numbers.', 'WEAK_PASSWORD', false);
         }
 
         $result = $this->client($server)->post("linode/instances/{$id}/password", ['root_pass' => $newPassword]);
@@ -777,6 +777,49 @@ final class LinodeModule extends AbstractServerModule implements
         return $this->instanceId($service) !== null;
     }
 
+    /**
+     * Whether the instance still exists on Linode, asked before staff close
+     * the service record: true when it is there, false when Linode says it is
+     * gone, null when the API cannot answer.
+     */
+    public function accountOnServer(Service $service): ?bool
+    {
+        $id = $this->instanceId($service);
+        if ($id === null) {
+            return false;
+        }
+
+        $server = $this->getServer($service);
+        if (! $server) {
+            return null;
+        }
+
+        $result = $this->client($server, 15)->get("linode/instances/{$id}");
+        if ($result['ok']) {
+            return true;
+        }
+
+        return $result['status'] === 404 ? false : null;
+    }
+
+    /**
+     * Extra {fields} for the operator's welcome and service mail templates.
+     *
+     * @return array<string, string>
+     */
+    public function emailMergeFields(Service $service): array
+    {
+        $data = $this->getModuleData($service);
+
+        return array_filter([
+            'linode_hostname' => (string) ($data['linode_label'] ?? $service->domain ?? ''),
+            'linode_ipv4' => (string) ($data['linode_ipv4'] ?? ''),
+            'linode_ipv6' => (string) ($data['linode_ipv6'] ?? ''),
+            'linode_region' => (string) ($data['linode_region'] ?? ''),
+            'linode_image' => $this->imageLabel((string) ($data['linode_image'] ?? '')),
+        ], fn ($value) => $value !== '');
+    }
+
     public function adminAreaPanel(Service $service): ?Htmlable
     {
         return $this->panel('admin-panel.blade.php', $service);
@@ -798,10 +841,6 @@ final class LinodeModule extends AbstractServerModule implements
 
         $buttons = $this->buttonsForStatus($status);
         $buttons['serverRefresh'] = 'Refresh status';
-
-        if ($status !== '' && ! in_array($status, self::BUSY_STATUSES, true)) {
-            $buttons['serverRescue'] = 'Rescue mode';
-        }
 
         return $buttons;
     }
@@ -1072,46 +1111,6 @@ final class LinodeModule extends AbstractServerModule implements
     }
 
     /**
-     * Boot into Linode's rescue environment (Finnix). The customer leaves it
-     * by rebooting.
-     */
-    public function serverRescue(Service $service): array
-    {
-        $server = $this->getServer($service);
-        $id = $this->instanceId($service);
-        if (! $server || $id === null) {
-            return $this->fail('This service has no instance.', 'NO_INSTANCE', false);
-        }
-
-        $api = $this->client($server);
-
-        // Rescue is only useful with the disks attached: the API takes them in
-        // sda/sdb/sdc slots. An empty object is a valid request when there are
-        // none - the old empty array was answered with "Invalid JSON".
-        $devices = [];
-        $disks = $api->get("linode/instances/{$id}/disks");
-        if ($disks['ok']) {
-            $slots = ['sda', 'sdb', 'sdc'];
-            foreach (array_slice((array) ($disks['data']['data'] ?? []), 0, count($slots)) as $index => $disk) {
-                $diskId = (int) ($disk['id'] ?? 0);
-                if ($diskId > 0) {
-                    $devices[$slots[$index]] = ['disk_id' => $diskId, 'volume_id' => null];
-                }
-            }
-        }
-
-        $result = $api->post("linode/instances/{$id}/rescue", $devices !== [] ? ['devices' => $devices] : []);
-        $this->logModule($service, 'serverRescue', ['devices' => array_keys($devices)], $result);
-        if (! $result['ok']) {
-            return $this->fail('Recovery mode failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
-        }
-
-        $this->setModuleData($service, ['linode_status' => 'rebooting']);
-
-        return $this->ok($service, 'Recovery mode is booting. Connect over SSH with your root key, then reboot to return to your normal system.');
-    }
-
-    /**
      * Wipe the instance and install the image again. Destructive: the
      * customer types the server name to confirm, and the new root password is
      * mailed rather than shown where it would be logged.
@@ -1310,7 +1309,6 @@ final class LinodeModule extends AbstractServerModule implements
             'product' => $product,
             'cfg' => $cfg,
             'regions' => $regions,
-            'types' => $types,
             'images' => $images,
             'catalogError' => $catalogError,
             'orderFields' => $orderFields,
@@ -1897,7 +1895,6 @@ final class LinodeModule extends AbstractServerModule implements
 
             $specs['serverSnapshot'] = ['label' => 'Take snapshot', 'confirm' => 'Take a backup snapshot now? It replaces the previous snapshot.'];
             $specs['serverRestore'] = ['label' => 'Restore latest snapshot', 'style' => 'danger', 'typed' => true];
-            $specs['serverRescue'] = ['label' => 'Rescue mode', 'confirm' => 'Boot into rescue mode? The server is unavailable until you reboot it.'];
             $specs['serverRebuild'] = ['label' => 'Reinstall', 'style' => 'danger', 'typed' => true];
         }
 

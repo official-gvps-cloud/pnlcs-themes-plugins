@@ -130,7 +130,7 @@ stored encrypted on the service.
 | Change package | `POST /v4/linode/instances/{id}/resize` |
 | Usage update | `GET /v4/linode/instances` + per-instance transfer (disk limit, specs, IP, status, bandwidth quota/usage) |
 | Connection test | `GET /v4/account` |
-| Staff/customer buttons | boot, shutdown, reboot, rescue, snapshot, restore snapshot, reinstall, rename, root password, status refresh |
+| Staff/customer buttons | boot, shutdown, reboot, snapshot, restore snapshot, reinstall, rename, root password, status refresh |
 
 Create is idempotent: a service that already has a Linode id is never
 provisioned twice, so PNLCS's retry queue is safe.
@@ -189,13 +189,13 @@ your retention period.
 ## Service pages
 
 - **Staff** page: a Linode instance card (status, region, plan, image, IPs,
-  created, Cloud Manager link) plus boot/shutdown/reboot/snapshot/rescue and
+  created, Cloud Manager link) plus boot/shutdown/reboot/snapshot and
   status-refresh buttons in Module Actions.
-- **Client** page: a two-column instance card with the real access details
-  (hostname, username, IPv4/IPv6, a copyable SSH command), the specs without
-  the plan's name or price, power controls, hostname change, root password
-  reset, reverse DNS for each public IP, snapshot and snapshot restore, rescue
-  mode (the instance's disks are attached as sda/sdb/sdc) and reinstall - each
+- **Client** page: a grid of separate cards - **Server** (status, hostname,
+  instance id, username, region, image, created, specs), **Access & DNS**
+  (IPv4/IPv6, a copyable SSH command, per-IP reverse DNS), **Controls** (power,
+  hostname change, root password reset) and **Snapshots & reinstall** (manual
+  snapshot, restore latest, reinstall behind a confirmation) - each control
   offered only where it applies, with confirmations and a typed server-name
   confirmation for the destructive ones. The reinstall form picks the
   operating system from the allowed Linode images. Disk/transfer usage tiles
