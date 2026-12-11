@@ -24,6 +24,9 @@
             @if(!empty($data['linode_ipv6']))
             <tr><td style="padding:4px 0;color:#777;">IPv6</td><td style="padding:4px 0;font-family:monospace;">{{ $data['linode_ipv6'] }}</td></tr>
             @endif
+            @if(!empty($data['linode_private_ipv4']))
+            <tr><td style="padding:4px 0;color:#777;">Private IPv4</td><td style="padding:4px 0;font-family:monospace;">{{ $data['linode_private_ipv4'] }}</td></tr>
+            @endif
             @php $created = $data['linode_created_at'] ?? null; @endphp
             @if($created)
             <tr><td style="padding:4px 0;color:#777;">Created</td><td style="padding:4px 0;">{{ \Illuminate\Support\Carbon::parse($created)->format(config('app.date_format', 'Y-m-d') ?: 'Y-m-d') }}</td></tr>

@@ -194,14 +194,14 @@ Linode bills an instance while it exists, even when it is powered off. **Suspend
 
 ### Staff page
 
-A Linode instance card (status, region, plan, image, IPs, created, Cloud Manager link) plus boot/shutdown/reboot/snapshot and status-refresh buttons in Module Actions.
+A Linode instance card (status, region, plan, image, public and private IPs, created, Cloud Manager link) plus boot/shutdown/reboot/snapshot and status-refresh buttons in Module Actions.
 
 ### Client page
 
 PNLCS's own panel design (`sv-*` classes, like the Panelica hosting page):
 
 - **Overview**: the **Server** card full height beside **Usage & billing** (transfer used/left, allowance bar with an 80/90/100% warning, the plan's allowances) and a **Manage** card whose buttons open each section.
-- **Sub-pages**: each section is its own page via `?vps_section=...` on the same service page, with a back link: **Access & DNS** (IPv4/IPv6, copyable SSH command, per-IP reverse DNS), **Controls** (power, hostname, root password), **Snapshots** (latest snapshot, take/restore), **Reinstall** and **Recent activity**.
+- **Sub-pages**: each section is its own page via `?vps_section=...` on the same service page, with a back link: **Access & DNS** (IPv4/IPv6, the private IPv4 when one is assigned, copyable SSH command, per-IP reverse DNS), **Controls** (power, hostname, root password), **Snapshots** (latest snapshot, take/restore), **Reinstall** and **Recent activity**.
 - The cards use themed icon chips, with 22px spacing between stacked cards.
 - The server record's hostname and address are hidden via `servicePageHides()` - they are the Linode API endpoint, `api.linode.com`, not the customer's machine. The instance's own details are shown instead.
 - There is no "Open in Linode" link for customers: Cloud Manager belongs to the operator's Linode account, not theirs.

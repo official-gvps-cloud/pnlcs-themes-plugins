@@ -458,6 +458,7 @@ final class LinodeModule extends AbstractServerModule implements
             'linode_ipv4' => $ipv4,
             // primaryIp() on the staff and client lists reads this core key.
             'vultr_main_ip' => $ipv4 !== '' ? $ipv4 : null,
+            'linode_private_ipv4' => $this->privateIpv4($instance),
             'linode_ipv6' => (string) ($instance['ipv6'] ?? ''),
             'linode_region' => (string) ($instance['region'] ?? $region),
             'linode_type' => (string) ($instance['type'] ?? $type),
@@ -880,8 +881,14 @@ final class LinodeModule extends AbstractServerModule implements
         // customer strip redraws only what it gets, so a missing key removed
         // the tile instead of showing it as waiting.
         // The stats endpoint's body is {data: {cpu, netv4, netv6, io}, title}:
-        // the series live one level below the response's own data key.
-        $statsBody = $stats['ok'] && is_array($stats['data']['data'] ?? null) ? $stats['data']['data'] : [];
+        // the series live one level below the response's own data key. The
+        // published schema describes the inner object instead, so an
+        // unwrapped body is read too.
+        $statsBody = [];
+        if ($stats['ok']) {
+            $body = (array) $stats['data'];
+            $statsBody = is_array($body['data'] ?? null) ? $body['data'] : $body;
+        }
 
         $cpu = null;
         if ($statsBody !== []) {
@@ -979,6 +986,7 @@ final class LinodeModule extends AbstractServerModule implements
         return array_filter([
             'linode_hostname' => (string) ($data['linode_label'] ?? $service->domain ?? ''),
             'linode_ipv4' => (string) ($data['linode_ipv4'] ?? ''),
+            'linode_private_ipv4' => (string) ($data['linode_private_ipv4'] ?? ''),
             'linode_ipv6' => (string) ($data['linode_ipv6'] ?? ''),
             'linode_region' => (string) ($data['linode_region'] ?? ''),
             'linode_image' => $this->imageLabel((string) ($data['linode_image'] ?? '')),
@@ -2094,6 +2102,7 @@ final class LinodeModule extends AbstractServerModule implements
             'linode_label' => $label,
             'linode_ipv4' => $ipv4,
             'vultr_main_ip' => $ipv4 !== '' ? $ipv4 : null,
+            'linode_private_ipv4' => $this->privateIpv4($instance),
             'linode_ipv6' => (string) ($instance['ipv6'] ?? ''),
             'linode_region' => (string) ($instance['region'] ?? ''),
             'linode_type' => (string) ($instance['type'] ?? ''),
@@ -2274,6 +2283,8 @@ final class LinodeModule extends AbstractServerModule implements
             'linode_ipv4' => $ipv4,
             // primaryIp() on the staff and client lists reads this core key.
             'vultr_main_ip' => $ipv4 !== '' ? $ipv4 : null,
+            // Always written: an address Linode removed must not linger.
+            'linode_private_ipv4' => $this->privateIpv4($instance),
             'linode_ipv6' => (string) ($instance['ipv6'] ?? ''),
             'linode_specs' => $specs,
         ];
@@ -2870,6 +2881,18 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         return (string) ($addresses[0] ?? '');
+    }
+
+    /** The instance's private IPv4, when Linode assigned one. */
+    private function privateIpv4(array $instance): string
+    {
+        foreach ((array) ($instance['ipv4'] ?? []) as $address) {
+            if (is_string($address) && filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) && $this->isPrivateIp($address)) {
+                return $address;
+            }
+        }
+
+        return '';
     }
 
     private function isPrivateIp(string $ip): bool

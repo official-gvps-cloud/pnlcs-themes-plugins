@@ -213,6 +213,8 @@ class LinodeModuleTest extends BaseTestCase
         // primaryIp() on the staff and client lists reads this core key.
         $this->assertSame('203.0.113.42', $data['vultr_main_ip']);
         $this->assertSame('203.0.113.42', $this->service->primaryIp());
+        // The private address is kept for display, never as the primary.
+        $this->assertSame('192.168.130.10', $data['linode_private_ipv4']);
 
         $this->assertTrue($this->module->isProvisioned($this->service));
         $this->assertSame(1, ModuleLog::where('module', 'linode')->where('action', 'create')->count());
@@ -523,7 +525,7 @@ class LinodeModuleTest extends BaseTestCase
                     'id' => 123,
                     'label' => 'web01',
                     'status' => 'running',
-                    'ipv4' => ['203.0.113.42'],
+                    'ipv4' => ['203.0.113.42', '192.168.140.5'],
                     'specs' => ['disk' => 81920, 'memory' => 4096, 'vcpus' => 2, 'transfer' => 4000],
                 ]],
                 'page' => 1,
@@ -544,8 +546,38 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame(2048000, $this->service->bw_limit);
         $this->assertSame('running', $this->service->module_data['linode_status']);
         $this->assertSame('203.0.113.42', $this->service->primaryIp());
+        $this->assertSame('192.168.140.5', $this->service->module_data['linode_private_ipv4']);
         // What Linode bills for, in GB over the quota.
         $this->assertSame(5, $this->service->module_data['linode_transfer_billable']);
+    }
+
+    public function test_usage_update_clears_a_private_ipv4_linode_no_longer_reports(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_private_ipv4' => '192.168.140.5']);
+
+        Http::fake(function ($request) {
+            if (str_contains($request->url(), '/transfer')) {
+                return Http::response(['used' => 0, 'quota' => 2000, 'billable' => 0], 200);
+            }
+
+            return Http::response([
+                'data' => [[
+                    'id' => 123,
+                    'label' => 'web01',
+                    'status' => 'running',
+                    'ipv4' => ['203.0.113.42'],
+                    'specs' => ['disk' => 81920],
+                ]],
+                'page' => 1,
+                'pages' => 1,
+                'results' => 1,
+            ], 200);
+        });
+
+        $this->module->usageUpdate($this->server);
+
+        // The poll always writes the key, so a removed address cannot linger.
+        $this->assertSame('', $this->service->refresh()->module_data['linode_private_ipv4']);
     }
 
     public function test_usage_update_pages_through_every_instance(): void
@@ -1458,6 +1490,41 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('sv-g2', $html);
     }
 
+    public function test_the_access_page_shows_the_private_ipv4_when_assigned(): void
+    {
+        $this->withInstance(status: 'running', data: [
+            'linode_ipv4' => '203.0.113.42',
+            'linode_private_ipv4' => '192.168.130.10',
+        ]);
+
+        $access = $this->renderClient('access');
+
+        $this->assertStringContainsString('Private IPv4', $access);
+        $this->assertStringContainsString('192.168.130.10', $access);
+    }
+
+    public function test_the_access_page_omits_the_private_ipv4_row_when_none_is_assigned(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_ipv4' => '203.0.113.42']);
+
+        $access = $this->renderClient('access');
+
+        $this->assertStringNotContainsString('Private IPv4', $access);
+    }
+
+    public function test_the_staff_card_shows_the_private_ipv4(): void
+    {
+        $this->withInstance(status: 'running', data: [
+            'linode_ipv4' => '203.0.113.42',
+            'linode_private_ipv4' => '192.168.130.10',
+        ]);
+
+        $html = (string) $this->module->adminAreaPanel($this->service);
+
+        $this->assertStringContainsString('Private IPv4', $html);
+        $this->assertStringContainsString('192.168.130.10', $html);
+    }
+
     public function test_the_activity_and_snapshot_details_come_from_the_api(): void
     {
         $this->withInstance(status: 'running');
@@ -1640,7 +1707,9 @@ class LinodeModuleTest extends BaseTestCase
         // PNLCS's own client-page design: sv-g2 grid of sv-panel cards, the
         // same language as the Panelica hosting panels.
         $this->assertStringContainsString('class="sv-g2"', $html);
-        $this->assertStringContainsString('<div class="sv-ph">', $html);
+        // The headers carry the themed icon chip beside the title.
+        $this->assertStringContainsString('<div class="sv-ph vps-ph">', $html);
+        $this->assertStringContainsString('vps-chip', $html);
 
         // Each button opens that section as its own page, with a way back.
         foreach (['access', 'controls', 'snapshots', 'reinstall'] as $key) {
@@ -1677,6 +1746,7 @@ class LinodeModuleTest extends BaseTestCase
         $this->withInstance(status: 'running', data: [
             'linode_label' => 'web01',
             'linode_ipv4' => '203.0.113.42',
+            'linode_private_ipv4' => '192.168.130.10',
             'linode_image' => 'linode/ubuntu24.04',
         ]);
 
@@ -1684,7 +1754,12 @@ class LinodeModuleTest extends BaseTestCase
 
         $this->assertSame('web01', $fields['linode_hostname']);
         $this->assertSame('203.0.113.42', $fields['linode_ipv4']);
+        $this->assertSame('192.168.130.10', $fields['linode_private_ipv4']);
         $this->assertSame('ubuntu24.04', $fields['linode_image']);
+
+        // No private address: the field is left out of the template data.
+        $this->withInstance(status: 'running', data: ['linode_label' => 'web01']);
+        $this->assertArrayNotHasKey('linode_private_ipv4', $this->module->emailMergeFields($this->service));
     }
 
     // ─────────────────────────── transfer and usage ───────────────────────────
@@ -1768,6 +1843,40 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame(12.5, $snapshot['cpu']['used']);
         $this->assertSame(10000, $snapshot['network_in']['used']);
         $this->assertSame(5000, $snapshot['network_out']['used']);
+    }
+
+    public function test_the_live_snapshot_reads_the_unwrapped_schema_shape(): void
+    {
+        $this->withInstance();
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+
+            if (str_ends_with($url, '/stats')) {
+                // What the OpenAPI schema describes (no envelope), as opposed
+                // to the docs example. Both must give the same reading.
+                return Http::response([
+                    'cpu' => [[2000, 12.5]],
+                    'netv4' => ['in' => [[2000, 8000000]], 'out' => [[2000, 4000000]]],
+                    'netv6' => ['in' => [[2000, 2000000]], 'out' => [[2000, 1000000]]],
+                    'io' => ['io' => [[2000, 120]], 'swap' => [[2000, 4]]],
+                    'title' => 'linode.com - test - day (5 min avg)',
+                ], 200);
+            }
+
+            if (str_ends_with($url, '/transfer')) {
+                return Http::response(['used' => 0, 'quota' => 0, 'billable' => 0], 200);
+            }
+
+            return Http::response(['id' => 123, 'specs' => ['disk' => 1024, 'transfer' => 2000]], 200);
+        });
+
+        $snapshot = $this->module->snapshot($this->service);
+
+        $this->assertSame(12.5, $snapshot['cpu']['used']);
+        $this->assertSame(10000, $snapshot['network_in']['used']);
+        $this->assertSame(5000, $snapshot['network_out']['used']);
+        $this->assertSame(120.0, $snapshot['disk_io']['used']);
     }
 
     public function test_the_live_usage_payload_is_available(): void

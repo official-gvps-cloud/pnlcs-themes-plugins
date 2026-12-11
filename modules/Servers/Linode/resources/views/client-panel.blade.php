@@ -22,6 +22,7 @@
         $hostname = (string) ($service->domain ?? '');
     }
     $ipv4 = (string) ($data['linode_ipv4'] ?? '');
+    $privateIpv4 = (string) ($data['linode_private_ipv4'] ?? '');
     $canManage = strtolower((string) $service->status) === 'active';
 
     $brand = trim((string) ($brand ?? '')) ?: 'Cloud VPS';
@@ -193,7 +194,7 @@
                 @if($bwWarn !== '')
                 <p class="text-sm" style="margin:10px 0 0;color:{{ $bwColor }};font-weight:600;">{{ $bwWarn }}</p>
                 @endif
-                <p class="text-muted text-sm" style="margin:10px 0 0;">Transfer figures come from the last hourly poll, which also feeds billing; the tiles above load live each time this page opens. A newly created server has no readings for about 15 minutes, so they wait until then. Linode reports disk activity as an I/O rate, not space in use, so the plan's disk allowance is listed under Plan allows rather than drawn as a fill level. A mid-month server gets a prorated transfer allowance.</p>
+                <p class="text-muted text-sm" style="margin:10px 0 0;">Transfer figures come from the last hourly poll, which also feeds billing; the tiles above load live each time this page opens. A newly created server has no readings for about 15 minutes, so they wait until then. The API reports disk activity as an I/O rate, not space in use, so the plan's disk allowance is listed under Plan allows rather than drawn as a fill level. A mid-month server gets a prorated transfer allowance.</p>
             </div>
         </div>
 
@@ -223,6 +224,9 @@
         <li><span class="k">Primary IPv4</span><span class="v"><span class="sv-code">{{ $ipv4 !== '' ? $ipv4 : 'pending' }}</span></span></li>
         @if(!empty($data['linode_ipv6']))
         <li><span class="k">IPv6</span><span class="v"><span class="sv-code">{{ $data['linode_ipv6'] }}</span></span></li>
+        @endif
+        @if($privateIpv4 !== '')
+        <li><span class="k">Private IPv4</span><span class="v"><span class="sv-code">{{ $privateIpv4 }}</span></span></li>
         @endif
         @if($sshCommand !== '')
         <li>
