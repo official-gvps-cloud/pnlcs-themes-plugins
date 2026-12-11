@@ -187,21 +187,28 @@ have the generated password and SSH keys removed).
 ## Transfer overage and usage
 
 Each Linode plan includes a monthly transfer allowance. The module reports the
-instance's transfer usage and allowance to PNLCS on every hourly poll (the
-`bw_usage`/`bw_limit` columns, in MB), which is what PNLCS's own overage
-billing charges the customer from:
+instance's transfer usage and allowance on every hourly poll (the
+`bw_usage`/`bw_limit` columns, in MB) and can charge the customer for what
+goes over it:
 
 - The Linode card on the product page has a **Transfer overage** control:
-  enable it and set the rate per GB. It is stored per MB on the product, which
-  is the unit PNLCS bills with (`overage_bw_rate`).
-- The overage line is added to the next invoice. Linode's own overage price is
-  not applied automatically - it is your selling rate.
+  enable it, enter Linode's egress cost per GB for the region(s) you sell (see
+  Linode's pricing page - the API does not expose the regional rates) and your
+  own markup. The customer is charged the sum per GB.
+- PNLCS's own overage column holds a per-MB rate in `decimal(10,4)`, so it
+  cannot express rates like $0.005/GB (the minimum is $0.1024/GB). The module
+  therefore raises ordinary PNLCS billable charges (`BillableItem`) from the
+  poll: once the unbilled overage reaches $5, and the remainder when the
+  monthly allowance resets. PNLCS invoices them like any one-off charge.
+- If you also enable PNLCS's built-in overage, the customer is billed twice -
+  the product card warns when it is on.
 - Disk overage does not apply: Linode reports the disk allocation, not the
   disk actually in use.
 
 The customer's card shows transfer used against the allowance, the GB over it,
-and a usage bar; CPU is live in the resource strip. Linode's API does not
-report memory or disk in use, so those are shown as the plan's allowance.
+a usage bar and the plan's allowances (vCPU, RAM, disk, transfer); CPU is live
+in the resource strip. Linode's API does not report memory or disk in use, so
+those are shown as the plan's allowance.
 
 ## Billing caveat
 

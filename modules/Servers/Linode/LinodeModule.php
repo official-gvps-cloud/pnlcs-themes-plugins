@@ -8,8 +8,10 @@ use App\Contracts\ModuleClientAreaInterface;
 use App\Contracts\ModuleConfigProviderInterface;
 use App\Contracts\ModuleManifestInterface;
 use App\Contracts\ModuleProductPanelInterface;
+use App\Contracts\ModuleUsageInterface;
 use App\Contracts\ModuleValidationInterface;
 use App\Contracts\UsageProvider;
+use App\Models\BillableItem;
 use App\Models\ConfigOption;
 use App\Models\ConfigOptionGroup;
 use App\Models\ConfigOptionLink;
@@ -53,6 +55,7 @@ final class LinodeModule extends AbstractServerModule implements
     ModuleConfigProviderInterface,
     ModuleManifestInterface,
     ModuleProductPanelInterface,
+    ModuleUsageInterface,
     ModuleValidationInterface,
     UsageProvider
 {
@@ -93,6 +96,9 @@ final class LinodeModule extends AbstractServerModule implements
 
     /** Salt for the opaque image values the customer form posts. */
     private const IMAGE_TOKEN_KEY = 'pnlcs-image-token';
+
+    /** How much unbilled transfer overage (in money) is worth a PNLCS charge. */
+    private const OVERAGE_BILL_THRESHOLD = 5.0;
 
     public function getModuleName(): string
     {
@@ -695,10 +701,12 @@ final class LinodeModule extends AbstractServerModule implements
 
                 $service->update($attributes);
 
-                // What Linode bills for, in GB over the quota; the customer
-                // card shows it and PNLCS raises the overage line from the
-                // MB columns above.
+                // What Linode bills for, in GB over the quota: the customer
+                // card shows it.
                 $this->setModuleData($service, ['linode_transfer_billable' => (int) ($transfer['data']['billable'] ?? 0)]);
+
+                // Our own charge, at the exact per-GB rate (see the helper).
+                $this->billTransferOverage($service, $transfer['data'], $quotaGb);
             }
 
             $updated++;
@@ -730,6 +738,25 @@ final class LinodeModule extends AbstractServerModule implements
             ['key' => 'disk', 'label' => 'Disk', 'unit' => 'bytes', 'icon' => 'fa-hard-drive', 'icon_client' => 'ri-hard-drive-2-line', 'order' => 1, 'legacy_used' => 'disk_usage', 'legacy_limit' => 'disk_limit'],
             ['key' => 'bandwidth', 'label' => 'Monthly transfer', 'unit' => 'bytes', 'icon' => 'fa-exchange-alt', 'icon_client' => 'ri-exchange-line', 'order' => 2, 'legacy_used' => 'bw_usage', 'legacy_limit' => 'bw_limit'],
         ];
+    }
+
+    /**
+     * The 1.x shim the customer usage strip still checks (the manifest's
+     * UsageProvider is the real declaration). Delegating keeps one source.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function usageMetrics(): array
+    {
+        return $this->metrics();
+    }
+
+    /**
+     * @return array<string, array{used: int|float|null, limit?: int|float|null}>
+     */
+    public function usageSnapshot(Service $service): array
+    {
+        return $this->snapshot($service);
     }
 
     /**
@@ -1340,10 +1367,13 @@ final class LinodeModule extends AbstractServerModule implements
         }
         $regionAvailability = $server !== null ? $this->regionAvailability($server, $this->planTypeFor($product, $server)) : [];
 
-        // Transfer overage lives on the product itself (the core overage
-        // fields, which no admin screen currently shows).
-        $overageEnabled = (bool) $product->overage_enabled;
-        $overageRateGb = round((float) $product->overage_bw_rate * 1024, 2);
+        // Transfer overage: the module bills the exact per-GB rate itself
+        // (PNLCS's per-MB overage column cannot hold it); the core flag is
+        // read only to warn about double billing.
+        $overageEnabled = $this->optionBool($cfg, 'linode_overage_enabled', false);
+        $egressCostGb = isset($cfg['linode_egress_cost_gb']) ? (float) $cfg['linode_egress_cost_gb'] : 0.005;
+        $egressMarkupGb = isset($cfg['linode_egress_markup_gb']) ? (float) $cfg['linode_egress_markup_gb'] : 0.0;
+        $coreOverageEnabled = (bool) $product->overage_enabled;
 
         // The operating systems already allowed, kept to what is deployable
         // as soon as the catalog can say (deprecated ones disappear).
@@ -1367,7 +1397,9 @@ final class LinodeModule extends AbstractServerModule implements
             'orderImages' => $orderImages,
             'regionAvailability' => $regionAvailability,
             'overageEnabled' => $overageEnabled,
-            'overageRateGb' => $overageRateGb,
+            'egressCostGb' => $egressCostGb,
+            'egressMarkupGb' => $egressMarkupGb,
+            'coreOverageEnabled' => $coreOverageEnabled,
         ]);
     }
 
@@ -1476,12 +1508,16 @@ final class LinodeModule extends AbstractServerModule implements
         // With the catalog unreadable and nothing typed, the saved list is
         // kept rather than silently wiped.
 
-        $product->config_options = $config;
+        // Transfer overage: PNLCS's own overage column holds a per-MB rate in
+        // decimal(10,4), which cannot express a rate like $0.005/GB, so the
+        // module bills its exact rate as PNLCS charges (billTransferOverage).
+        $egressCostGb = max(0.0, min(100000.0, (float) ($input['linode_egress_cost_gb'] ?? 0)));
+        $egressMarkupGb = max(0.0, min(100000.0, (float) ($input['linode_egress_markup_gb'] ?? 0)));
+        $config['linode_egress_cost_gb'] = round($egressCostGb, 4);
+        $config['linode_egress_markup_gb'] = round($egressMarkupGb, 4);
+        $config['linode_overage_enabled'] = filter_var($input['linode_overage_enabled'] ?? false, FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
 
-        // Transfer overage: PNLCS bills it from bw_usage/bw_limit against
-        // these two product fields, which no admin screen exposes.
-        $product->overage_enabled = filter_var($input['overage_enabled'] ?? false, FILTER_VALIDATE_BOOLEAN);
-        $product->overage_bw_rate = round(max(0.0, min(100000.0, (float) ($input['overage_bw_rate_gb'] ?? 0))) / 1024, 4);
+        $product->config_options = $config;
 
         $product->save();
 
@@ -2106,6 +2142,99 @@ final class LinodeModule extends AbstractServerModule implements
     private function storeInstanceIps(Service $service, array $ips): void
     {
         $this->setModuleData($service, ['linode_ips' => array_values($ips)]);
+    }
+
+    /**
+     * The per-GB price the customer is charged for transfer overage: what
+     * Linode charges for the region plus the operator's markup.
+     */
+    private function egressRateGb(Service $service): float
+    {
+        $cfg = $this->productConfig($service);
+
+        return max(0.0, (float) ($cfg['linode_egress_cost_gb'] ?? 0))
+            + max(0.0, (float) ($cfg['linode_egress_markup_gb'] ?? 0));
+    }
+
+    /**
+     * Raise PNLCS charges for transfer over the plan's allowance.
+     *
+     * PNLCS's own overage stores a per-MB rate in decimal(10,4): $0.1024/GB is
+     * the smallest it can charge, and the line rounds to cents. The module
+     * therefore bills the exact per-GB rate itself as ordinary BillableItem
+     * charges (PNLCS invoices them like any other one-off charge). The used
+     * and billed GB are kept on the service, so a repeated poll bills nothing
+     * twice and a transfer-period rollover (used drops) bills the remainder
+     * of the old period first.
+     */
+    private function billTransferOverage(Service $service, array $transfer, float $quotaGb): void
+    {
+        $cfg = $this->productConfig($service);
+        if ($quotaGb <= 0 || ! $this->optionBool($cfg, 'linode_overage_enabled', false)) {
+            return;
+        }
+
+        $rateGb = $this->egressRateGb($service);
+        if ($rateGb <= 0) {
+            return;
+        }
+
+        $usedGb = ((float) ($transfer['used'] ?? 0)) / 1073741824;
+
+        $data = $this->getModuleData($service);
+        $seenGb = (float) ($data['linode_transfer_seen_gb'] ?? 0);
+        $billedGb = (float) ($data['linode_transfer_billed_gb'] ?? 0);
+
+        // The transfer allowance resets every period: used drops.
+        if ($usedGb < $seenGb) {
+            $this->raiseOverageCharge($service, max(0.0, $seenGb - $quotaGb) - $billedGb);
+            $billedGb = 0.0;
+        }
+
+        $overageGb = max(0.0, $usedGb - $quotaGb);
+
+        if (($overageGb - $billedGb) * $rateGb >= self::OVERAGE_BILL_THRESHOLD) {
+            $amount = $this->raiseOverageCharge($service, $overageGb - $billedGb);
+            if ($amount > 0) {
+                $billedGb += $amount / $rateGb;
+            }
+        }
+
+        $this->setModuleData($service, [
+            'linode_transfer_seen_gb' => round($usedGb, 4),
+            'linode_transfer_billed_gb' => round($billedGb, 4),
+        ]);
+    }
+
+    /** One PNLCS charge for an amount of overage; returns what was billed. */
+    private function raiseOverageCharge(Service $service, float $gb): float
+    {
+        $rateGb = $this->egressRateGb($service);
+        $amount = round($gb * $rateGb, 2);
+
+        if ($gb <= 0 || $rateGb <= 0 || $amount < 0.01) {
+            return 0.0;
+        }
+
+        try {
+            BillableItem::create([
+                'client_id' => $service->client_id,
+                'description' => sprintf(
+                    'Transfer overage: %s GB @ $%s/GB - %s',
+                    rtrim(rtrim(number_format($gb, 2, '.', ''), '0'), '.'),
+                    rtrim(rtrim(number_format($rateGb, 4, '.', ''), '0'), '.'),
+                    $service->domain ?: '#'.$service->id
+                ),
+                'amount' => $amount,
+                'due_date' => now()->toDateString(),
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Linode transfer overage charge failed', ['service_id' => $service->id, 'reason' => $e->getMessage()]);
+
+            return 0.0;
+        }
+
+        return $amount;
     }
 
     /**

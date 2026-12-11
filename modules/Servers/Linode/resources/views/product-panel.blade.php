@@ -102,14 +102,29 @@
         <div style="margin:0 0 12px;padding:10px 12px;border:1px solid #eee;border-radius:6px;">
             <div style="font-size:12px;font-weight:600;margin-bottom:6px;">Transfer overage</div>
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
-                <input type="checkbox" name="overage_enabled" value="1" @checked(!empty($overageEnabled))>
+                <input type="checkbox" name="linode_overage_enabled" value="1" @checked(!empty($overageEnabled))>
                 Charge the customer for transfer over the plan's allowance
             </label>
-            <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
-                <span style="font-size:12px;color:#555;">Rate per GB</span>
-                <input type="number" step="0.01" min="0" name="overage_bw_rate_gb" value="{{ number_format((float) ($overageRateGb ?? 0), 2, '.', '') }}" class="form-control" style="font-size:12px;max-width:120px;">
+            <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:8px;">
+                <div>
+                    <div style="font-size:11px;color:#555;">Linode egress cost / GB</div>
+                    <input type="number" step="0.001" min="0" name="linode_egress_cost_gb" value="{{ number_format((float) ($egressCostGb ?? 0.005), 3, '.', '') }}" class="form-control" style="font-size:12px;max-width:120px;">
+                </div>
+                <div>
+                    <div style="font-size:11px;color:#555;">Your markup / GB</div>
+                    <input type="number" step="0.001" min="0" name="linode_egress_markup_gb" value="{{ number_format((float) ($egressMarkupGb ?? 0), 3, '.', '') }}" class="form-control" style="font-size:12px;max-width:120px;">
+                </div>
+                <div>
+                    <div style="font-size:11px;color:#555;">You charge / GB</div>
+                    <div style="font-size:14px;font-weight:600;padding-top:6px;">${{ number_format((float) ($egressCostGb ?? 0) + (float) ($egressMarkupGb ?? 0), 3) }}</div>
+                </div>
             </div>
-            <div style="font-size:11px;color:#888;margin-top:4px;">PNLCS adds an overage line to the next invoice from the hourly-polled transfer usage. Linode's own overage price is not applied automatically - set your selling rate.</div>
+            <div style="font-size:11px;color:#888;margin-top:6px;">Linode bills transfer overage by region - if you offer several, enter the highest cost among them (the region list is above). The module raises a PNLCS charge at this rate once the unbilled overage reaches ${{ number_format(5, 0) }} (the remainder is billed when the monthly allowance resets). PNLCS's own per-MB overage cannot express rates below $0.1024/GB, so it is not used for this.</div>
+            @if(!empty($coreOverageEnabled))
+            <div style="font-size:11px;color:#b45309;background:#fff8c5;border:1px solid #eac54f;border-radius:6px;padding:6px 8px;margin-top:8px;">
+                PNLCS's built-in overage is also enabled on this product - turn it off, or the customer is billed twice.
+            </div>
+            @endif
         </div>
 
         <div class="form-group" style="margin-bottom:12px;">

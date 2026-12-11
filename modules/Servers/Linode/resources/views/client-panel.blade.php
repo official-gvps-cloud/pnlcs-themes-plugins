@@ -125,6 +125,7 @@
                 @if($billableGb > 0)
                 <li><span class="key">Over the included transfer</span><span class="val">{{ $billableGb }} GB</span></li>
                 @endif
+                <li><span class="key">Plan allows</span><span class="val">{{ $specLine !== '' ? $specLine : '—' }}@if((int) ($specs['transfer'] ?? 0) > 0) · {{ (int) $specs['transfer'] }} GB transfer @endif</span></li>
             </ul>
 
             @if($bwPercent !== null)

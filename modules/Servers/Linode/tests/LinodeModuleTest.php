@@ -2,6 +2,7 @@
 
 namespace Modules\Servers\Linode\Tests;
 
+use App\Models\BillableItem;
 use App\Models\Client;
 use App\Models\ConfigOption;
 use App\Models\ConfigOptionGroup;
@@ -1548,25 +1549,117 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame(['cpu', 'disk', 'bandwidth'], array_column($payload['metrics'], 'key'));
     }
 
-    public function test_the_product_page_can_charge_transfer_overage(): void
+    public function test_the_product_page_stores_the_egress_rate_split(): void
     {
         $product = $this->service->product;
 
         $this->module->saveProductPanel($product, [
             'linode_section' => '1',
-            'overage_enabled' => '1',
-            'overage_bw_rate_gb' => '2.56',
+            'linode_overage_enabled' => '1',
+            'linode_egress_cost_gb' => '0.005',
+            'linode_egress_markup_gb' => '0.005',
         ]);
 
         $product->refresh();
-        $this->assertTrue($product->overage_enabled);
-        // Stored per MB, as PNLCS bills it.
-        $this->assertEqualsWithDelta(2.56 / 1024, (float) $product->overage_bw_rate, 0.0001);
+        $this->assertSame(1, $product->config_options['linode_overage_enabled']);
+        $this->assertSame(0.005, $product->config_options['linode_egress_cost_gb']);
+        $this->assertSame(0.005, $product->config_options['linode_egress_markup_gb']);
+
+        // 0.005 must be enterable (step 0.001, not 0.01), and the sum is shown.
+        $html = $this->module->productPanel($product)->render();
+        $this->assertStringContainsString('step="0.001"', $html);
+        $this->assertStringContainsString('name="linode_egress_cost_gb"', $html);
+        $this->assertStringContainsString('$0.010', $html);
+    }
+
+    public function test_transfer_overage_raises_a_charge_once(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->service->product->update(['config_options' => [
+            'package_name' => 'g6-standard-2',
+            'linode_overage_enabled' => 1,
+            'linode_egress_cost_gb' => 0.005,
+            'linode_egress_markup_gb' => 0.005,
+        ]]);
+
+        // 1000 GB included, 1600 GB used: 600 GB over at $0.01/GB.
+        $this->fakeTransfer(1000, 1600);
+
+        $this->module->usageUpdate($this->server);
+
+        $charge = BillableItem::where('client_id', $this->service->client_id)->first();
+        $this->assertNotNull($charge);
+        $this->assertEqualsWithDelta(6.0, (float) $charge->amount, 0.01);
+        $this->assertStringContainsString('Transfer overage', $charge->description);
+        $this->assertStringContainsString($this->service->domain, $charge->description);
+        $this->assertStringNotContainsString('Linode', $charge->description);
+
+        // A repeated poll bills nothing again.
+        $this->module->usageUpdate($this->server);
+        $this->assertSame(1, BillableItem::count());
+    }
+
+    public function test_a_small_overage_waits_for_the_threshold_and_is_billed_at_reset(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->service->product->update(['config_options' => [
+            'package_name' => 'g6-standard-2',
+            'linode_overage_enabled' => 1,
+            'linode_egress_cost_gb' => 0.01,
+            'linode_egress_markup_gb' => 0,
+        ]]);
+
+        $state = ['quota' => 1000, 'used' => 1300];
+        Http::fake(function ($request) use (&$state) {
+            if (str_contains($request->url(), '/transfer')) {
+                return Http::response([
+                    'used' => $state['used'] * 1073741824,
+                    'quota' => $state['quota'],
+                    'billable' => max(0, $state['used'] - $state['quota']),
+                ], 200);
+            }
+
+            return Http::response([
+                'data' => [['id' => 123, 'label' => 'web01', 'status' => 'running', 'ipv4' => ['203.0.113.42'], 'specs' => ['disk' => 1024]]],
+                'page' => 1, 'pages' => 1, 'results' => 1,
+            ], 200);
+        });
+
+        // 300 GB over = $3, below the $5 charge threshold.
+        $this->module->usageUpdate($this->server);
+        $this->assertSame(0, BillableItem::count());
+
+        // The allowance resets: the old period's remainder is billed.
+        $state['used'] = 10;
+        $this->module->usageUpdate($this->server);
+
+        $this->assertEqualsWithDelta(3.0, (float) BillableItem::first()->amount, 0.01);
+    }
+
+    public function test_no_transfer_charge_when_overage_is_off(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->fakeTransfer(1000, 1600);
+
+        $this->module->usageUpdate($this->server);
+
+        $this->assertSame(0, BillableItem::count());
+    }
+
+    public function test_the_module_satisfies_the_usage_shim_the_customer_strip_checks(): void
+    {
+        // The customer strip draws modern tiles only for this 1.x interface;
+        // the manifest UsageProvider is still the real declaration.
+        $this->assertInstanceOf(\App\Contracts\ModuleUsageInterface::class, $this->module);
+        $this->assertSame(['cpu', 'disk', 'bandwidth'], array_column($this->module->usageMetrics(), 'key'));
     }
 
     public function test_the_usage_card_shows_transfer_and_overage(): void
     {
-        $this->withInstance(status: 'running', data: ['linode_transfer_billable' => 3]);
+        $this->withInstance(status: 'running', data: [
+            'linode_transfer_billable' => 3,
+            'linode_specs' => ['memory' => 1024, 'vcpus' => 1, 'disk' => 25600, 'transfer' => 2000],
+        ]);
         $this->service->update(['bw_usage' => 1024, 'bw_limit' => 2048]);
 
         $html = (string) $this->module->clientAreaPanel($this->service);
@@ -1575,9 +1668,33 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('1 GB of 2 GB', $html);
         $this->assertStringContainsString('50%', $html);
         $this->assertStringContainsString('3 GB', $html);
+        // What the plan allows, including its transfer.
+        $this->assertStringContainsString('1 vCPU · 1 GB RAM · 25 GB disk', $html);
+        $this->assertStringContainsString('2000 GB transfer', $html);
     }
 
     // ─────────────────────────── helpers ───────────────────────────
+
+    /**
+     * A transfer reading plus the instance listing the usage poll reads.
+     */
+    private function fakeTransfer(int $quotaGb, int $usedGb): void
+    {
+        Http::fake(function ($request) use ($quotaGb, $usedGb) {
+            if (str_contains($request->url(), '/transfer')) {
+                return Http::response([
+                    'used' => $usedGb * 1073741824,
+                    'quota' => $quotaGb,
+                    'billable' => max(0, $usedGb - $quotaGb),
+                ], 200);
+            }
+
+            return Http::response([
+                'data' => [['id' => 123, 'label' => 'web01', 'status' => 'running', 'ipv4' => ['203.0.113.42'], 'specs' => ['disk' => 1024, 'transfer' => $quotaGb]]],
+                'page' => 1, 'pages' => 1, 'results' => 1,
+            ], 200);
+        });
+    }
 
     /**
      * A Linode catalog the module can read: one type, the given regions
