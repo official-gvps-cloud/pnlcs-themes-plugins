@@ -950,7 +950,7 @@ class LinodeModuleTest extends BaseTestCase
             }
 
             if (str_ends_with($request->url(), '/backups')) {
-                return Http::response(['snapshot' => ['current' => ['id' => 55, 'created' => '2026-12-01T00:00:00']]], 200);
+                return Http::response(['snapshot' => ['current' => ['id' => 55, 'created' => '2026-12-01T00:00:00', 'available' => true]]], 200);
             }
 
             return Http::response([], 200);
@@ -1542,9 +1542,16 @@ class LinodeModuleTest extends BaseTestCase
             }
 
             if (str_ends_with($url, '/backups')) {
-                return Http::response(['snapshot' => ['current' => [
-                    'id' => 5, 'label' => 'gvps-20261210-1000', 'created' => '2026-12-10T10:00:00', 'available' => true,
-                ]]], 200);
+                return Http::response([
+                    'automatic' => [
+                        ['id' => 9, 'type' => 'auto', 'created' => '2026-12-09T03:00:00', 'finished' => '2026-12-09T03:05:00', 'available' => true, 'status' => 'successful'],
+                        ['id' => 8, 'type' => 'auto', 'created' => '2026-12-08T03:00:00', 'finished' => '2026-12-08T03:05:00', 'available' => false, 'status' => 'successful'],
+                    ],
+                    'snapshot' => [
+                        'current' => ['id' => 5, 'label' => 'gvps-20261210-1000', 'created' => '2026-12-10T10:00:00', 'available' => true],
+                        'in_progress' => null,
+                    ],
+                ], 200);
             }
 
             if (str_ends_with($url, '/ips')) {
@@ -1571,8 +1578,77 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringNotContainsString('Server shutdown', $activity);
 
         $snapshots = $this->renderClient('snapshots');
+        // Every backup on file, not only the manual snapshot: automatic
+        // ones too (each with its date), the non-restorable one marked.
         $this->assertStringContainsString('gvps-20261210-1000', $snapshots);
-        $this->assertStringContainsString('Restorable', $snapshots);
+        $this->assertStringContainsString('Automatic backup', $snapshots);
+        $this->assertStringContainsString('2026-12-09 03:00', $snapshots);
+        $this->assertStringContainsString('2026-12-08 03:00', $snapshots);
+        $this->assertStringContainsString('not restorable', $snapshots);
+        // Only the available backups can be chosen for a restore.
+        $this->assertStringContainsString('<option value="9"', $snapshots);
+        $this->assertStringContainsString('<option value="5"', $snapshots);
+        $this->assertStringNotContainsString('<option value="8"', $snapshots);
+    }
+
+    public function test_the_activity_page_opens_with_an_empty_state(): void
+    {
+        $this->withInstance(status: 'running');
+
+        // Nothing cached yet: the page still opens (it used to bounce back
+        // to the overview).
+        $activity = $this->renderClient('activity');
+
+        $this->assertStringContainsString('Recent activity', $activity);
+        $this->assertStringContainsString('Nothing recorded yet', $activity);
+        $this->assertStringContainsString('Back to server', $activity);
+    }
+
+    public function test_a_snapshot_freezes_the_card_actions(): void
+    {
+        $this->withInstance(status: 'running');
+
+        Http::fake(['api.linode.com/v4/linode/instances/123/backups' => Http::response([], 200)]);
+
+        $this->assertTrue($this->module->serverSnapshot($this->service)['success']);
+
+        // Busy until the next refresh reports the real status: only the
+        // always-available entries remain.
+        $this->assertSame('snapshotting', $this->service->refresh()->module_data['linode_status']);
+        $this->assertSame(['serverRefresh', 'serverRename', 'serverRdns'], array_keys($this->module->clientFunctions($this->service)));
+    }
+
+    public function test_a_trailing_null_does_not_blank_a_reading(): void
+    {
+        $this->withInstance();
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+
+            if (str_ends_with($url, '/stats')) {
+                // The newest points can still be empty while a graph fills.
+                return Http::response([
+                    'data' => [
+                        'cpu' => [[1000, 12.5], [2000, null]],
+                        'netv4' => ['in' => [[1000, 8000000], [2000, null]], 'out' => [[2000, 4000000]]],
+                        'io' => ['io' => [[1000, 120], [2000, null]], 'swap' => [[1000, 4], [2000, null]]],
+                    ],
+                ], 200);
+            }
+
+            if (str_ends_with($url, '/transfer')) {
+                return Http::response(['used' => 0, 'quota' => 1000, 'billable' => 0], 200);
+            }
+
+            return Http::response(['id' => 123, 'specs' => ['disk' => 1024]], 200);
+        });
+
+        $snapshot = $this->module->snapshot($this->service);
+
+        $this->assertSame(12.5, $snapshot['cpu']['used']);
+        $this->assertSame(8000, $snapshot['network_in']['used']);
+        $this->assertSame(120.0, $snapshot['disk_io']['used']);
+        $this->assertSame(4.0, $snapshot['swap']['used']);
     }
 
     public function test_the_transfer_summary_warns_as_the_allowance_runs_out(): void

@@ -71,7 +71,7 @@ final class LinodeModule extends AbstractServerModule implements
     private const OFFLINE_STATUSES = ['offline', 'stopped', 'shutting_down', 'billing_suspension'];
 
     /** Linode statuses that count as "on its way to running". */
-    private const BUSY_STATUSES = ['provisioning', 'booting', 'rebooting', 'migrating', 'rebuilding', 'cloning', 'restoring', 'busy', 'deleting'];
+    private const BUSY_STATUSES = ['provisioning', 'booting', 'rebooting', 'migrating', 'rebuilding', 'cloning', 'restoring', 'snapshotting', 'busy', 'deleting'];
 
     /**
      * Checkout custom fields the Linode product page can create: the input
@@ -744,7 +744,7 @@ final class LinodeModule extends AbstractServerModule implements
                 ->delete();
 
             $this->recentActivity($service, $server, true);
-            $this->currentSnapshot($service, $server, true);
+            $this->backupsInfo($service, $server, true);
 
             // This month's transfer, for the bandwidth columns: quota in GB,
             // usage in bytes on Linode's side, MB in the services table.
@@ -814,7 +814,7 @@ final class LinodeModule extends AbstractServerModule implements
             ['key' => 'bandwidth', 'label' => 'Monthly transfer', 'unit' => 'bytes', 'icon' => 'fa-exchange-alt', 'icon_client' => 'ri-exchange-line', 'order' => 2, 'legacy_used' => 'bw_usage', 'legacy_limit' => 'bw_limit'],
             ['key' => 'network_in', 'label' => 'Network in (kbit/s)', 'unit' => 'count', 'icon' => 'fa-arrow-down', 'icon_client' => 'ri-arrow-down-line', 'order' => 3],
             ['key' => 'network_out', 'label' => 'Network out (kbit/s)', 'unit' => 'count', 'icon' => 'fa-arrow-up', 'icon_client' => 'ri-arrow-up-line', 'order' => 4],
-            ['key' => 'swap', 'label' => 'Swap', 'unit' => 'count', 'icon' => 'fa-memory', 'icon_client' => 'ri-ram-line', 'order' => 5],
+            ['key' => 'swap', 'label' => 'Swap I/O', 'unit' => 'count', 'icon' => 'fa-memory', 'icon_client' => 'ri-ram-line', 'order' => 5],
         ];
     }
 
@@ -1068,7 +1068,7 @@ final class LinodeModule extends AbstractServerModule implements
             'images' => $images,
             'currentImageToken' => $currentImageToken,
             'activity' => $service->server !== null ? $this->recentActivity($service, $service->server) : [],
-            'snapshotInfo' => $service->server !== null ? $this->currentSnapshot($service, $service->server) : [],
+            'snapshotInfo' => $service->server !== null ? $this->backupsInfo($service, $service->server) : [],
         ]);
     }
 
@@ -1136,6 +1136,11 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->fail('Snapshot failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
+        // Freeze the card's actions until the next refresh reports the real
+        // status: a second snapshot or a reboot during one is refused anyway.
+        $this->setModuleData($service, ['linode_status' => 'snapshotting']);
+        Cache::forget('linode_backups_'.$id);
+
         return $this->ok($service, 'Snapshot '.$label.' started. It replaces any previous snapshot.');
     }
 
@@ -1171,7 +1176,7 @@ final class LinodeModule extends AbstractServerModule implements
 
         // Refresh also renews what the card reads: activity and snapshot.
         $this->recentActivity($service, $server, true);
-        $this->currentSnapshot($service, $server, true);
+        $this->backupsInfo($service, $server, true);
         $this->warmCardCatalog($server);
 
         return $this->ok($service, 'Status refreshed: '.((string) ($result['data']['status'] ?? 'unknown')).'.');
@@ -1272,23 +1277,45 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->fail('Could not read the instance backups: '.$backups['error'], $this->errorCodeFor($backups), $this->isRetryableStatus($backups['status']), $backups['retry_after'] ?? null);
         }
 
-        $snapshot = $backups['data']['snapshot']['current'] ?? null;
-        if (! is_array($snapshot) || empty($snapshot['id'])) {
-            return $this->fail('There is no finished snapshot to restore yet. Take one first.', 'NO_SNAPSHOT', false);
+        // Every backup on file is restorable, not just the manual snapshot:
+        // the list on the page posts the id, and it is checked here against
+        // what the API actually has (the form is not the authority).
+        $data = (array) $backups['data'];
+        $available = [];
+        foreach ((array) ($data['automatic'] ?? []) as $backup) {
+            if (is_array($backup) && ! empty($backup['id']) && ! empty($backup['available'])) {
+                $available[(int) $backup['id']] = (string) ($backup['created'] ?? '');
+            }
+        }
+        $current = $data['snapshot']['current'] ?? null;
+        if (is_array($current) && ! empty($current['id']) && ! empty($current['available'])) {
+            $available[(int) $current['id']] = (string) ($current['created'] ?? '');
         }
 
-        $result = $api->post("linode/instances/{$id}/backups/".(int) $snapshot['id'].'/restore', [
+        $requested = (int) request()->input('backup_id', 0);
+        if ($requested === 0) {
+            // No id: the newest available backup.
+            arsort($available);
+            $requested = (int) (array_key_first($available) ?? 0);
+        }
+
+        if (! isset($available[$requested])) {
+            return $this->fail('That backup is not available to restore. Refresh the page and pick one from the list.', 'NO_SNAPSHOT', false);
+        }
+
+        $result = $api->post("linode/instances/{$id}/backups/{$requested}/restore", [
             'linode_id' => $id,
             'overwrite' => true,
         ]);
-        $this->logModule($service, 'serverRestore', ['backup_id' => (int) $snapshot['id']], $result);
+        $this->logModule($service, 'serverRestore', ['backup_id' => $requested], $result);
         if (! $result['ok']) {
             return $this->fail('Restore failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
         $this->setModuleData($service, ['linode_status' => 'rebooting']);
+        Cache::forget('linode_backups_'.$id);
 
-        return $this->ok($service, 'Snapshot from '.((string) ($snapshot['created'] ?? 'the last snapshot')).' is being restored. The server reboots when it finishes.');
+        return $this->ok($service, 'Backup from '.($available[$requested] ?: 'the selected date').' is being restored. The server reboots when it finishes.');
     }
 
     /**
@@ -2325,18 +2352,29 @@ final class LinodeModule extends AbstractServerModule implements
      *
      * Linode documents the series as [timestamp, reading] pairs; the docs'
      * example wraps each pair in one more list. One extra nesting level is
-     * unwrapped so either shape is read.
+     * unwrapped so either shape is read. The newest points can be null while
+     * a graph is still filling, so the series is read backwards to the last
+     * numeric reading - taking the very last point blanked the tile.
      *
      * @param  array<int, mixed>  $series
      */
     private function lastReading(array $series): ?float
     {
-        $last = $series !== [] ? end($series) : null;
-        if (is_array($last) && isset($last[0]) && is_array($last[0])) {
-            $last = end($last);
+        foreach (array_reverse($series) as $point) {
+            if (! is_array($point)) {
+                continue;
+            }
+
+            if (isset($point[0]) && is_array($point[0])) {
+                $point = end($point);
+            }
+
+            if (is_array($point) && isset($point[1]) && is_numeric($point[1])) {
+                return (float) $point[1];
+            }
         }
 
-        return is_array($last) && isset($last[1]) && is_numeric($last[1]) ? (float) $last[1] : null;
+        return null;
     }
 
     /**
@@ -2450,41 +2488,67 @@ final class LinodeModule extends AbstractServerModule implements
     }
 
     /**
-     * The current manual snapshot, for the snapshots panel. Cached like the
-     * activity; an empty array when backups are off or the call fails.
+     * The backups on file for the instance - automatic and manual - for the
+     * snapshots panel. Cached like the activity; an empty structure when
+     * backups are off or the call fails.
      *
-     * @return array{label: string, created: string, available: bool}
+     * @return array{current_id: int|null, in_progress: bool, items: list<array{id: int, label: string, type: string, created: string, available: bool}>}
      */
-    private function currentSnapshot(Service $service, Server $server, bool $refresh = false): array
+    private function backupsInfo(Service $service, Server $server, bool $refresh = false): array
     {
+        $empty = ['current_id' => null, 'in_progress' => false, 'items' => []];
+
         $id = $this->instanceId($service);
         if ($id === null) {
-            return [];
+            return $empty;
         }
 
         $key = 'linode_backups_'.$id;
         if (! $refresh) {
-            $snapshot = Cache::get($key, []);
+            $cached = Cache::get($key, $empty);
 
-            return is_array($snapshot) ? $snapshot : [];
+            return is_array($cached) ? $cached + $empty : $empty;
         }
 
-        $snapshot = Cache::remember($key, now()->addHours(2), function () use ($server, $id) {
+        $info = Cache::remember($key, now()->addHours(2), function () use ($server, $id) {
             $result = $this->client($server, 10)->get("linode/instances/{$id}/backups");
-            $current = $result['ok'] ? ($result['data']['snapshot']['current'] ?? null) : null;
-
-            if (! is_array($current) || empty($current['id'])) {
-                return [];
+            if (! $result['ok']) {
+                return ['current_id' => null, 'in_progress' => false, 'items' => []];
             }
 
+            $data = (array) $result['data'];
+            $items = [];
+
+            $add = function ($backup, string $type) use (&$items) {
+                if (! is_array($backup) || empty($backup['id'])) {
+                    return;
+                }
+
+                $items[] = [
+                    'id' => (int) $backup['id'],
+                    'label' => (string) ($backup['label'] ?? ''),
+                    'type' => $type,
+                    'created' => (string) ($backup['created'] ?? ''),
+                    'available' => (bool) ($backup['available'] ?? false),
+                ];
+            };
+
+            foreach ((array) ($data['automatic'] ?? []) as $backup) {
+                $add($backup, 'auto');
+            }
+            $add($data['snapshot']['current'] ?? null, 'manual');
+
+            // Newest first; the manual snapshot is what "restore latest" means.
+            usort($items, fn ($a, $b) => strcmp($b['created'], $a['created']));
+
             return [
-                'label' => (string) ($current['label'] ?? ''),
-                'created' => (string) ($current['created'] ?? ''),
-                'available' => (bool) ($current['available'] ?? false),
+                'current_id' => (int) ($data['snapshot']['current']['id'] ?? 0) ?: null,
+                'in_progress' => ! empty($data['snapshot']['in_progress']),
+                'items' => $items,
             ];
         });
 
-        return is_array($snapshot) ? $snapshot : [];
+        return is_array($info) ? $info + $empty : $empty;
     }
 
     /**

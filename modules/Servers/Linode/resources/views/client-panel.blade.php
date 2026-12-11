@@ -34,10 +34,7 @@
     // A section is a whole page of its own: the service page reloads with
     // ?vps_section=<key> and only that panel is drawn. Modules cannot add
     // client routes, so this is how a module offers sub-pages.
-    $sections = ['access' => 'Access & DNS', 'controls' => 'Controls', 'snapshots' => 'Snapshots', 'reinstall' => 'Reinstall'];
-    if ($activity !== []) {
-        $sections['activity'] = 'Recent activity';
-    }
+    $sections = ['access' => 'Access & DNS', 'controls' => 'Controls', 'snapshots' => 'Snapshots', 'reinstall' => 'Reinstall', 'activity' => 'Recent activity'];
     $requested = (string) request()->input('vps_section', '');
     $section = array_key_exists($requested, $sections) ? $requested : '';
     $panelUrl = fn (string $key = '') => route('client.services.show', $service).($key !== '' ? '?vps_section='.$key : '').'#vps-panel';
@@ -194,7 +191,7 @@
                 @if($bwWarn !== '')
                 <p class="text-sm" style="margin:10px 0 0;color:{{ $bwColor }};font-weight:600;">{{ $bwWarn }}</p>
                 @endif
-                <p class="text-muted text-sm" style="margin:10px 0 0;">Transfer figures come from the last hourly poll, which also feeds billing; the tiles above load live each time this page opens. A newly created server has no readings for about 15 minutes, so they wait until then. The API reports disk activity as an I/O rate, not space in use, so the plan's disk allowance is listed under Plan allows rather than drawn as a fill level. A mid-month server gets a prorated transfer allowance.</p>
+                <p class="text-muted text-sm" style="margin:10px 0 0;">Transfer figures come from the last hourly poll, which also feeds billing; the tiles above load live each time this page opens. A newly created server has no readings for about 15 minutes, so they wait until then. The API reports disk activity as an I/O rate, not space in use, so the plan's disk allowance is listed under Plan allows rather than drawn as a fill level. Swap I/O at 0 means the server is not using swap - the API reports swap activity, not how much swap is in use. A mid-month server gets a prorated transfer allowance.</p>
             </div>
         </div>
 
@@ -348,10 +345,32 @@
 @if($section === 'snapshots')
 <div class="sv-panel">
     <div class="sv-ph vps-ph"><span class="vps-chip" style="background:rgba(100,116,139,.14);color:#64748b"><i class="ri-archive-2-line"></i></span>Snapshots</div>
-    @if($snapshotInfo !== [])
+    @php($backupItems = (array) ($snapshotInfo['items'] ?? []))
+    @if(!empty($snapshotInfo['in_progress']))
     <ul class="sv-dl">
-        <li><span class="k">Latest snapshot</span><span class="v">{{ ($snapshotInfo['label'] ?? '') !== '' ? $snapshotInfo['label'] : 'manual' }}@if(!empty($snapshotInfo['created'])) · {{ \Illuminate\Support\Carbon::parse($snapshotInfo['created'])->format('Y-m-d H:i') }}@endif</span></li>
-        <li><span class="k">Restorable</span><span class="v">{{ !empty($snapshotInfo['available']) ? 'Yes' : 'Not yet' }}</span></li>
+        <li><span class="k">In progress</span><span class="v">A backup or snapshot is being written - actions wait until it finishes.</span></li>
+    </ul>
+    @endif
+    @if($backupItems !== [])
+    <ul class="sv-dl">
+        @foreach($backupItems as $item)
+        <li>
+            <span class="k">
+                {{ ($item['type'] ?? '') === 'manual' ? 'Manual snapshot' : 'Automatic backup' }}
+                @if(!empty($item['label']))<small style="color:var(--muted);">· {{ $item['label'] }}</small>@endif
+            </span>
+            <span class="v">
+                {{ !empty($item['created']) ? \Illuminate\Support\Carbon::parse($item['created'])->format('Y-m-d H:i') : '' }}
+                @unless(!empty($item['available']))
+                <small style="color:var(--muted);">not restorable</small>
+                @endunless
+            </span>
+        </li>
+        @endforeach
+    </ul>
+    @else
+    <ul class="sv-dl">
+        <li><span class="k">Backups on file</span><span class="v">None yet</span></li>
     </ul>
     @endif
     <div class="vps-body">
@@ -363,17 +382,23 @@
         </form>
         @endif
 
-        @if(isset($actions['serverRestore']))
+        @php($restorable = array_values(array_filter($backupItems, fn ($item) => !empty($item['available']))))
+        @if(isset($actions['serverRestore']) && $restorable !== [])
         <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRestore']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
             @csrf
-            <span class="text-muted text-sm" style="flex-basis:100%;">Restore the latest snapshot over the disk. Everything written since it was taken is lost.</span>
+            <span class="text-muted text-sm" style="flex-basis:100%;">Restore a backup over the disk. Everything written since it was taken is lost.</span>
+            <select name="backup_id" class="form-control" style="max-width:260px;" aria-label="Backup to restore">
+                @foreach($restorable as $item)
+                <option value="{{ (int) $item['id'] }}">{{ ($item['type'] ?? '') === 'manual' ? 'Manual snapshot' : 'Automatic backup' }} · {{ !empty($item['created']) ? \Illuminate\Support\Carbon::parse($item['created'])->format('Y-m-d H:i') : '' }}</option>
+                @endforeach
+            </select>
             <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
-            <button type="submit" class="btn btn-danger btn-sm">Restore latest snapshot</button>
+            <button type="submit" class="btn btn-danger btn-sm">Restore backup</button>
         </form>
         @endif
         @endif
 
-        <p class="text-muted text-sm" style="margin:10px 0 0;">One manual snapshot is kept per instance; a new one replaces the previous.</p>
+        <p class="text-muted text-sm" style="margin:10px 0 0;">One manual snapshot is kept per instance; a new one replaces the previous. Automatic backups (when enabled on the plan) appear here too.</p>
     </div>
 </div>
 @endif
@@ -408,12 +433,14 @@
 <div class="sv-panel">
     <div class="sv-ph vps-ph"><span class="vps-chip" style="background:rgba(139,92,246,.13);color:#8b5cf6"><i class="ri-history-line"></i></span>Recent activity</div>
     <ul class="sv-dl">
-        @foreach($activity as $event)
+        @forelse($activity as $event)
         <li>
             <span class="k">{{ !empty($event['created']) ? \Illuminate\Support\Carbon::parse($event['created'])->diffForHumans() : '' }}</span>
             <span class="v">{{ $event['action'] }}@if(($event['status'] ?? '') !== '' && $event['status'] !== 'Finished') <small style="color:var(--muted);font-weight:600;">· {{ $event['status'] }}</small>@endif</span>
         </li>
-        @endforeach
+        @empty
+        <li><span class="k">Recent activity</span><span class="v">Nothing recorded yet - it is refreshed hourly</span></li>
+        @endforelse
     </ul>
 </div>
 @endif
