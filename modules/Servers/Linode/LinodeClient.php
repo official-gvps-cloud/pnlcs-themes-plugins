@@ -32,7 +32,7 @@ final class LinodeClient
     /**
      * @return array{ok: bool, status: int, data: array, error: string, errors: array}
      */
-    public function call(string $method, string $path, array $body = [], array $query = []): array
+    public function call(string $method, string $path, array $body = [], array $query = [], array $headers = []): array
     {
         if (! $this->configured()) {
             return $this->failure(0, 'No API token is configured for this server.');
@@ -45,6 +45,9 @@ final class LinodeClient
                 ->acceptJson()
                 ->asJson()
                 ->timeout($this->timeout);
+            if ($headers !== []) {
+                $request = $request->withHeaders($headers);
+            }
 
             $response = $this->send($request, $method, $url, $body, $query);
 
@@ -90,9 +93,9 @@ final class LinodeClient
     /**
      * @return array{ok: bool, status: int, data: array, error: string, errors: array}
      */
-    public function get(string $path, array $query = []): array
+    public function get(string $path, array $query = [], array $headers = []): array
     {
-        return $this->call('GET', $path, [], $query);
+        return $this->call('GET', $path, [], $query, $headers);
     }
 
     /**
@@ -119,14 +122,14 @@ final class LinodeClient
      *
      * @return array{ok: bool, data: array<int, array>, error: string, count: int}
      */
-    public function all(string $path, array $query = [], int $pageSize = 500, int $maxPages = 25): array
+    public function all(string $path, array $query = [], int $pageSize = 500, int $maxPages = 25, array $headers = []): array
     {
         $items = [];
         $page = 1;
         $pages = 1;
 
         do {
-            $result = $this->get($path, $query + ['page' => $page, 'page_size' => $pageSize]);
+            $result = $this->get($path, $query + ['page' => $page, 'page_size' => $pageSize], $headers);
 
             if (! $result['ok']) {
                 // A partial listing is better than none for display, but the

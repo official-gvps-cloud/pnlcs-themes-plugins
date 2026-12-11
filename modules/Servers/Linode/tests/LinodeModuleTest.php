@@ -19,6 +19,7 @@ use Illuminate\Contracts\Support\Renderable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Modules\Servers\Linode\LinodeModule;
 
@@ -332,6 +333,50 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertTrue($result['success']);
         $this->assertSame(123, $result['data']['linode_id']);
         Http::assertNothingSent();
+    }
+
+    public function test_an_ambiguous_create_is_reconciled_by_tag_without_a_second_post(): void
+    {
+        $posts = 0;
+        $visible = false;
+        Http::fake(function ($request) use (&$posts, &$visible) {
+            if ($request->method() === 'POST' && str_ends_with($request->url(), '/linode/instances')) {
+                $posts++;
+
+                return Http::response([], 500);
+            }
+
+            return Http::response([
+                'data' => $visible ? [[
+                    'id' => 987,
+                    'label' => 'web01.example.com',
+                    'tags' => ['cloud-vps-'.$this->service->id],
+                    'status' => 'provisioning',
+                    'region' => 'us-east',
+                    'type' => 'g6-standard-2',
+                    'image' => 'linode/ubuntu24.04',
+                    'specs' => ['disk' => 81920],
+                ]] : [],
+                'page' => 1, 'pages' => 1, 'results' => $visible ? 1 : 0,
+            ], 200);
+        });
+
+        $first = $this->module->create($this->service);
+        $this->assertFalse($first['success']);
+        $this->assertTrue($first['retryable']);
+        $this->assertTrue((bool) $this->service->refresh()->module_data['linode_create_pending']);
+
+        $second = $this->module->create($this->service);
+        $this->assertFalse($second['success']);
+        $this->assertTrue($second['retryable']);
+        $this->assertSame(1, $posts);
+
+        $visible = true;
+        $third = $this->module->create($this->service);
+        $this->assertTrue($third['success'], $third['message']);
+        $this->assertSame(987, $this->service->refresh()->module_data['linode_id']);
+        $this->assertFalse((bool) $this->service->module_data['linode_create_pending']);
+        $this->assertSame(1, $posts);
     }
 
     public function test_a_bad_image_fails_once_and_is_not_retried(): void
@@ -1205,6 +1250,44 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame('INVALID_IMAGE', $result['error_code']);
     }
 
+    public function test_a_direct_reinstall_image_id_must_be_allowed_by_the_product(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
+        $this->service->product->update(['config_options' => [
+            'linode_images' => ['linode/ubuntu24.04'],
+        ]]);
+        $this->app['request']->merge([
+            'confirm' => 'web01.example.com',
+            'image' => 'private/customer-image',
+        ]);
+
+        $result = $this->module->serverRebuild($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('INVALID_IMAGE', $result['error_code']);
+        Http::assertNothingSent();
+    }
+
+    public function test_the_recorded_image_remains_available_when_removed_from_the_allow_list(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
+        $this->service->update(['domain' => 'web01.example.com']);
+        $this->service->product->update(['config_options' => [
+            'linode_images' => ['linode/debian12'],
+        ]]);
+        $this->app['request']->merge([
+            'confirm' => 'web01.example.com',
+            'image' => 'linode/ubuntu24.04',
+        ]);
+        Http::fake(['api.linode.com/v4/linode/instances/123/rebuild' => Http::response([], 200)]);
+
+        $result = $this->module->serverRebuild($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        Http::assertSent(fn ($request) => str_ends_with($request->url(), '/rebuild')
+            && ($request->data()['image'] ?? '') === 'linode/ubuntu24.04');
+    }
+
     public function test_the_customer_card_carries_the_brand_and_no_provider_text(): void
     {
         $this->server->update(['settings' => array_merge((array) $this->server->settings, ['brand_name' => 'Acme Cloud'])]);
@@ -1707,6 +1790,56 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame(0, BillableItem::count());
     }
 
+    public function test_a_failed_overage_charge_does_not_advance_billing_state(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->service->product->update(['config_options' => [
+            'package_name' => 'g6-standard-2',
+            'linode_overage_enabled' => 1,
+            'linode_egress_cost_gb' => 0.01,
+            'linode_egress_markup_gb' => 0,
+        ]]);
+
+        $shouldFail = true;
+        $dispatcher = BillableItem::getEventDispatcher();
+        $eventName = 'eloquent.creating: '.BillableItem::class;
+        $dispatcher->listen($eventName, function () use (&$shouldFail): void {
+            if ($shouldFail) {
+                $shouldFail = false;
+                throw new \RuntimeException('simulated billable item database failure');
+            }
+        });
+        $this->fakeTransfer(1000, 1600);
+
+        try {
+            $failed = $this->module->usageUpdate($this->server);
+            $data = (array) $this->service->refresh()->module_data;
+            $this->assertSame(1, $failed['errors']);
+            $this->assertSame(0, BillableItem::count());
+            $this->assertArrayNotHasKey('linode_transfer_seen_gb', $data);
+            $this->assertArrayNotHasKey('linode_transfer_billed_gb', $data);
+
+            $retried = $this->module->usageUpdate($this->server);
+            $this->assertSame(0, $retried['errors']);
+            $this->assertSame(1, BillableItem::count());
+        } finally {
+            $dispatcher->forget($eventName);
+        }
+    }
+
+    public function test_the_customer_panel_does_not_call_linode_on_a_cold_cache(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
+        Cache::forget('linode_catalog_'.$this->server->id);
+        Cache::forget('linode_events_123');
+        Cache::forget('linode_backups_123');
+
+        $html = (string) $this->module->clientAreaPanel($this->service);
+
+        $this->assertStringContainsString('ubuntu24.04', $html);
+        Http::assertNothingSent();
+    }
+
     public function test_the_card_can_turn_off_pnlcs_built_in_overage(): void
     {
         $product = $this->service->product;
@@ -1798,6 +1931,27 @@ class LinodeModuleTest extends BaseTestCase
         if ($availability === []) {
             $availability = ['us-east' => true];
         }
+
+        $visibleImages = [];
+        $allImages = [];
+        foreach ($images as $id => $rawLabel) {
+            $label = is_array($rawLabel) ? (string) ($rawLabel['label'] ?? $id) : (string) $rawLabel;
+            $status = is_array($rawLabel) ? (string) ($rawLabel['status'] ?? 'available') : 'available';
+            $deprecated = is_array($rawLabel) ? (bool) ($rawLabel['deprecated'] ?? false) : false;
+            $isPublic = is_array($rawLabel) ? (bool) ($rawLabel['is_public'] ?? str_starts_with((string) $id, 'linode/')) : str_starts_with((string) $id, 'linode/');
+            if ($status === 'available') {
+                $allImages[$id] = $label;
+                if (! $deprecated && ! ($isPublic && preg_match('/\b(kubernetes|kube|lke)\b/i', $id.' '.$label) === 1)) {
+                    $visibleImages[$id] = $label;
+                }
+            }
+        }
+        Cache::put('linode_catalog_'.$this->server->id, [
+            'regions' => $regions,
+            'types' => ['g6-nanode-1' => 'Nanode 1GB', 'g6-standard-2' => 'Standard 2GB'],
+            'images' => $visibleImages,
+            'all_images' => $allImages,
+        ], now()->addMinutes(5));
 
         Http::fake(function ($request) use ($images, $regions, $availability) {
             $url = $request->url();

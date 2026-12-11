@@ -292,6 +292,13 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->ok($service, 'Instance already provisioned.', ['linode_id' => (int) $existing['linode_id']]);
         }
 
+        // Once a create request may have reached Linode, never issue another
+        // POST until the tagged instance has been reconciled. Linode does not
+        // offer an idempotency key for instance creation.
+        if (! empty($existing['linode_create_pending'])) {
+            return $this->recoverPendingCreate($service, $server, $api);
+        }
+
         $cfg = $this->productConfig($service);
         $opts = $this->serviceOptions($service);
         $order = $this->orderAnswers($service);
@@ -383,14 +390,53 @@ final class LinodeModule extends AbstractServerModule implements
             $payload['swap_size'] = (int) $cfg['linode_swap_size'];
         }
 
+        // Claim this service under a database row lock. The durable marker is
+        // committed before the provider call, so another worker can only
+        // reconcile rather than submit a second create request.
+        $claimed = DB::transaction(function () use ($service, $rootPassword): bool {
+            $locked = Service::query()->whereKey($service->getKey())->lockForUpdate()->first();
+            if (! $locked) {
+                return false;
+            }
+
+            $data = $this->getModuleData($locked);
+            if (! empty($data['linode_id']) || ! empty($data['linode_create_pending'])) {
+                return false;
+            }
+
+            // The service password is encrypted by the model cast and lets a
+            // later reconciliation preserve the password sent in this POST.
+            $locked->password = $rootPassword;
+            $locked->save();
+            $this->setModuleData($locked, ['linode_create_pending' => true]);
+
+            return true;
+        });
+
+        if (! $claimed) {
+            $service->refresh();
+
+            return $this->recoverPendingCreate($service, $server, $api);
+        }
+
+        $service->refresh();
         $result = $api->post('linode/instances', $payload);
         if (! $result['ok']) {
             $this->logModule($service, 'create', $this->safeRequest($payload), $result);
 
+            // A connection failure or server error is ambiguous: preserve the
+            // marker and let a retry search by tag. Definite client refusals
+            // did not create an instance, so they can release the claim.
+            if ($result['status'] > 0 && $result['status'] < 500) {
+                $this->setModuleData($service, ['linode_create_pending' => false]);
+                $service->password = null;
+                $service->save();
+            }
+
             return $this->fail(
                 'Instance creation failed: '.$result['error'],
                 $this->errorCodeFor($result),
-                $this->isRetryableStatus($result['status']),
+                $result['status'] === 0 || $result['status'] >= 500 || $this->isRetryableStatus($result['status']),
                 $result['retry_after'] ?? null,
             );
         }
@@ -419,6 +465,7 @@ final class LinodeModule extends AbstractServerModule implements
             'linode_specs' => $specs,
             // Linode's own timestamp beats the moment the module first saw it.
             'linode_created_at' => (string) ($instance['created'] ?? now()->toIso8601String()),
+            'linode_create_pending' => false,
         ]);
 
         $service->status = 'active';
@@ -653,6 +700,10 @@ final class LinodeModule extends AbstractServerModule implements
             return ['updated' => 0, 'errors' => 1];
         }
 
+        // Refresh values used by the customer panel from this scheduled path,
+        // never while an interactive page is rendering.
+        $this->catalog($server, 5);
+
         $instances = [];
         foreach ($listing['data'] as $instance) {
             $id = $instance['id'] ?? null;
@@ -681,6 +732,8 @@ final class LinodeModule extends AbstractServerModule implements
             // Specs, addresses, status, label and the disk limit: one place
             // writes what Linode says about the instance.
             $this->syncInstance($service, $instance);
+            $this->recentActivity($service, $server, true);
+            $this->currentSnapshot($service, $server, true);
 
             // This month's transfer, for the bandwidth columns: quota in GB,
             // usage in bytes on Linode's side, MB in the services table.
@@ -706,7 +759,15 @@ final class LinodeModule extends AbstractServerModule implements
                 $this->setModuleData($service, ['linode_transfer_billable' => (int) ($transfer['data']['billable'] ?? 0)]);
 
                 // Our own charge, at the exact per-GB rate (see the helper).
-                $this->billTransferOverage($service, $transfer['data'], $quotaGb);
+                try {
+                    $this->billTransferOverage($service, $transfer['data'], $quotaGb);
+                } catch (\Throwable $e) {
+                    // The billing transaction rolls back both the charge and
+                    // its counters. Report the failed service to the caller
+                    // so the next usage run can safely retry it.
+                    $errors++;
+                    Log::error('Linode transfer overage update failed', ['service_id' => $service->id, 'reason' => $e->getMessage()]);
+                }
             }
 
             $updated++;
@@ -938,13 +999,12 @@ final class LinodeModule extends AbstractServerModule implements
 
     public function clientAreaPanel(Service $service): ?Htmlable
     {
-        // The card names regions, plans and images as the customer knows
-        // them; the reinstall form lists the same images the product form
-        // does. A cold cache with the API unreachable falls back to ids.
-        $catalog = ['regions' => [], 'types' => [], 'images' => []];
-        if ($service->server !== null) {
-            $catalog = $this->catalog($service->server, 5) + $catalog;
-        }
+        // Customer page rendering is local-only. A cold cache falls back to
+        // the service's recorded values while the usage refresh warms it.
+        $emptyCatalog = ['regions' => [], 'types' => [], 'images' => [], 'all_images' => []];
+        $catalog = $service->server !== null
+            ? Cache::get('linode_catalog_'.$service->server->id, $emptyCatalog)
+            : $emptyCatalog;
 
         // The image select posts an opaque token, never the provider's id,
         // and offers only the operating systems the product allows.
@@ -1209,19 +1269,25 @@ final class LinodeModule extends AbstractServerModule implements
 
         $posted = trim((string) request()->input('image', ''));
         $recorded = (string) ($data['linode_image'] ?? '');
+        $allowed = $this->allowedImages($service);
+        $candidates = $allowed !== []
+            ? $allowed
+            : array_keys($this->catalog($server, 5)['images'] ?? []);
+        // Keep the currently installed image available for recovery even if
+        // an operator has since removed it from the product's choices.
+        if ($recorded !== '') {
+            $candidates[] = $recorded;
+        }
+        $candidates = array_values(array_unique($candidates));
 
         if ($posted !== '' && str_contains($posted, '/')) {
-            // API callers still send the image id itself.
-            $image = $posted;
+            // Direct API callers use provider ids, but the product policy
+            // applies to those ids just as it does to rendered form tokens.
+            $image = in_array($posted, $candidates, true) ? $posted : '';
         } elseif ($posted !== '') {
             // The form posts an opaque token; resolve it against the images
             // the product allows and the image the service already runs.
-            $allowed = $this->allowedImages($service);
-            $candidates = array_merge(
-                $recorded !== '' ? [$recorded] : [],
-                $allowed !== [] ? $allowed : array_keys($this->catalog($server, 5)['images'] ?? [])
-            );
-            $image = $this->imageFromToken($posted, array_values(array_unique($candidates))) ?? '';
+            $image = $this->imageFromToken($posted, $candidates) ?? '';
             if ($image === '') {
                 return $this->fail('Choose an operating system from the list.', 'INVALID_IMAGE', false);
             }
@@ -1938,13 +2004,91 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         $prefix = trim((string) preg_replace('/[^A-Za-z0-9._-]+/', '-', $prefix), '-_.');
-        $tag = ($prefix !== '' ? $prefix.'-' : '').$service->id;
+        $suffix = '-'.$service->id;
+        $prefix = mb_substr($prefix, 0, max(0, 100 - mb_strlen($suffix)));
+        $tag = $prefix.$suffix;
 
-        if (mb_strlen($tag) < 3) {
-            $tag = 'srv-'.$tag;
+        return mb_strlen($tag) < 3 ? 'srv'.$tag : $tag;
+    }
+
+    /**
+     * Recover an instance after a create request had an ambiguous outcome.
+     * Absence from the listing is not proof that Linode did not accept the
+     * request, so keep the service pending and never submit a second POST.
+     *
+     * @return array<string, mixed>
+     */
+    private function recoverPendingCreate(Service $service, Server $server, LinodeClient $api): array
+    {
+        $tag = $this->instanceTag($service, $server);
+        $tagFilter = json_encode(['tags' => ['+contains' => $tag]]);
+        $listing = $api->all('linode/instances', [], 500, 25, ['X-Filter' => $tagFilter ?: '{}']);
+        if (! $listing['ok']) {
+            return $this->fail('Instance creation is awaiting reconciliation; the provider instance list could not be read. The request will be checked again.', 'CREATE_RECONCILIATION_PENDING', true);
         }
 
-        return mb_substr($tag, 0, 100);
+        $matches = array_values(array_filter(
+            $listing['data'],
+            fn ($instance) => in_array($tag, (array) ($instance['tags'] ?? []), true)
+        ));
+
+        if ($matches === []) {
+            return $this->fail('Instance creation is awaiting reconciliation. No second create request was sent; the tagged instance will be checked again.', 'CREATE_RECONCILIATION_PENDING', true);
+        }
+
+        if (count($matches) > 1) {
+            Log::critical('Multiple Linode instances match a pending service create', ['service_id' => $service->id, 'tag' => $tag, 'instance_ids' => array_column($matches, 'id')]);
+
+            return $this->fail('More than one provider instance matches this service. Staff review is required before provisioning can continue.', 'DUPLICATE_INSTANCE_MATCH', false);
+        }
+
+        $instance = $matches[0];
+        $id = (int) ($instance['id'] ?? 0);
+        if ($id <= 0) {
+            return $this->fail('The matching provider instance has no usable id. Staff review is required.', 'NO_INSTANCE_ID', false);
+        }
+
+        $specs = (array) ($instance['specs'] ?? []);
+        $ipv4 = $this->primaryIpv4($instance);
+        $label = (string) ($instance['label'] ?? $service->domain);
+        $hostname = trim((string) ($this->orderAnswers($service)['hostname'] ?? $service->domain));
+        $this->setModuleData($service, [
+            'linode_id' => $id,
+            'linode_label' => $label,
+            'linode_ipv4' => $ipv4,
+            'vultr_main_ip' => $ipv4 !== '' ? $ipv4 : null,
+            'linode_ipv6' => (string) ($instance['ipv6'] ?? ''),
+            'linode_region' => (string) ($instance['region'] ?? ''),
+            'linode_type' => (string) ($instance['type'] ?? ''),
+            'linode_image' => (string) ($instance['image'] ?? ''),
+            'linode_status' => (string) ($instance['status'] ?? 'provisioning'),
+            'linode_specs' => $specs,
+            'linode_created_at' => (string) ($instance['created'] ?? now()->toIso8601String()),
+            'linode_create_pending' => false,
+        ]);
+
+        $service->status = 'active';
+        $service->username = 'root';
+        if ($hostname === '' && $label !== '') {
+            $service->domain = $label;
+        }
+        if (! empty($specs['disk'])) {
+            $service->disk_limit = (int) $specs['disk'];
+        }
+        $service->save();
+        $this->forgetOrderValue($service, 'root_password');
+
+        $out = $this->ok($service, 'Instance creation was reconciled.', [
+            'linode_id' => $id,
+            'ipv4' => $ipv4,
+            'region' => (string) ($instance['region'] ?? ''),
+            'type' => (string) ($instance['type'] ?? ''),
+            'root_credential' => (string) $service->password,
+            'instance' => $instance,
+        ]);
+        $this->sendReadyEmail($service, $out);
+
+        return $out;
     }
 
     private function client(Server $server, int $timeout = 60): LinodeClient
@@ -2185,14 +2329,21 @@ final class LinodeModule extends AbstractServerModule implements
      *
      * @return list<array{action: string, status: string, created: string}>
      */
-    private function recentActivity(Service $service, Server $server): array
+    private function recentActivity(Service $service, Server $server, bool $refresh = false): array
     {
         $id = $this->instanceId($service);
         if ($id === null) {
             return [];
         }
 
-        $rows = Cache::remember('linode_events_'.$id, now()->addMinutes(2), function () use ($server, $id) {
+        $key = 'linode_events_'.$id;
+        if (! $refresh) {
+            $rows = Cache::get($key, []);
+
+            return is_array($rows) ? $rows : [];
+        }
+
+        $rows = Cache::remember($key, now()->addMinutes(2), function () use ($server, $id) {
             $result = $this->client($server, 10)->get('account/events', ['page_size' => 100]);
             if (! $result['ok']) {
                 return [];
@@ -2227,14 +2378,21 @@ final class LinodeModule extends AbstractServerModule implements
      *
      * @return array{label: string, created: string, available: bool}
      */
-    private function currentSnapshot(Service $service, Server $server): array
+    private function currentSnapshot(Service $service, Server $server, bool $refresh = false): array
     {
         $id = $this->instanceId($service);
         if ($id === null) {
             return [];
         }
 
-        $snapshot = Cache::remember('linode_backups_'.$id, now()->addMinutes(2), function () use ($server, $id) {
+        $key = 'linode_backups_'.$id;
+        if (! $refresh) {
+            $snapshot = Cache::get($key, []);
+
+            return is_array($snapshot) ? $snapshot : [];
+        }
+
+        $snapshot = Cache::remember($key, now()->addMinutes(2), function () use ($server, $id) {
             $result = $this->client($server, 10)->get("linode/instances/{$id}/backups");
             $current = $result['ok'] ? ($result['data']['snapshot']['current'] ?? null) : null;
 
@@ -2290,41 +2448,50 @@ final class LinodeModule extends AbstractServerModule implements
      */
     private function billTransferOverage(Service $service, array $transfer, float $quotaGb): void
     {
-        $cfg = $this->productConfig($service);
-        if ($quotaGb <= 0 || ! $this->optionBool($cfg, 'linode_overage_enabled', false)) {
-            return;
-        }
-
-        $rateGb = $this->egressRateGb($service);
-        if ($rateGb <= 0) {
-            return;
-        }
-
-        $usedGb = ((float) ($transfer['used'] ?? 0)) / 1073741824;
-
-        $data = $this->getModuleData($service);
-        $seenGb = (float) ($data['linode_transfer_seen_gb'] ?? 0);
-        $billedGb = (float) ($data['linode_transfer_billed_gb'] ?? 0);
-
-        // The transfer allowance resets every period: used drops.
-        if ($usedGb < $seenGb) {
-            $this->raiseOverageCharge($service, max(0.0, $seenGb - $quotaGb) - $billedGb);
-            $billedGb = 0.0;
-        }
-
-        $overageGb = max(0.0, $usedGb - $quotaGb);
-
-        if (($overageGb - $billedGb) * $rateGb >= self::OVERAGE_BILL_THRESHOLD) {
-            $amount = $this->raiseOverageCharge($service, $overageGb - $billedGb);
-            if ($amount > 0) {
-                $billedGb += $amount / $rateGb;
+        DB::transaction(function () use ($service, $transfer, $quotaGb): void {
+            // Serialize polls for this service. The billable item and the
+            // updated counters commit together, so a failed insert remains
+            // eligible for a later retry and concurrent polls cannot double
+            // charge the same usage interval.
+            $locked = Service::query()->whereKey($service->getKey())->lockForUpdate()->first();
+            if (! $locked) {
+                throw new \RuntimeException('Service disappeared during transfer overage billing.');
             }
-        }
 
-        $this->setModuleData($service, [
-            'linode_transfer_seen_gb' => round($usedGb, 4),
-            'linode_transfer_billed_gb' => round($billedGb, 4),
-        ]);
+            $cfg = $this->productConfig($locked);
+            if ($quotaGb <= 0 || ! $this->optionBool($cfg, 'linode_overage_enabled', false)) {
+                return;
+            }
+
+            $rateGb = $this->egressRateGb($locked);
+            if ($rateGb <= 0) {
+                return;
+            }
+
+            $usedGb = ((float) ($transfer['used'] ?? 0)) / 1073741824;
+            $data = $this->getModuleData($locked);
+            $seenGb = (float) ($data['linode_transfer_seen_gb'] ?? 0);
+            $billedGb = (float) ($data['linode_transfer_billed_gb'] ?? 0);
+
+            // The transfer allowance resets every period: used drops.
+            if ($usedGb < $seenGb) {
+                $this->raiseOverageCharge($locked, max(0.0, $seenGb - $quotaGb) - $billedGb);
+                $billedGb = 0.0;
+            }
+
+            $overageGb = max(0.0, $usedGb - $quotaGb);
+            if (($overageGb - $billedGb) * $rateGb >= self::OVERAGE_BILL_THRESHOLD) {
+                $amount = $this->raiseOverageCharge($locked, $overageGb - $billedGb);
+                if ($amount > 0) {
+                    $billedGb += $amount / $rateGb;
+                }
+            }
+
+            $this->setModuleData($locked, [
+                'linode_transfer_seen_gb' => round($usedGb, 4),
+                'linode_transfer_billed_gb' => round($billedGb, 4),
+            ]);
+        });
     }
 
     /** One PNLCS charge for an amount of overage; returns what was billed. */
@@ -2337,23 +2504,17 @@ final class LinodeModule extends AbstractServerModule implements
             return 0.0;
         }
 
-        try {
-            BillableItem::create([
-                'client_id' => $service->client_id,
-                'description' => sprintf(
-                    'Transfer overage: %s GB @ $%s/GB - %s',
-                    rtrim(rtrim(number_format($gb, 2, '.', ''), '0'), '.'),
-                    rtrim(rtrim(number_format($rateGb, 4, '.', ''), '0'), '.'),
-                    $service->domain ?: '#'.$service->id
-                ),
-                'amount' => $amount,
-                'due_date' => now()->toDateString(),
-            ]);
-        } catch (\Throwable $e) {
-            Log::error('Linode transfer overage charge failed', ['service_id' => $service->id, 'reason' => $e->getMessage()]);
-
-            return 0.0;
-        }
+        BillableItem::create([
+            'client_id' => $service->client_id,
+            'description' => sprintf(
+                'Transfer overage: %s GB @ $%s/GB - %s',
+                rtrim(rtrim(number_format($gb, 2, '.', ''), '0'), '.'),
+                rtrim(rtrim(number_format($rateGb, 4, '.', ''), '0'), '.'),
+                $service->domain ?: '#'.$service->id
+            ),
+            'amount' => $amount,
+            'due_date' => now()->toDateString(),
+        ]);
 
         return $amount;
     }
