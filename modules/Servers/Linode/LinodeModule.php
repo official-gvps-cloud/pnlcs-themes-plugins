@@ -537,6 +537,7 @@ final class LinodeModule extends AbstractServerModule implements
 
         $service->update(['status' => 'suspended', 'suspension_date' => now(), 'suspension_reason' => $reason]);
         $this->setModuleData($service, ['linode_status' => 'shutting_down']);
+        $this->forgetActivity($id);
 
         return $this->ok($service, 'Instance shut down (suspended).');
     }
@@ -570,6 +571,7 @@ final class LinodeModule extends AbstractServerModule implements
 
         $service->update(['status' => 'active', 'suspension_date' => null, 'suspension_reason' => null]);
         $this->setModuleData($service, ['linode_status' => 'booting']);
+        $this->forgetActivity($id);
 
         return $this->ok($service, 'Instance booted (unsuspended).');
     }
@@ -682,6 +684,7 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         $this->setModuleData($service, ['linode_type' => $type]);
+        $this->forgetActivity($id);
 
         return $this->ok($service, 'Instance resize started.');
     }
@@ -873,6 +876,13 @@ final class LinodeModule extends AbstractServerModule implements
             return [];
         }
 
+        // The platform's hourly poll calls this method for a module that
+        // declares a usage provider - it never calls usageUpdate() then, so
+        // the record sync, activity/snapshot warming and transfer billing
+        // have to ride along here. The guard keeps the live-usage endpoint
+        // (same method, once per page view) from repeating that work.
+        $this->refreshHourlyState($service, $server, $instance, $transfer, $stats);
+
         $specs = $instance['ok'] ? (array) ($instance['data']['specs'] ?? []) : [];
         $snapshot = [];
 
@@ -940,6 +950,74 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         return $snapshot;
+    }
+
+    /**
+     * The record-keeping usageUpdate() does for older platforms, run from the
+     * hourly poll through snapshot(): sync what the instance is, warm the
+     * activity/snapshot/catalog caches the customer card reads, and bill
+     * transfer overage. Guarded to once an hour per service, because the
+     * live-usage endpoint calls snapshot() on every page view.
+     *
+     * @param  array<string, mixed>  $instance
+     * @param  array<string, mixed>  $transfer
+     * @param  array<string, mixed>  $stats
+     */
+    private function refreshHourlyState(Service $service, Server $server, array $instance, array $transfer, array $stats): void
+    {
+        $key = 'linode_poll_'.$service->id;
+        if (Cache::has($key)) {
+            return;
+        }
+
+        try {
+            if ($instance['ok']) {
+                // Status, label, addresses, specs and the disk limit: one
+                // place writes what Linode says about the instance.
+                $this->syncInstance($service, (array) $instance['data']);
+            }
+
+            $this->recentActivity($service, $server, true);
+            $this->backupsInfo($service, $server, true);
+
+            $catalogKey = 'linode_poll_catalog_'.$server->id;
+            if (! Cache::has($catalogKey)) {
+                $this->warmCardCatalog($server);
+                Cache::put($catalogKey, true, now()->addMinutes(55));
+            }
+
+            if ($transfer['ok']) {
+                $quotaGb = (float) ($transfer['data']['quota'] ?? 0);
+                if ($quotaGb <= 0) {
+                    // Some accounts pool transfer and report no per-instance
+                    // quota; the plan's included transfer is the allowance.
+                    $quotaGb = (float) ($instance['data']['specs']['transfer'] ?? 0);
+                }
+
+                $this->setModuleData($service, ['linode_transfer_billable' => (int) ($transfer['data']['billable'] ?? 0)]);
+
+                try {
+                    $this->billTransferOverage($service, $transfer['data'], $quotaGb);
+                } catch (\Throwable $e) {
+                    Log::error('Linode transfer overage update failed', ['service_id' => $service->id, 'reason' => $e->getMessage()]);
+                }
+            }
+
+            // A stats body without the io series leaves both I/O tiles blank;
+            // one line here says why instead of the page showing "—" with no
+            // trace anywhere.
+            if ($stats['ok']) {
+                $body = (array) $stats['data'];
+                $statsBody = is_array($body['data'] ?? null) ? $body['data'] : $body;
+                if (! isset($statsBody['io']) || ! is_array($statsBody['io'])) {
+                    Log::warning('Linode stats response has no io series', ['service_id' => $service->id, 'keys' => array_keys($statsBody)]);
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Linode hourly state refresh failed', ['service_id' => $service->id, 'reason' => $e->getMessage()]);
+        }
+
+        Cache::put($key, true, now()->addMinutes(55));
     }
 
     // ─────────────────────────── staff service page ───────────────────────────
@@ -1139,7 +1217,7 @@ final class LinodeModule extends AbstractServerModule implements
         // Freeze the card's actions until the next refresh reports the real
         // status: a second snapshot or a reboot during one is refused anyway.
         $this->setModuleData($service, ['linode_status' => 'snapshotting']);
-        Cache::forget('linode_backups_'.$id);
+        $this->forgetActivity($id);
 
         return $this->ok($service, 'Snapshot '.$label.' started. It replaces any previous snapshot.');
     }
@@ -1313,7 +1391,7 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         $this->setModuleData($service, ['linode_status' => 'rebooting']);
-        Cache::forget('linode_backups_'.$id);
+        $this->forgetActivity($id);
 
         return $this->ok($service, 'Backup from '.($available[$requested] ?: 'the selected date').' is being restored. The server reboots when it finishes.');
     }
@@ -1392,6 +1470,7 @@ final class LinodeModule extends AbstractServerModule implements
         $service->password = $password;
         $service->save();
         $this->setModuleData($service, ['linode_status' => 'rebuilding', 'linode_image' => $image]);
+        $this->forgetActivity($id);
 
         $this->sendRebuildEmail($service, $image, $password);
 
@@ -2220,6 +2299,10 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->fail(ucfirst($action).' failed: '.$result['error'], $this->errorCodeFor($result), $this->isRetryableStatus($result['status']), $result['retry_after'] ?? null);
         }
 
+        // The action is what the customer just did: the next visit to the
+        // activity page must not show the hour-old list.
+        $this->forgetActivity($id);
+
         $this->setModuleData($service, ['linode_status' => $action === 'boot' ? 'booting' : ($action === 'reboot' ? 'rebooting' : 'shutting_down')]);
 
         return $this->ok($service, $successMessage);
@@ -2458,6 +2541,11 @@ final class LinodeModule extends AbstractServerModule implements
             return is_array($rows) ? $rows : [];
         }
 
+        // Cache::remember returns the stored entry without running the
+        // closure, so a refresh has to drop the key first or it read stale
+        // rows for the full two hours.
+        Cache::forget($key);
+
         $rows = Cache::remember($key, now()->addHours(2), function () use ($server, $id) {
             $result = $this->client($server, 10)->get('account/events', ['page_size' => 100]);
             if (! $result['ok']) {
@@ -2488,6 +2576,18 @@ final class LinodeModule extends AbstractServerModule implements
     }
 
     /**
+     * Drop what the card reads after an action that changes it. The next
+     * page view shows the empty state until the poll or a refresh warms the
+     * keys again, which is cheaper than waiting on the API inside boot,
+     * snapshot and restore.
+     */
+    private function forgetActivity(int $id): void
+    {
+        Cache::forget('linode_events_'.$id);
+        Cache::forget('linode_backups_'.$id);
+    }
+
+    /**
      * The backups on file for the instance - automatic and manual - for the
      * snapshots panel. Cached like the activity; an empty structure when
      * backups are off or the call fails.
@@ -2509,6 +2609,10 @@ final class LinodeModule extends AbstractServerModule implements
 
             return is_array($cached) ? $cached + $empty : $empty;
         }
+
+        // Same as the activity cache: a refresh must drop the stored entry,
+        // because Cache::remember would otherwise return it untouched.
+        Cache::forget($key);
 
         $info = Cache::remember($key, now()->addHours(2), function () use ($server, $id) {
             $result = $this->client($server, 10)->get("linode/instances/{$id}/backups");

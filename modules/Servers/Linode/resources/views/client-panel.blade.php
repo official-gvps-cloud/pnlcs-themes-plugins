@@ -126,6 +126,22 @@
     #vps-panel > .sv-panel{margin-bottom:22px}
     .vps-chip{width:30px;height:30px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font-size:15px;flex:0 0 auto}
     .vps-ph{display:flex;align-items:center;gap:10px}
+    /* Access & DNS: labelled blocks, a real column layout for the interface
+       details, and copy buttons beside each address. */
+    .vps-block{padding:14px 20px 12px;border-top:1px solid var(--border)}
+    .sv-ph + .vps-block{border-top:none}
+    .vps-block-title{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px}
+    .vps-inline{display:inline-flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap;min-width:0}
+    .vps-copy{padding:2px 10px;font-size:12px;line-height:1.4}
+    .vps-net{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.8fr) minmax(0,1fr);border:1px solid var(--border);border-radius:10px;overflow:hidden;margin:10px 0 2px}
+    .vps-net>div{padding:8px 12px;border-bottom:1px solid var(--border);font-size:12.5px;font-weight:600;min-width:0;overflow-wrap:anywhere}
+    .vps-net>div:nth-last-child(-n+3){border-bottom:none}
+    .vps-net-h{background:var(--bg);font-size:10.5px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+    .vps-ssh{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 2px}
+    .vps-ssh .sv-code{overflow-wrap:anywhere}
+    .vps-rdns-addr{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+    .vps-badge{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;background:var(--bg);border:1px solid var(--border);color:var(--muted);padding:2px 8px;border-radius:999px}
+    @media (max-width: 700px){.vps-net{grid-template-columns:1fr}.vps-net-h{display:none}}
     @media (max-width: 900px){.vps-server{height:auto}}
 </style>
 
@@ -217,64 +233,102 @@
 @if($section === 'access')
 <div class="sv-panel">
     <div class="sv-ph vps-ph"><span class="vps-chip" style="background:rgba(99,102,241,.13);color:#6366f1"><i class="ri-global-line"></i></span>Access &amp; DNS</div>
-    <ul class="sv-dl">
-        <li><span class="k">Primary IPv4</span><span class="v"><span class="sv-code">{{ $ipv4 !== '' ? $ipv4 : 'pending' }}</span></span></li>
-        @if(!empty($data['linode_ipv6']))
-        <li><span class="k">IPv6</span><span class="v"><span class="sv-code">{{ $data['linode_ipv6'] }}</span></span></li>
-        @endif
-        @if($privateIpv4 !== '')
-        <li><span class="k">Private IPv4</span><span class="v"><span class="sv-code">{{ $privateIpv4 }}</span></span></li>
-        @endif
-        @if($sshCommand !== '')
-        <li>
-            <span class="k">SSH</span>
-            <span class="v" style="display:flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
-                <span class="sv-code">{{ $sshCommand }}</span>
-                <button type="button" class="btn btn-default btn-sm" data-copy="{{ $sshCommand }}" onclick="pnlcsCopy(this)">Copy</button>
-            </span>
-        </li>
-        @endif
-    </ul>
 
-    {{-- Interface details the customer needs to configure networking. They
-         come from the synced IP list, so they appear once the instance has
-         been read. --}}
+    {{-- The addresses the server answers on, each copyable on its own. --}}
+    <div class="vps-block">
+        <div class="vps-block-title">Addresses</div>
+        <ul class="sv-dl">
+            <li>
+                <span class="k">Primary IPv4</span>
+                <span class="v vps-inline">
+                    <span class="sv-code">{{ $ipv4 !== '' ? $ipv4 : 'pending' }}</span>
+                    @if($ipv4 !== '')
+                    <button type="button" class="btn btn-default btn-sm vps-copy" data-copy="{{ $ipv4 }}" onclick="pnlcsCopy(this)" aria-label="Copy primary IPv4 address">Copy</button>
+                    @endif
+                </span>
+            </li>
+            @if(!empty($data['linode_ipv6']))
+            <li>
+                <span class="k">IPv6</span>
+                <span class="v vps-inline">
+                    <span class="sv-code">{{ $data['linode_ipv6'] }}</span>
+                    <button type="button" class="btn btn-default btn-sm vps-copy" data-copy="{{ $data['linode_ipv6'] }}" onclick="pnlcsCopy(this)" aria-label="Copy IPv6 address">Copy</button>
+                </span>
+            </li>
+            @endif
+            @if($privateIpv4 !== '')
+            <li>
+                <span class="k">Private IPv4</span>
+                <span class="v vps-inline">
+                    <span class="sv-code">{{ $privateIpv4 }}</span>
+                    <button type="button" class="btn btn-default btn-sm vps-copy" data-copy="{{ $privateIpv4 }}" onclick="pnlcsCopy(this)" aria-label="Copy private IPv4 address">Copy</button>
+                </span>
+            </li>
+            @endif
+        </ul>
+    </div>
+
+    {{-- What the customer needs to configure the interface, in columns so
+         the prefix, mask and gateway are not buried in muted text. --}}
     @php($networkRows = array_values(array_filter((array) ($data['linode_ips'] ?? []), fn ($ip) => is_array($ip) && (!empty($ip['gateway']) || !empty($ip['prefix']) || !empty($ip['subnet_mask'])))))
     @if($networkRows !== [])
-    <ul class="sv-dl">
-        @foreach($networkRows as $ip)
-        <li>
-            <span class="k"><span class="sv-code">{{ $ip['address'] }}</span></span>
-            <span class="v">
+    <div class="vps-block">
+        <div class="vps-block-title">Network</div>
+        <div class="vps-net">
+            <div class="vps-net-h">Address</div>
+            <div class="vps-net-h">Prefix / mask</div>
+            <div class="vps-net-h">Gateway</div>
+            @foreach($networkRows as $ip)
+            <div><span class="sv-code">{{ $ip['address'] }}</span></div>
+            <div>
                 @if(!empty($ip['prefix']))
                 <span class="sv-code">/{{ (int) $ip['prefix'] }}</span>
                 @elseif(!empty($ip['subnet_mask']))
                 <span class="sv-code">{{ $ip['subnet_mask'] }}</span>
+                @else
+                <span class="text-muted">—</span>
                 @endif
                 @if(!empty($ip['subnet_mask']) && !empty($ip['prefix']))
-                <small style="color:var(--muted);">{{ $ip['subnet_mask'] }}</small>
+                <small class="text-muted" style="display:block;margin-top:2px;">{{ $ip['subnet_mask'] }}</small>
                 @endif
+            </div>
+            <div>
                 @if(!empty($ip['gateway']))
-                <small style="color:var(--muted);">gateway {{ $ip['gateway'] }}</small>
+                <span class="sv-code">gateway {{ $ip['gateway'] }}</span>
+                @else
+                <span class="text-muted">—</span>
                 @endif
-            </span>
-        </li>
-        @endforeach
-    </ul>
+            </div>
+            @endforeach
+        </div>
+    </div>
     @endif
+
+    {{-- One command to get in, kept apart from the addresses. --}}
+    @if($sshCommand !== '')
+    <div class="vps-block">
+        <div class="vps-block-title">SSH</div>
+        <div class="vps-ssh">
+            <span class="sv-code">{{ $sshCommand }}</span>
+            <button type="button" class="btn btn-default btn-sm vps-copy" data-copy="{{ $sshCommand }}" onclick="pnlcsCopy(this)" aria-label="Copy SSH command">Copy</button>
+        </div>
+    </div>
+    @endif
+
+    {{-- Reverse DNS: one row per public address, with its current state. --}}
     @if(isset($actions['serverRdns']) && $ipRows !== [])
-    <div class="vps-body">
-        <div class="text-muted text-sm" style="font-weight:600;margin-bottom:6px;">Reverse DNS</div>
+    <div class="vps-block">
+        <div class="vps-block-title">Reverse DNS</div>
         @foreach($ipRows as $ip)
         @php($currentRdns = (string) ($ip['rdns'] ?? ''))
         <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRdns']) }}" class="vps-rdns">
             @csrf
             <input type="hidden" name="address" value="{{ $ip['address'] }}">
-            <span class="sv-code">{{ $ip['address'] }}</span>
+            <span class="sv-code vps-rdns-addr">{{ $ip['address'] }}</span>
             <input type="text" name="rdns" value="{{ $isDefaultRdns($currentRdns) ? '' : $currentRdns }}" placeholder="hostname.example.com" class="form-control" aria-label="Reverse DNS for {{ $ip['address'] }}">
             <button type="submit" class="btn btn-default btn-sm">Save</button>
             @if($isDefaultRdns($currentRdns))
-            <span class="text-muted text-sm">default</span>
+            <span class="vps-badge">default</span>
             @endif
         </form>
         @endforeach

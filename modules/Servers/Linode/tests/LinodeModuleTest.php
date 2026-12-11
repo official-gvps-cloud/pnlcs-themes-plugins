@@ -2290,6 +2290,209 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('Cloud VPS server', $html);
     }
 
+    // ─────────────────────────── hourly sync and activity cache ───────────────────────────
+
+    public function test_a_boot_forgets_what_the_card_reads(): void
+    {
+        $this->withInstance(status: 'offline');
+
+        Cache::put('linode_events_123', [['action' => 'Old', 'status' => '', 'created' => '']], now()->addHours(2));
+        Cache::put('linode_backups_123', ['items' => []], now()->addHours(2));
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances/123' => Http::response(['status' => 'offline'], 200),
+            'api.linode.com/v4/linode/instances/123/boot' => Http::response([], 200),
+        ]);
+
+        $this->assertTrue($this->module->serverBoot($this->service)['success']);
+
+        // The next visit to the activity page must not show the old list,
+        // and the poll/refresh warms it again.
+        $this->assertFalse(Cache::has('linode_events_123'));
+        $this->assertFalse(Cache::has('linode_backups_123'));
+    }
+
+    public function test_a_snapshot_refreshes_the_record_and_the_activity(): void
+    {
+        $this->withInstance(status: 'provisioning');
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+
+            if (str_ends_with($url, '/stats')) {
+                return Http::response(['data' => [
+                    'cpu' => [[1000, 5]],
+                    'io' => ['io' => [[1000, 12]], 'swap' => [[1000, 0]]],
+                    'netv4' => ['in' => [[1000, 8000]], 'out' => [[1000, 4000]]],
+                ]], 200);
+            }
+
+            if (str_ends_with($url, '/transfer')) {
+                return Http::response(['used' => 1073741824, 'quota' => 1000, 'billable' => 0], 200);
+            }
+
+            if (str_contains($url, '/account/events')) {
+                return Http::response(['data' => [
+                    ['action' => 'linode_boot', 'status' => 'finished', 'created' => '2026-12-10T10:00:00', 'entity' => ['type' => 'linode', 'id' => 123]],
+                ], 'page' => 1, 'pages' => 1], 200);
+            }
+
+            if (str_contains($url, '/regions') || str_contains($url, '/linode/types') || preg_match('#/images(\?|$)#', $url)) {
+                return Http::response(['data' => [], 'page' => 1, 'pages' => 1], 200);
+            }
+
+            if (str_ends_with($url, '/backups')) {
+                return Http::response(['snapshot' => ['current' => null]], 200);
+            }
+
+            return Http::response([
+                'id' => 123,
+                'label' => 'web01',
+                'status' => 'running',
+                'ipv4' => ['203.0.113.42'],
+                'specs' => ['disk' => 81920, 'memory' => 4096, 'vcpus' => 2, 'transfer' => 4000],
+            ], 200);
+        });
+
+        $snapshot = $this->module->snapshot($this->service);
+
+        // The poller calls snapshot() for a module with a usage provider -
+        // it never calls usageUpdate() - so the record and the caches the
+        // customer card reads are refreshed here.
+        $this->assertSame(12.0, $snapshot['disk_io']['used']);
+        $this->assertSame(0.0, $snapshot['swap']['used']);
+
+        $this->service->refresh();
+        $this->assertSame('running', $this->service->module_data['linode_status']);
+        $this->assertSame(81920, $this->service->disk_limit);
+
+        $this->assertTrue(Cache::has('linode_events_123'));
+        $events = Cache::get('linode_events_123');
+        $this->assertSame('Server boot', $events[0]['action']);
+    }
+
+    public function test_the_hourly_bookkeeping_is_not_repeated_on_every_page_view(): void
+    {
+        $this->withInstance(status: 'running');
+
+        $events = 0;
+        Http::fake(function ($request) use (&$events) {
+            $url = $request->url();
+
+            if (str_contains($url, '/account/events')) {
+                $events++;
+
+                return Http::response(['data' => [], 'page' => 1, 'pages' => 1], 200);
+            }
+            if (str_ends_with($url, '/backups')) {
+                return Http::response([], 200);
+            }
+            if (str_ends_with($url, '/stats')) {
+                return Http::response(['data' => ['cpu' => [], 'io' => ['io' => [], 'swap' => []]]], 200);
+            }
+            if (str_ends_with($url, '/transfer')) {
+                return Http::response(['used' => 0, 'quota' => 1000, 'billable' => 0], 200);
+            }
+            if (str_contains($url, '/regions') || str_contains($url, '/linode/types') || preg_match('#/images(\?|$)#', $url)) {
+                return Http::response(['data' => [], 'page' => 1, 'pages' => 1], 200);
+            }
+
+            return Http::response(['id' => 123, 'status' => 'running', 'specs' => ['disk' => 1024]], 200);
+        });
+
+        // Two page views in one hour: the activity is read from the cache
+        // the first call warmed, not fetched again.
+        $this->module->snapshot($this->service);
+        $this->module->snapshot($this->service);
+
+        $this->assertSame(1, $events);
+    }
+
+    public function test_a_stats_body_without_io_keeps_the_tiles_waiting(): void
+    {
+        $this->withInstance();
+
+        Http::fake(function ($request) {
+            if (str_ends_with($request->url(), '/stats')) {
+                return Http::response(['data' => [
+                    'cpu' => [[1000, 5]],
+                    'netv4' => ['in' => [], 'out' => []],
+                ]], 200);
+            }
+
+            if (str_ends_with($request->url(), '/transfer')) {
+                return Http::response(['used' => 0, 'quota' => 0, 'billable' => 0], 200);
+            }
+
+            return Http::response(['id' => 123, 'status' => 'running', 'specs' => ['disk' => 1024, 'transfer' => 1000]], 200);
+        });
+
+        $snapshot = $this->module->snapshot($this->service);
+
+        // The keys are still there (the strip keeps the tiles) with no value.
+        $this->assertArrayHasKey('disk_io', $snapshot);
+        $this->assertNull($snapshot['disk_io']['used']);
+        $this->assertArrayHasKey('swap', $snapshot);
+        $this->assertNull($snapshot['swap']['used']);
+    }
+
+    public function test_an_idle_swap_reading_is_zero_not_blank(): void
+    {
+        $this->withInstance();
+
+        Http::fake(function ($request) {
+            if (str_ends_with($request->url(), '/stats')) {
+                return Http::response(['data' => [
+                    'cpu' => [[1000, 5]],
+                    'io' => ['io' => [[1000, 12.5]], 'swap' => [[1000, 0]]],
+                    'netv4' => ['in' => [], 'out' => []],
+                ]], 200);
+            }
+
+            if (str_ends_with($request->url(), '/transfer')) {
+                return Http::response(['used' => 0, 'quota' => 0, 'billable' => 0], 200);
+            }
+
+            return Http::response(['id' => 123, 'status' => 'running', 'specs' => ['disk' => 1024, 'transfer' => 1000]], 200);
+        });
+
+        $snapshot = $this->module->snapshot($this->service);
+
+        // Swap not in use is a real reading of 0, not a missing value.
+        $this->assertSame(0.0, $snapshot['swap']['used']);
+        $this->assertSame(12.5, $snapshot['disk_io']['used']);
+    }
+
+    public function test_the_access_page_keeps_the_addresses_copyable_and_the_network_in_columns(): void
+    {
+        $this->withInstance(status: 'running', data: [
+            'linode_ipv4' => '203.0.113.42',
+            'linode_ipv6' => '2600:3c04::1/128',
+            'linode_private_ipv4' => '192.168.130.10',
+            'linode_ips' => [
+                ['address' => '203.0.113.42', 'type' => 'ipv4', 'public' => true, 'rdns' => '',
+                 'gateway' => '203.0.113.1', 'prefix' => 24, 'subnet_mask' => '255.255.255.0'],
+            ],
+        ]);
+        $this->service->update(['status' => 'active']);
+
+        $access = $this->renderClient('access');
+
+        // Each address has its own copy button.
+        $this->assertStringContainsString('aria-label="Copy primary IPv4 address"', $access);
+        $this->assertStringContainsString('aria-label="Copy private IPv4 address"', $access);
+        $this->assertStringContainsString('aria-label="Copy SSH command"', $access);
+
+        // The interface details are a labelled column layout, not muted text.
+        $this->assertStringContainsString('vps-block-title">Network', $access);
+        $this->assertStringContainsString('vps-net-h">Prefix / mask', $access);
+        $this->assertStringContainsString('gateway 203.0.113.1', $access);
+        $this->assertStringContainsString('255.255.255.0', $access);
+
+        // Reverse DNS is grouped under its own heading.
+        $this->assertStringContainsString('vps-block-title">Reverse DNS', $access);
+    }
+
     // ─────────────────────────── helpers ───────────────────────────
 
     /**

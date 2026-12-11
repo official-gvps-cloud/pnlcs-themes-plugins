@@ -2,7 +2,7 @@
 
 Sell and provision Linode compute instances from PNLCS: create, suspend, unsuspend, terminate, resize, reset the root password, power control and backup snapshots from the service pages, plus usage metrics and a client-area instance card. The module is built on the PNLCS module platform: the server form, credentials, product card, panels and usage tiles are declared by the module itself, so nothing in the PNLCS core is edited.
 
-Version 1.12.2 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1`, `panel@1`, `retry@1`) · PHP 8.4
+Version 1.12.6 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1`, `panel@1`, `retry@1`) · PHP 8.4
 
 ## Contents
 
@@ -171,9 +171,9 @@ The service page shows live tiles fed by PNLCS's usage endpoint (`livePayload` �
 - **Disk I/O** and **Swap**: counters from the `/stats` `io.io` and `io.swap` series. Linode reports disk activity as a rate (blocks/s), never filesystem space in use, so there is deliberately no "disk used" number; the plan's disk allocation is listed as the allowance in the usage card.
 - **Monthly transfer**: from `/transfer` (used bytes, quota in GB; the plan's included transfer is the quota when the account pools it). The hourly poll keeps the prorated allowance in the services table.
 
-Every declared metric is returned even when Linode has no reading. A newly created instance has no readings for about 15 minutes, and the tiles show "—" until then.
+Every declared metric is returned even when Linode has no reading. A newly created instance has no readings for about 15 minutes, and the tiles show "—" until then. Swap I/O at `0` is a real reading (swap not in use), not a missing one.
 
-The hourly poll (`pnlcs:usage-polling`) feeds the transfer and billing columns and the staff strip; the live endpoint feeds the tiles each time the page opens.
+The hourly poll (`pnlcs:usage-polling`) feeds the transfer and billing columns and the staff strip; the live endpoint feeds the tiles each time the page opens. Because the module declares a usage provider, PNLCS calls `snapshot()` per active service instead of `usageUpdate()` — so the record sync (status, addresses, specs, disk limit), the activity/snapshot/catalog cache warm and the transfer-overage billing ride along in `snapshot()`, guarded to once an hour per service. A response without an `io` series leaves a warning in the log (`Linode stats response has no io series`) rather than two permanently blank tiles.
 
 ## Transfer overage and usage
 
@@ -201,7 +201,7 @@ A Linode instance card (status, region, plan, image, public and private IPs, cre
 PNLCS's own panel design (`sv-*` classes, like the Panelica hosting page):
 
 - **Overview**: the **Server** card full height beside **Usage & billing** (transfer used/left, allowance bar with an 80/90/100% warning, the plan's allowances) and a **Manage** card whose buttons open each section.
-- **Sub-pages**: each section is its own page via `?vps_section=...` on the same service page, with a back link: **Access & DNS** (IPv4/IPv6, the private IPv4 when one is assigned, each address's prefix/mask and gateway once synced, copyable SSH command, per-IP reverse DNS), **Controls** (power, hostname, root password), **Snapshots** (every backup on file - automatic and manual - with a picker to restore any available one; a snapshot in progress freezes the card's actions), **Reinstall** and **Recent activity** (with an empty state).
+- **Sub-pages**: each section is its own page via `?vps_section=...` on the same service page, with a back link: **Access & DNS** (three labelled blocks — addresses with a copy button each, a Network table for prefix/mask/gateway once synced, and grouped per-IP reverse DNS), **Controls** (power, hostname, root password), **Snapshots** (every backup on file - automatic and manual - with a picker to restore any available one; a snapshot in progress freezes the card's actions), **Reinstall** and **Recent activity** (with an empty state; refreshed hourly by the poll and right after a power, snapshot, restore or resize action).
 - The cards use themed icon chips, with 22px spacing between stacked cards.
 - The server record's hostname and address are hidden via `servicePageHides()` - they are the Linode API endpoint, `api.linode.com`, not the customer's machine. The instance's own details are shown instead.
 - There is no "Open in Linode" link for customers: Cloud Manager belongs to the operator's Linode account, not theirs.
@@ -217,9 +217,16 @@ cd modules/Servers/Linode
 ../../../vendor/bin/phpunit -c phpunit.xml
 ```
 
-The suite has about 90 test methods. `phpunit.xml` bootstraps the PNLCS install's `vendor/autoload.php`, sets `APP_ENV=testing` and an in-memory SQLite database, and every HTTP call is faked, so no API token is needed.
+The suite has about 106 test methods. `phpunit.xml` bootstraps the PNLCS install's `vendor/autoload.php`, sets `APP_ENV=testing` and an in-memory SQLite database, and every HTTP call is faked, so no API token is needed.
 
 ## Version and changelog
+
+**1.12.6**
+
+- Fixed the activity and snapshot caches never refreshing: `Cache::remember` now drops the key first when a refresh is asked for, and power, snapshot, restore, reinstall, resize, suspend and unsuspend forget both keys so the next page view is current.
+- Restored the hourly bookkeeping the platform skips for a module with a usage provider: `snapshot()` now syncs the record, warms the activity/snapshot/catalog caches and bills transfer overage once an hour per service.
+- Disk I/O and Swap I/O: a missing `io` series is logged, idle swap reads as `0` (not blank), and both keys are always returned so the tiles stay put.
+- Access & DNS rebuilt as labelled blocks: copy buttons per address, a Network table for prefix/mask/gateway, and grouped reverse DNS.
 
 **1.12.2**
 
