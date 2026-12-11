@@ -50,6 +50,7 @@ encrypts at rest. It is never written to logs or invoices. Scopes:
 |---|---|---|
 | Linodes | Read/Write | Create, boot, shut down, delete, resize, reset password, snapshots |
 | Account | Read only | Connection test |
+| Events | Read only | The recent-activity panel on the customer's page (optional: without it the panel is empty) |
 | Images | Read only | Image list in the product form (only if you use it) |
 
 ## Product settings
@@ -222,16 +223,7 @@ your retention period.
 - **Staff** page: a Linode instance card (status, region, plan, image, IPs,
   created, Cloud Manager link) plus boot/shutdown/reboot/snapshot and
   status-refresh buttons in Module Actions.
-- **Client** page: a grid of separate cards - **Server** (status, hostname,
-  instance id, username, region, image, created, specs), **Usage & billing**
-  (transfer used against the allowance, overage, usage bar), **Access & DNS**
-  (IPv4/IPv6, a copyable SSH command, per-IP reverse DNS), **Controls** (power,
-  hostname change, root password reset) and **Snapshots** / **Reinstall**
-  (manual snapshot, restore latest, reinstall behind a confirmation) - each
-  control offered only where it applies, with confirmations and a typed
-  server-name confirmation for the destructive ones. The reinstall form picks
-  the operating system from the allowed Linode images. Disk/transfer usage
-  tiles come from the module's usage provider.
+- **Client** page: PNLCS's own panel design (`sv-*` classes, like the Panelica hosting page) in separate cards - **Server** (status, hostname, id, region, image, created, specs), **Usage & billing** (transfer used/left, allowance bar with an 80/90/100% warning, plan allowances), **Access & DNS** (IPv4/IPv6, copyable SSH command, per-IP reverse DNS), **Controls** (power, hostname change, root password reset), **Snapshots** (latest snapshot details, take/restore) and **Reinstall**, plus **Recent activity** from the account's event log. CPU and network in/out are live tiles; the plan's RAM/disk are allowances because the API reports no in-use figures.
 - The customer's page does **not** show the server record's hostname or
   address (that is the Linode API endpoint, `api.linode.com`, not the
   customer's machine): the module hides PNLCS's Server Information panel

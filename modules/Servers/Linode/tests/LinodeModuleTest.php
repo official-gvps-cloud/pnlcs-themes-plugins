@@ -130,7 +130,7 @@ class LinodeModuleTest extends BaseTestCase
     {
         $metrics = collect($this->module->metrics());
 
-        $this->assertSame(['cpu', 'disk', 'bandwidth'], $metrics->pluck('key')->all());
+        $this->assertSame(['cpu', 'disk', 'bandwidth', 'network_in', 'network_out'], $metrics->pluck('key')->all());
         $this->assertSame('disk_limit', $metrics->firstWhere('key', 'disk')['legacy_limit']);
         $this->assertSame('bw_usage', $metrics->firstWhere('key', 'bandwidth')['legacy_used']);
     }
@@ -1336,8 +1336,61 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('ssh root@203.0.113.42', $html);
         $this->assertStringContainsString('pnlcsCopy', $html);
 
-        // Details and management sit side by side (stacks when narrow).
-        $this->assertStringContainsString('grid-template-columns', $html);
+        // PNLCS's own grid, not a custom layout.
+        $this->assertStringContainsString('sv-g2', $html);
+    }
+
+    public function test_the_activity_and_snapshot_details_come_from_the_api(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->service->update(['status' => 'active']);
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+
+            if (str_contains($url, '/account/events')) {
+                return Http::response(['data' => [
+                    ['action' => 'linode_boot', 'status' => 'finished', 'created' => '2026-12-10T10:00:00', 'entity' => ['type' => 'linode', 'id' => 123]],
+                    ['action' => 'linode_reboot', 'status' => 'failed', 'created' => '2026-12-10T11:00:00', 'entity' => ['type' => 'linode', 'id' => 123]],
+                    // Another customer's instance is not shown.
+                    ['action' => 'linode_shutdown', 'status' => 'finished', 'created' => '2026-12-10T12:00:00', 'entity' => ['type' => 'linode', 'id' => 999]],
+                ], 'page' => 1, 'pages' => 1], 200);
+            }
+
+            if (str_ends_with($url, '/backups')) {
+                return Http::response(['snapshot' => ['current' => [
+                    'id' => 5, 'label' => 'gvps-20261210-1000', 'created' => '2026-12-10T10:00:00', 'available' => true,
+                ]]], 200);
+            }
+
+            return Http::response([], 200);
+        });
+
+        $html = (string) $this->module->clientAreaPanel($this->service);
+
+        $this->assertStringContainsString('Recent activity', $html);
+        $this->assertStringContainsString('Server boot', $html);
+        // A failed action is marked; a finished one is not.
+        $this->assertStringContainsString('Server reboot', $html);
+        $this->assertStringContainsString('Failed', $html);
+        // The other instance's shutdown event is not shown.
+        $this->assertStringNotContainsString('Server shutdown', $html);
+
+        $this->assertStringContainsString('gvps-20261210-1000', $html);
+        $this->assertStringContainsString('Restorable', $html);
+    }
+
+    public function test_the_transfer_summary_warns_as_the_allowance_runs_out(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->service->update(['bw_usage' => 1800, 'bw_limit' => 2000]);
+
+        $html = (string) $this->module->clientAreaPanel($this->service);
+
+        $this->assertStringContainsString('90%', $html);
+        $this->assertStringContainsString('Transfer left', $html);
+        $this->assertStringContainsString('200 MB', $html);
+        $this->assertStringContainsString('only', $html);
     }
 
     // ─────────────────────────── reverse DNS ───────────────────────────
@@ -1451,15 +1504,15 @@ class LinodeModuleTest extends BaseTestCase
 
         $html = (string) $this->module->clientAreaPanel($this->service);
 
-        foreach (['Cloud VPS server', 'Access &amp; DNS', 'Controls', 'Snapshots', 'Reinstall'] as $heading) {
+        foreach (['Cloud VPS server', 'Usage &amp; billing', 'Access &amp; DNS', 'Controls', 'Snapshots', 'Reinstall'] as $heading) {
             $this->assertStringContainsString($heading, $html);
         }
 
-        // Exactly two columns on a wide screen, and the destructive actions
-        // are their own cards rather than a collapsed details block.
-        $this->assertStringContainsString('class="vps-cards"', $html);
-        $this->assertStringContainsString('grid-template-columns:repeat(2,minmax(0,1fr))', $html);
-        $this->assertStringNotContainsString('<details', $html);
+        // PNLCS's own client-page design: sv-g2 grid of sv-panel cards, the
+        // same language as the Panelica hosting panels.
+        $this->assertStringContainsString('class="sv-g2"', $html);
+        $this->assertSame(6, substr_count($html, 'class="sv-panel"'));
+        $this->assertStringContainsString('<div class="sv-ph">', $html);
     }
 
     public function test_account_on_server_answers_true_false_or_unknown(): void
@@ -1506,7 +1559,11 @@ class LinodeModuleTest extends BaseTestCase
             $url = $request->url();
 
             if (str_ends_with($url, '/stats')) {
-                return Http::response(['cpu' => [[1000, 5.5], [2000, 12.5]]], 200);
+                return Http::response([
+                    'cpu' => [[1000, 5.5], [2000, 12.5]],
+                    'netv4' => ['in' => [[2000, 8000000]], 'out' => [[2000, 4000000]]],
+                    'netv6' => ['in' => [[2000, 2000000]], 'out' => [[2000, 1000000]]],
+                ], 200);
             }
 
             if (str_ends_with($url, '/transfer')) {
@@ -1522,6 +1579,10 @@ class LinodeModuleTest extends BaseTestCase
         // The latest point of the CPU series, as a percentage.
         $this->assertSame(12.5, $snapshot['cpu']['used']);
         $this->assertSame(100, $snapshot['cpu']['limit']);
+
+        // Public network throughput, both families, in kbit/s.
+        $this->assertSame(10000, $snapshot['network_in']['used']);
+        $this->assertSame(5000, $snapshot['network_out']['used']);
 
         // No per-instance quota: the plan's included transfer is the allowance.
         $this->assertSame(2000 * 1073741824, $snapshot['bandwidth']['limit']);
@@ -1651,7 +1712,7 @@ class LinodeModuleTest extends BaseTestCase
         // The customer strip draws modern tiles only for this 1.x interface;
         // the manifest UsageProvider is still the real declaration.
         $this->assertInstanceOf(\App\Contracts\ModuleUsageInterface::class, $this->module);
-        $this->assertSame(['cpu', 'disk', 'bandwidth'], array_column($this->module->usageMetrics(), 'key'));
+        $this->assertSame(['cpu', 'disk', 'bandwidth', 'network_in', 'network_out'], array_column($this->module->usageMetrics(), 'key'));
     }
 
     public function test_the_usage_card_shows_transfer_and_overage(): void

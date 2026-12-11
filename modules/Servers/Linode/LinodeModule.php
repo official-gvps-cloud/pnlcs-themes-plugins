@@ -737,6 +737,8 @@ final class LinodeModule extends AbstractServerModule implements
             ['key' => 'cpu', 'label' => 'CPU', 'unit' => 'percent', 'icon' => 'fa-microchip', 'icon_client' => 'ri-cpu-line', 'order' => 0],
             ['key' => 'disk', 'label' => 'Disk', 'unit' => 'bytes', 'icon' => 'fa-hard-drive', 'icon_client' => 'ri-hard-drive-2-line', 'order' => 1, 'legacy_used' => 'disk_usage', 'legacy_limit' => 'disk_limit'],
             ['key' => 'bandwidth', 'label' => 'Monthly transfer', 'unit' => 'bytes', 'icon' => 'fa-exchange-alt', 'icon_client' => 'ri-exchange-line', 'order' => 2, 'legacy_used' => 'bw_usage', 'legacy_limit' => 'bw_limit'],
+            ['key' => 'network_in', 'label' => 'Network in (kbit/s)', 'unit' => 'count', 'icon' => 'fa-arrow-down', 'icon_client' => 'ri-arrow-down-line', 'order' => 3],
+            ['key' => 'network_out', 'label' => 'Network out (kbit/s)', 'unit' => 'count', 'icon' => 'fa-arrow-up', 'icon_client' => 'ri-arrow-up-line', 'order' => 4],
         ];
     }
 
@@ -807,11 +809,21 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         if ($stats['ok']) {
-            // The latest reading of Linode's 24-hour CPU series, in percent.
+            // The latest reading of Linode's 24-hour series, in percent.
             $series = (array) ($stats['data']['cpu'] ?? []);
             $last = $series !== [] ? end($series) : null;
             if (is_array($last) && isset($last[1]) && is_numeric($last[1])) {
                 $snapshot['cpu'] = ['used' => round((float) $last[1], 1), 'limit' => 100];
+            }
+
+            // Public network throughput, both IP versions, in kbit/s. The
+            // platform stores whole numbers, so the finer unit is used.
+            foreach (['in' => 'network_in', 'out' => 'network_out'] as $direction => $key) {
+                $v4 = $this->latestBits($stats['data'], 'netv4', $direction);
+                $v6 = $this->latestBits($stats['data'], 'netv6', $direction);
+                if ($v4 !== null || $v6 !== null) {
+                    $snapshot[$key] = ['used' => (int) round(((float) $v4 + (float) $v6) / 1000), 'limit' => null];
+                }
             }
         }
 
@@ -957,6 +969,8 @@ final class LinodeModule extends AbstractServerModule implements
             'regions' => $catalog['regions'],
             'images' => $images,
             'currentImageToken' => $currentImageToken,
+            'activity' => $service->server !== null ? $this->recentActivity($service, $service->server) : [],
+            'snapshotInfo' => $service->server !== null ? $this->currentSnapshot($service, $service->server) : [],
         ]);
     }
 
@@ -2088,6 +2102,15 @@ final class LinodeModule extends AbstractServerModule implements
         }
     }
 
+    /** The latest bits/s reading of one stats series, or null when absent. */
+    private function latestBits(array $stats, string $family, string $direction): ?float
+    {
+        $series = (array) ($stats[$family][$direction] ?? []);
+        $last = $series !== [] ? end($series) : null;
+
+        return is_array($last) && isset($last[1]) && is_numeric($last[1]) ? (float) $last[1] : null;
+    }
+
     /**
      * The instance's addresses with their reverse DNS, as the API reports
      * them.
@@ -2142,6 +2165,93 @@ final class LinodeModule extends AbstractServerModule implements
     private function storeInstanceIps(Service $service, array $ips): void
     {
         $this->setModuleData($service, ['linode_ips' => array_values($ips)]);
+    }
+
+    /**
+     * The instance's last events, as neutral rows. The account events endpoint
+     * takes its filter in a header, so the first page is read and filtered
+     * here; two minutes of cache keeps a page view from being an API call.
+     *
+     * @return list<array{action: string, status: string, created: string}>
+     */
+    private function recentActivity(Service $service, Server $server): array
+    {
+        $id = $this->instanceId($service);
+        if ($id === null) {
+            return [];
+        }
+
+        $rows = Cache::remember('linode_events_'.$id, now()->addMinutes(2), function () use ($server, $id) {
+            $result = $this->client($server, 10)->get('account/events', ['page_size' => 100]);
+            if (! $result['ok']) {
+                return [];
+            }
+
+            $out = [];
+            foreach ((array) ($result['data']['data'] ?? []) as $event) {
+                $entity = (array) ($event['entity'] ?? []);
+                if ((string) ($entity['type'] ?? '') !== 'linode' || (int) ($entity['id'] ?? 0) !== $id) {
+                    continue;
+                }
+
+                $out[] = [
+                    'action' => $this->neutralWord((string) ($event['action'] ?? '')),
+                    'status' => $this->neutralWord((string) ($event['status'] ?? '')),
+                    'created' => (string) ($event['created'] ?? ''),
+                ];
+                if (count($out) >= 8) {
+                    break;
+                }
+            }
+
+            return $out;
+        });
+
+        return is_array($rows) ? $rows : [];
+    }
+
+    /**
+     * The current manual snapshot, for the snapshots panel. Cached like the
+     * activity; an empty array when backups are off or the call fails.
+     *
+     * @return array{label: string, created: string, available: bool}
+     */
+    private function currentSnapshot(Service $service, Server $server): array
+    {
+        $id = $this->instanceId($service);
+        if ($id === null) {
+            return [];
+        }
+
+        $snapshot = Cache::remember('linode_backups_'.$id, now()->addMinutes(2), function () use ($server, $id) {
+            $result = $this->client($server, 10)->get("linode/instances/{$id}/backups");
+            $current = $result['ok'] ? ($result['data']['snapshot']['current'] ?? null) : null;
+
+            if (! is_array($current) || empty($current['id'])) {
+                return [];
+            }
+
+            return [
+                'label' => (string) ($current['label'] ?? ''),
+                'created' => (string) ($current['created'] ?? ''),
+                'available' => (bool) ($current['available'] ?? false),
+            ];
+        });
+
+        return is_array($snapshot) ? $snapshot : [];
+    }
+
+    /**
+     * A provider word made neutral: "linode_boot" -> "Boot". The customer
+     * never sees the upstream provider in their own activity.
+     */
+    private function neutralWord(string $raw): string
+    {
+        $label = str_replace('_', ' ', $raw);
+        $label = preg_replace('/\b(?:linode|akamai)\b/i', 'server', $label) ?? $label;
+        $label = trim(preg_replace('/\s+/', ' ', $label) ?? $label);
+
+        return $label === '' ? '' : ucfirst($label);
     }
 
     /**
