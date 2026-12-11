@@ -1681,10 +1681,14 @@ class LinodeModuleTest extends BaseTestCase
             $url = $request->url();
 
             if (str_ends_with($url, '/stats')) {
+                // The endpoint's real body: the series under a data key.
                 return Http::response([
-                    'cpu' => [[1000, 5.5], [2000, 12.5]],
-                    'netv4' => ['in' => [[2000, 8000000]], 'out' => [[2000, 4000000]]],
-                    'netv6' => ['in' => [[2000, 2000000]], 'out' => [[2000, 1000000]]],
+                    'data' => [
+                        'cpu' => [[1000, 5.5], [2000, 12.5]],
+                        'netv4' => ['in' => [[2000, 8000000]], 'out' => [[2000, 4000000]]],
+                        'netv6' => ['in' => [[2000, 2000000]], 'out' => [[2000, 1000000]]],
+                    ],
+                    'title' => 'linode.com - test - day (5 min avg)',
                 ], 200);
             }
 
@@ -1710,6 +1714,40 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame(2000 * 1073741824, $snapshot['bandwidth']['limit']);
     }
 
+    public function test_the_live_snapshot_reads_the_nested_series_shape(): void
+    {
+        $this->withInstance();
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+
+            if (str_ends_with($url, '/stats')) {
+                // The documented example wraps each [timestamp, reading] pair
+                // in its own list; both shapes must give the same reading.
+                return Http::response([
+                    'data' => [
+                        'cpu' => [[[1000, 5.5]], [[2000, 12.5]]],
+                        'netv4' => ['in' => [[[2000, 8000000]]], 'out' => [[[2000, 4000000]]]],
+                        'netv6' => ['in' => [[[2000, 2000000]]], 'out' => [[[2000, 1000000]]]],
+                    ],
+                    'title' => 'linode.com - test - day (5 min avg)',
+                ], 200);
+            }
+
+            if (str_ends_with($url, '/transfer')) {
+                return Http::response(['used' => 0, 'quota' => 0, 'billable' => 0], 200);
+            }
+
+            return Http::response(['id' => 123, 'specs' => ['disk' => 1024, 'transfer' => 2000]], 200);
+        });
+
+        $snapshot = $this->module->snapshot($this->service);
+
+        $this->assertSame(12.5, $snapshot['cpu']['used']);
+        $this->assertSame(10000, $snapshot['network_in']['used']);
+        $this->assertSame(5000, $snapshot['network_out']['used']);
+    }
+
     public function test_the_live_usage_payload_is_available(): void
     {
         $this->withInstance();
@@ -1720,7 +1758,7 @@ class LinodeModuleTest extends BaseTestCase
             }
 
             if (str_ends_with($request->url(), '/stats')) {
-                return Http::response(['cpu' => [[1000, 42]]], 200);
+                return Http::response(['data' => ['cpu' => [[1000, 42]]], 'title' => 'linode.com - test - day (5 min avg)'], 200);
             }
 
             return Http::response(['id' => 123, 'specs' => ['disk' => 1024]], 200);
@@ -1970,7 +2008,7 @@ class LinodeModuleTest extends BaseTestCase
 
             if (str_ends_with($url, '/stats')) {
                 // A new instance: no readings for about 15 minutes.
-                return Http::response(['cpu' => [], 'netv4' => ['in' => [], 'out' => []], 'netv6' => ['in' => [], 'out' => []], 'title' => ''], 200);
+                return Http::response(['data' => ['cpu' => [], 'netv4' => ['in' => [], 'out' => []], 'netv6' => ['in' => [], 'out' => []]], 'title' => ''], 200);
             }
 
             if (str_ends_with($url, '/transfer')) {

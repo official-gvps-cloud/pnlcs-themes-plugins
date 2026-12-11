@@ -865,13 +865,16 @@ final class LinodeModule extends AbstractServerModule implements
         // no reading (a new instance reports no stats for ~15 minutes): the
         // customer strip redraws only what it gets, so a missing key removed
         // the tile instead of showing it as waiting.
+        // The stats endpoint's body is {data: {cpu, netv4, netv6, io}, title}:
+        // the series live one level below the response's own data key.
+        $statsBody = $stats['ok'] && is_array($stats['data']['data'] ?? null) ? $stats['data']['data'] : [];
+
         $cpu = null;
-        if ($stats['ok']) {
+        if ($statsBody !== []) {
             // The latest reading of Linode's 24-hour series, in percent.
-            $series = (array) ($stats['data']['cpu'] ?? []);
-            $last = $series !== [] ? end($series) : null;
-            if (is_array($last) && isset($last[1]) && is_numeric($last[1])) {
-                $cpu = round((float) $last[1], 1);
+            $reading = $this->lastReading((array) ($statsBody['cpu'] ?? []));
+            if ($reading !== null) {
+                $cpu = round($reading, 1);
             }
         }
         $snapshot['cpu'] = ['used' => $cpu, 'limit' => 100];
@@ -879,8 +882,8 @@ final class LinodeModule extends AbstractServerModule implements
         // Public network throughput, both IP versions, in kbit/s. The
         // platform stores whole numbers, so the finer unit is used.
         foreach (['in' => 'network_in', 'out' => 'network_out'] as $direction => $key) {
-            $v4 = $stats['ok'] ? $this->latestBits($stats['data'], 'netv4', $direction) : null;
-            $v6 = $stats['ok'] ? $this->latestBits($stats['data'], 'netv6', $direction) : null;
+            $v4 = $this->latestBits($statsBody, 'netv4', $direction);
+            $v6 = $this->latestBits($statsBody, 'netv6', $direction);
             $snapshot[$key] = [
                 'used' => $v4 !== null || $v6 !== null ? (int) round(((float) $v4 + (float) $v6) / 1000) : null,
                 'limit' => null,
@@ -2285,8 +2288,24 @@ final class LinodeModule extends AbstractServerModule implements
     /** The latest bits/s reading of one stats series, or null when absent. */
     private function latestBits(array $stats, string $family, string $direction): ?float
     {
-        $series = (array) ($stats[$family][$direction] ?? []);
+        return $this->lastReading((array) ($stats[$family][$direction] ?? []));
+    }
+
+    /**
+     * The latest reading of a stats series, or null when it has none.
+     *
+     * Linode documents the series as [timestamp, reading] pairs; the docs'
+     * example wraps each pair in one more list. One extra nesting level is
+     * unwrapped so either shape is read.
+     *
+     * @param  array<int, mixed>  $series
+     */
+    private function lastReading(array $series): ?float
+    {
         $last = $series !== [] ? end($series) : null;
+        if (is_array($last) && isset($last[0]) && is_array($last[0])) {
+            $last = end($last);
+        }
 
         return is_array($last) && isset($last[1]) && is_numeric($last[1]) ? (float) $last[1] : null;
     }

@@ -123,6 +123,11 @@
     .vps-body{padding:14px 20px 16px}
     .vps-body .form-control{width:auto}
     .vps-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+    /* Subpages render one bare card per section; the core stacks its own
+       cards after it with no spacing, so the card carries the page's gap. */
+    #vps-panel > .sv-panel{margin-bottom:22px}
+    .vps-chip{width:30px;height:30px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font-size:15px;flex:0 0 auto}
+    .vps-ph{display:flex;align-items:center;gap:10px}
     @media (max-width: 900px){.vps-server{height:auto}}
 </style>
 
@@ -137,9 +142,10 @@
 
     {{-- Server: what it is, full height beside the rest. --}}
     <div class="sv-panel vps-server">
-        <div class="sv-ph" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div class="sv-ph vps-ph">
+            <span class="vps-chip" style="background:rgba(59,130,246,.14);color:#3b82f6"><i class="ri-server-line"></i></span>
             <span>{{ $brand }} server</span>
-            <span class="badge {{ $badge }}">{{ $statusLabel }}</span>
+            <span class="badge {{ $badge }}" style="margin-left:auto;">{{ $statusLabel }}</span>
         </div>
         <ul class="sv-dl">
             <li><span class="k">Hostname</span><span class="v">{{ $hostname !== '' ? $hostname : '#'.$id }}</span></li>
@@ -163,7 +169,7 @@
     <div class="vps-side">
 
         <div class="sv-panel">
-            <div class="sv-ph">Usage &amp; billing</div>
+            <div class="sv-ph vps-ph"><span class="vps-chip" style="background:rgba(16,185,129,.14);color:#10b981"><i class="ri-exchange-line"></i></span>Usage &amp; billing</div>
             <ul class="sv-dl">
                 <li><span class="k">Transfer used</span><span class="v">{{ $bwUsedMb > 0 || $bwLimitMb > 0 ? $formatMb($bwUsedMb) : '—' }}@if($bwLimitMb > 0) of {{ $formatMb($bwLimitMb) }}@endif</span></li>
                 @if($bwProrated)
@@ -187,12 +193,12 @@
                 @if($bwWarn !== '')
                 <p class="text-sm" style="margin:10px 0 0;color:{{ $bwColor }};font-weight:600;">{{ $bwWarn }}</p>
                 @endif
-                <p class="text-muted text-sm" style="margin:10px 0 0;">Figures come from the last hourly poll - use Refresh status for the current ones. CPU and network are live in the tiles above; a newly created server has no readings for about 15 minutes, so they wait until then. RAM and disk in use are not reported by the API, so the plan's allowance is shown. A mid-month server gets a prorated transfer allowance.</p>
+                <p class="text-muted text-sm" style="margin:10px 0 0;">Transfer figures come from the last hourly poll, which also feeds billing; the tiles above load live each time this page opens. A newly created server has no CPU or network readings for about 15 minutes, so they wait until then. RAM and disk in use are not reported by the API, so the plan's allowance is shown. A mid-month server gets a prorated transfer allowance.</p>
             </div>
         </div>
 
         <div class="sv-panel">
-            <div class="sv-ph">Manage</div>
+            <div class="sv-ph vps-ph"><span class="vps-chip" style="background:rgba(100,116,139,.14);color:#64748b"><i class="ri-layout-grid-line"></i></span>Manage</div>
             <div class="vps-body">
                 <div class="vps-launch">
                     @foreach($sections as $key => $label)
@@ -212,7 +218,7 @@
 {{-- One section, as its own page. --}}
 @if($section === 'access')
 <div class="sv-panel">
-    <div class="sv-ph">Access &amp; DNS</div>
+    <div class="sv-ph vps-ph"><span class="vps-chip" style="background:rgba(99,102,241,.13);color:#6366f1"><i class="ri-global-line"></i></span>Access &amp; DNS</div>
     <ul class="sv-dl">
         <li><span class="k">Primary IPv4</span><span class="v"><span class="sv-code">{{ $ipv4 !== '' ? $ipv4 : 'pending' }}</span></span></li>
         @if(!empty($data['linode_ipv6']))
@@ -252,7 +258,7 @@
 
 @if($section === 'controls')
 <div class="sv-panel">
-    <div class="sv-ph">Controls</div>
+    <div class="sv-ph vps-ph"><span class="vps-chip" style="background:rgba(245,158,11,.14);color:#f59e0b"><i class="ri-settings-3-line"></i></span>Controls</div>
     <div class="vps-body">
         @if($canManage && $actions !== [])
         <div class="vps-actions">
@@ -310,7 +316,7 @@
 
 @if($section === 'snapshots')
 <div class="sv-panel">
-    <div class="sv-ph">Snapshots</div>
+    <div class="sv-ph vps-ph"><span class="vps-chip" style="background:rgba(100,116,139,.14);color:#64748b"><i class="ri-archive-2-line"></i></span>Snapshots</div>
     @if($snapshotInfo !== [])
     <ul class="sv-dl">
         <li><span class="k">Latest snapshot</span><span class="v">{{ ($snapshotInfo['label'] ?? '') !== '' ? $snapshotInfo['label'] : 'manual' }}@if(!empty($snapshotInfo['created'])) · {{ \Illuminate\Support\Carbon::parse($snapshotInfo['created'])->format('Y-m-d H:i') }}@endif</span></li>
@@ -343,7 +349,7 @@
 
 @if($section === 'reinstall')
 <div class="sv-panel">
-    <div class="sv-ph">Reinstall</div>
+    <div class="sv-ph vps-ph"><span class="vps-chip" style="background:rgba(239,68,68,.12);color:#ef4444"><i class="ri-fire-line"></i></span>Reinstall</div>
     <div class="vps-body">
         @if($canManage && isset($actions['serverRebuild']))
         <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRebuild']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -369,7 +375,7 @@
 
 @if($section === 'activity')
 <div class="sv-panel">
-    <div class="sv-ph">Recent activity</div>
+    <div class="sv-ph vps-ph"><span class="vps-chip" style="background:rgba(139,92,246,.13);color:#8b5cf6"><i class="ri-history-line"></i></span>Recent activity</div>
     <ul class="sv-dl">
         @foreach($activity as $event)
         <li>
