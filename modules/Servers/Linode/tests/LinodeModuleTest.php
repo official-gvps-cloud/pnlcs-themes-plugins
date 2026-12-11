@@ -131,9 +131,11 @@ class LinodeModuleTest extends BaseTestCase
     {
         $metrics = collect($this->module->metrics());
 
-        $this->assertSame(['cpu', 'disk', 'bandwidth', 'network_in', 'network_out'], $metrics->pluck('key')->all());
-        $this->assertSame('disk_limit', $metrics->firstWhere('key', 'disk')['legacy_limit']);
+        $this->assertSame(['cpu', 'disk_io', 'bandwidth', 'network_in', 'network_out', 'swap'], $metrics->pluck('key')->all());
+        $this->assertSame('count', $metrics->firstWhere('key', 'disk_io')['unit']);
+        $this->assertSame('count', $metrics->firstWhere('key', 'swap')['unit']);
         $this->assertSame('bw_usage', $metrics->firstWhere('key', 'bandwidth')['legacy_used']);
+        $this->assertSame('bw_limit', $metrics->firstWhere('key', 'bandwidth')['legacy_limit']);
     }
 
     public function test_the_token_is_declared_as_a_required_credential(): void
@@ -590,6 +592,18 @@ class LinodeModuleTest extends BaseTestCase
         $this->withInstance();
 
         Http::fake(function ($request) {
+            if (str_contains($request->url(), '/stats')) {
+                // The endpoint's real body; disk I/O and swap are rate series.
+                return Http::response([
+                    'data' => [
+                        'cpu' => [],
+                        'io' => ['io' => [[1000, 40], [2000, 12]], 'swap' => [[2000, 3]]],
+                        'netv4' => ['in' => [], 'out' => []],
+                    ],
+                    'title' => '',
+                ], 200);
+            }
+
             if (str_contains($request->url(), '/transfer')) {
                 return Http::response(['used' => 2147483648, 'quota' => 2000, 'billable' => 0], 200);
             }
@@ -603,8 +617,10 @@ class LinodeModuleTest extends BaseTestCase
 
         $snapshot = $this->module->snapshot($this->service);
 
-        $this->assertSame(81920 * 1048576, $snapshot['disk']['limit']);
-        $this->assertNull($snapshot['disk']['used']);
+        // Disk I/O and swap are the latest rates, not a fill level.
+        $this->assertSame(12.0, $snapshot['disk_io']['used']);
+        $this->assertNull($snapshot['disk_io']['limit']);
+        $this->assertSame(3.0, $snapshot['swap']['used']);
         $this->assertSame(2147483648.0, $snapshot['bandwidth']['used']);
         $this->assertSame(2000 * 1073741824, $snapshot['bandwidth']['limit']);
     }
@@ -1685,6 +1701,7 @@ class LinodeModuleTest extends BaseTestCase
                 return Http::response([
                     'data' => [
                         'cpu' => [[1000, 5.5], [2000, 12.5]],
+                        'io' => ['io' => [[2000, 120]], 'swap' => [[2000, 4]]],
                         'netv4' => ['in' => [[2000, 8000000]], 'out' => [[2000, 4000000]]],
                         'netv6' => ['in' => [[2000, 2000000]], 'out' => [[2000, 1000000]]],
                     ],
@@ -1705,6 +1722,11 @@ class LinodeModuleTest extends BaseTestCase
         // The latest point of the CPU series, as a percentage.
         $this->assertSame(12.5, $snapshot['cpu']['used']);
         $this->assertSame(100, $snapshot['cpu']['limit']);
+
+        // Disk I/O and swap: the latest rates of Linode's counter series.
+        $this->assertSame(120.0, $snapshot['disk_io']['used']);
+        $this->assertNull($snapshot['disk_io']['limit']);
+        $this->assertSame(4.0, $snapshot['swap']['used']);
 
         // Public network throughput, both families, in kbit/s.
         $this->assertSame(10000, $snapshot['network_in']['used']);
@@ -1758,7 +1780,10 @@ class LinodeModuleTest extends BaseTestCase
             }
 
             if (str_ends_with($request->url(), '/stats')) {
-                return Http::response(['data' => ['cpu' => [[1000, 42]]], 'title' => 'linode.com - test - day (5 min avg)'], 200);
+                return Http::response([
+                    'data' => ['cpu' => [[1000, 42]], 'io' => ['io' => [[1000, 7]], 'swap' => [[1000, 0]]]],
+                    'title' => 'linode.com - test - day (5 min avg)',
+                ], 200);
             }
 
             return Http::response(['id' => 123, 'specs' => ['disk' => 1024]], 200);
@@ -1767,7 +1792,7 @@ class LinodeModuleTest extends BaseTestCase
         $payload = $this->module->liveUsage($this->service);
 
         $this->assertTrue($payload['available']);
-        $this->assertSame(['cpu', 'disk', 'bandwidth', 'network_in', 'network_out'], array_column($payload['metrics'], 'key'));
+        $this->assertSame(['cpu', 'disk_io', 'bandwidth', 'network_in', 'network_out', 'swap'], array_column($payload['metrics'], 'key'));
     }
 
     public function test_the_product_page_stores_the_egress_rate_split(): void
@@ -1943,7 +1968,7 @@ class LinodeModuleTest extends BaseTestCase
         // The customer strip draws modern tiles only for this 1.x interface;
         // the manifest UsageProvider is still the real declaration.
         $this->assertInstanceOf(\App\Contracts\ModuleUsageInterface::class, $this->module);
-        $this->assertSame(['cpu', 'disk', 'bandwidth', 'network_in', 'network_out'], array_column($this->module->usageMetrics(), 'key'));
+        $this->assertSame(['cpu', 'disk_io', 'bandwidth', 'network_in', 'network_out', 'swap'], array_column($this->module->usageMetrics(), 'key'));
     }
 
     public function test_the_usage_card_shows_transfer_and_overage(): void
@@ -2027,6 +2052,10 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertNull($snapshot['network_in']['used']);
         $this->assertArrayHasKey('network_out', $snapshot);
         $this->assertNull($snapshot['network_out']['used']);
+        $this->assertArrayHasKey('disk_io', $snapshot);
+        $this->assertNull($snapshot['disk_io']['used']);
+        $this->assertArrayHasKey('swap', $snapshot);
+        $this->assertNull($snapshot['swap']['used']);
     }
 
     public function test_the_card_sends_nothing_when_its_cache_is_cold(): void

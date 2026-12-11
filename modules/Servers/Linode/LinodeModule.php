@@ -24,6 +24,7 @@ use App\Models\Pricing;
 use App\Models\Product;
 use App\Models\Server;
 use App\Models\Service;
+use App\Models\ServiceUsageMetric;
 use App\Services\Module\ModuleUsage;
 use App\Support\Module\ModuleManifest;
 use App\Support\Module\ModuleResult;
@@ -732,6 +733,15 @@ final class LinodeModule extends AbstractServerModule implements
             // Specs, addresses, status, label and the disk limit: one place
             // writes what Linode says about the instance.
             $this->syncInstance($service, $instance);
+
+            // The disk tile used to be a bytes capacity metric; services
+            // polled before that change keep its row, and the staff strip
+            // would show a stale tile forever.
+            ServiceUsageMetric::query()
+                ->where('service_id', $service->id)
+                ->where('metric_key', 'disk')
+                ->delete();
+
             $this->recentActivity($service, $server, true);
             $this->currentSnapshot($service, $server, true);
 
@@ -796,10 +806,14 @@ final class LinodeModule extends AbstractServerModule implements
     {
         return [
             ['key' => 'cpu', 'label' => 'CPU', 'unit' => 'percent', 'icon' => 'fa-microchip', 'icon_client' => 'ri-cpu-line', 'order' => 0],
-            ['key' => 'disk', 'label' => 'Disk', 'unit' => 'bytes', 'icon' => 'fa-hard-drive', 'icon_client' => 'ri-hard-drive-2-line', 'order' => 1, 'legacy_used' => 'disk_usage', 'legacy_limit' => 'disk_limit'],
+            // Linode reports disk as an I/O rate and the plan's allocation,
+            // never as space in use - so the tile is a counter, and the
+            // allowance is listed in the usage card instead.
+            ['key' => 'disk_io', 'label' => 'Disk I/O', 'unit' => 'count', 'icon' => 'fa-hard-drive', 'icon_client' => 'ri-hard-drive-2-line', 'order' => 1],
             ['key' => 'bandwidth', 'label' => 'Monthly transfer', 'unit' => 'bytes', 'icon' => 'fa-exchange-alt', 'icon_client' => 'ri-exchange-line', 'order' => 2, 'legacy_used' => 'bw_usage', 'legacy_limit' => 'bw_limit'],
             ['key' => 'network_in', 'label' => 'Network in (kbit/s)', 'unit' => 'count', 'icon' => 'fa-arrow-down', 'icon_client' => 'ri-arrow-down-line', 'order' => 3],
             ['key' => 'network_out', 'label' => 'Network out (kbit/s)', 'unit' => 'count', 'icon' => 'fa-arrow-up', 'icon_client' => 'ri-arrow-up-line', 'order' => 4],
+            ['key' => 'swap', 'label' => 'Swap', 'unit' => 'count', 'icon' => 'fa-memory', 'icon_client' => 'ri-ram-line', 'order' => 5],
         ];
     }
 
@@ -890,13 +904,17 @@ final class LinodeModule extends AbstractServerModule implements
             ];
         }
 
-        if ($instance['ok']) {
-            $diskMb = (int) ($specs['disk'] ?? 0);
-            $snapshot['disk'] = [
-                'used' => null,
-                'limit' => $diskMb > 0 ? $diskMb * 1048576 : null,
-            ];
-        }
+        // Disk I/O and swap are rates (blocks per second), not space: the API
+        // never says how full a filesystem is, so the tiles are counters and
+        // the plan's allowance stands in for usage.
+        $snapshot['disk_io'] = [
+            'used' => $statsBody !== [] ? $this->lastReading((array) ($statsBody['io']['io'] ?? [])) : null,
+            'limit' => null,
+        ];
+        $snapshot['swap'] = [
+            'used' => $statsBody !== [] ? $this->lastReading((array) ($statsBody['io']['swap'] ?? [])) : null,
+            'limit' => null,
+        ];
 
         if ($transfer['ok']) {
             $quotaGb = (float) ($transfer['data']['quota'] ?? 0);

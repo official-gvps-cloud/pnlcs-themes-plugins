@@ -193,7 +193,7 @@
                 @if($bwWarn !== '')
                 <p class="text-sm" style="margin:10px 0 0;color:{{ $bwColor }};font-weight:600;">{{ $bwWarn }}</p>
                 @endif
-                <p class="text-muted text-sm" style="margin:10px 0 0;">Transfer figures come from the last hourly poll, which also feeds billing; the tiles above load live each time this page opens. A newly created server has no CPU or network readings for about 15 minutes, so they wait until then. RAM and disk in use are not reported by the API, so the plan's allowance is shown. A mid-month server gets a prorated transfer allowance.</p>
+                <p class="text-muted text-sm" style="margin:10px 0 0;">Transfer figures come from the last hourly poll, which also feeds billing; the tiles above load live each time this page opens. A newly created server has no readings for about 15 minutes, so they wait until then. Linode reports disk activity as an I/O rate, not space in use, so the plan's disk allowance is listed under Plan allows rather than drawn as a fill level. A mid-month server gets a prorated transfer allowance.</p>
             </div>
         </div>
 

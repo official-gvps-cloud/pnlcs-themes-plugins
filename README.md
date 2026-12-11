@@ -1,141 +1,118 @@
 # GVPS for PNLCS
 
-This is a repo containing themes + plugins for the open source alternative project to whmcs pnlcs
-Designed By Storm Moran
+Three drop-in products for [PNLCS](https://pnlcs.com), the open-source WHMCS alternative: the **GVPS theme**, the **Linode (Akamai) server module** and the **SSL Nav Visibility addon**. Each one drops straight into a PNLCS install (see the table below for where every folder goes), and packaged ZIPs are in `dist/`. Designed by Storm Moran.
 
-Three drop-in products for [PNLCS](https://pnlcs.com), the open-source WHMCS
-alternative:
+## Contents
 
-1. **GVPS theme** — a full theme with a shadcn-style component language and
-   GitHub-flavored colors (light and dark).
-2. **Linode (Akamai) server module** — sell and provision Linode instances
-   from PNLCS.
-3. **SSL Nav Visibility addon** — hides the SSL entry in the client navigation
-   while SSL is not set up for sale.
+- [What's in this repo](#whats-in-this-repo)
+- [Requirements](#requirements)
+- [Install](#install)
+- [The GVPS theme](#the-gvps-theme)
+- [The Linode server module](#the-linode-server-module)
+- [The SSL Nav Visibility addon](#the-ssl-nav-visibility-addon)
+- [Building the ZIPs](#building-the-zips)
+- [Verification and tests](#verification-and-tests)
 
-The folders mirror a PNLCS install, so each one can be copied straight in.
-Packaged ZIPs are in `dist/`.
+## What's in this repo
 
-```
-themes/gvps/                        → PNLCS themes/gvps
-modules/Servers/Linode/             → PNLCS modules/Servers/Linode
-modules/Addons/SslNavVisibility/    → PNLCS modules/Addons/SslNavVisibility
-prototypes/gvps-theme.html          → standalone design preview (open in a browser)
-dist/gvps-theme.zip                 → upload under Setup → Appearance
-dist/linode-server-module.zip       → extract into modules/Servers
-dist/ssl-nav-visibility-addon.zip   → extract into modules/Addons
-```
+| Path | Install target | Version |
+|---|---|---|
+| `theme/gvps/` | PNLCS `themes/gvps` | 1.0.0 (`theme/gvps/theme.json`) |
+| `modules/Servers/Linode/` | PNLCS `modules/Servers/Linode` | 1.12.2 (`pnlcs.json`) |
+| `modules/Addons/SslNavVisibility/` | PNLCS `modules/Addons/SslNavVisibility` | 1.0.0 (class `getVersion()`; no manifest) |
+| `prototypes/gvps-theme.html` | standalone design preview | — |
+| `dist/*.zip` | packaged installs: `gvps-theme.zip`, `linode-server-module.zip`, `ssl-nav-visibility-addon.zip` | — |
 
-Built against PNLCS **1.36.0** (Laravel 13, PHP 8.4, Blade, Tailwind 4).
+The repo theme folder is `theme/gvps` (singular); the PNLCS install target is `themes/gvps`.
 
----
+## Requirements
+
+- PNLCS `>=1.36 <2` (declared by `theme/gvps/theme.json` and `modules/Servers/Linode/pnlcs.json`).
+- PHP 8.4, the version PNLCS runs.
+- The Linode module additionally requires the platform contracts `config@1`, `panel@1` and `retry@1`.
+- The addon has no manifest; it runs inside the same PNLCS install.
+
+## Install
+
+### GVPS theme
+
+Upload `dist/gvps-theme.zip` under Setup → Appearance and activate **GVPS**. A custom logo and favicon can be set on the same screen.
+
+### Linode server module
+
+Extract `dist/linode-server-module.zip` into `modules/Servers`, enable **Linode (Akamai)** under Setup → Modules, then configure a server under Setup → Servers and set up the product. Full guide: [modules/Servers/Linode/README.md](modules/Servers/Linode/README.md).
+
+### SSL Nav Visibility addon
+
+Extract `dist/ssl-nav-visibility-addon.zip` into `modules/Addons` — the archive already contains the top-level `SslNavVisibility/` folder — then activate **SSL Nav Visibility** under Extensions (or Setup → Modules → Addons). Details: [modules/Addons/SslNavVisibility/README.md](modules/Addons/SslNavVisibility/README.md).
 
 ## The GVPS theme
 
+A full client theme with a shadcn-style component language and GitHub-flavored colors, in light and dark. It is 10 files under `theme/gvps/`.
+
 ### Design
 
-- **shadcn structure**: hairline 1px borders, 6/8/12px radii, layered subtle
-  shadows, pill badges, 3px focus rings, muted secondary text, generous
-  spacing.
-- **GitHub Primer palette**: `#ffffff`/`#f6f8fa` surfaces on `#0d1117`/
-  `#161b22` in dark, `#d0d7de` borders, `#1f2328`/`#e6edf3` text,
-  `#0969da` links and focus, `#2da44e` primary actions, `#cf222e` danger,
-  `#9a6700` warning.
-- **Inter** typography (already PNLCS's font), tight heading tracking.
+| Aspect | Details |
+|---|---|
+| Structure | shadcn-style: hairline 1px borders, 6/8/12px radii, layered subtle shadows, pill badges, 3px focus rings, generous spacing |
+| Palette | GitHub Primer: light `#ffffff`/`#f6f8fa`, dark `#0d1117`/`#161b22`, borders `#d0d7de`, text `#1f2328`, links/focus `#0969da`, success `#1a7f37`, danger `#cf222e`, warning `#9a6700` |
+| Typography | Inter, tight heading tracking |
+| Tokens | `theme.json` carries 56 light color tokens plus a separate 17-key `dark_colors` palette |
+| Supports | `dark-mode`, `white-label`, `section-builder` |
 
 ### What it covers
 
-| Area | How |
+| Area | Files |
 |---|---|
-| Marketing site | Full restyle of `sections/styles.blade.php` (hero, nav, plans, VPS, stats, FAQ, testimonials, CTA, footer) |
-| Client area | `client/layouts/app.blade.php` shell plus every component class the client views use (cards, tables, forms, badges, alerts, stats, checkout, tickets, product cards) |
-| Auth | Login and register rebuilt; shared `auth/partials/theme-head` design system for the remaining sign-in pages |
-| Errors | 404 and 500 pages |
-| Dark mode | Complete GitHub-dark palette for every layer |
+| Marketing site | `views/sections/styles.blade.php` (hero, nav, plans, VPS, stats, FAQ, testimonials, CTA, footer) |
+| Client area | `views/client/layouts/app.blade.php` shell, `assets/css/theme.css`, and the component classes the client views use |
+| Auth | `views/client/auth/login.blade.php`, `register.blade.php`, plus the shared `auth/partials/theme-head.blade.php` |
+| Errors | `views/errors/404.blade.php`, `500.blade.php` |
+| Preview | `screenshot.svg`, and `prototypes/gvps-theme.html` for a standalone preview |
 
-The admin area is not overridden (140 upstream views change often); it picks
-up the theme's shared color tokens.
+The admin area is not overridden; it picks up the theme's color tokens.
 
-### Install
-
-**ZIP (recommended):** Setup → Appearance → upload `dist/gvps-theme.zip`,
-then activate **GVPS**.
-
-**Manual:** copy `themes/gvps` into `PNLCS/themes/gvps`, then activate it.
-
-Set a custom logo and favicon under Setup → Appearance if you want your own
-branding on top. Dark mode is toggled in the same screen (`dark_mode_enabled`);
-the theme ships both palettes.
-
-### Notes
-
-- A theme override replaces the upstream view file. If PNLCS updates
-  `sections/styles.blade.php` or the client layout, compare with the new core
-  version (Setup → Updates lists replaced views).
-- `theme.json` carries the full 56-token set, so switching presets in the
-  color editor starts from the GVPS palette rather than the default blue.
-
----
+A theme override replaces the upstream view file. If PNLCS updates `sections/styles.blade.php` or the client layout, compare with the new core version (Setup → Updates lists replaced views).
 
 ## The Linode server module
 
 Full documentation: [modules/Servers/Linode/README.md](modules/Servers/Linode/README.md).
 
-Highlights:
-
-- Create, suspend (shutdown), unsuspend (boot), terminate, resize and reset
-  the root password through the Linode API v4.
+- Create, suspend, unsuspend, terminate, resize and reset the root password through the Linode API v4.
 - Idempotent create: retries never buy a second instance.
-- Paginated usage sync: disk limit, specs, IP and status per service.
-- Live catalog drop-downs (regions, types, images) in the product form, with a
-  cached catalog and graceful fallback to text ids.
-- Product, service and admin panels, plus a client-area instance card.
+- Live catalog drop-downs (regions, types, images) in the product form, with a cached catalog and fallback to text ids.
+- Usage tiles including Disk I/O and Swap counters, synced from the API per service.
 - API token stored in the server record's encrypted `access_hash` column.
 - Test suite with every HTTP call faked: no token needed.
-
-### Install
-
-1. Extract `dist/linode-server-module.zip` so you have
-   `modules/Servers/Linode`.
-2. Setup → Modules → enable **Linode (Akamai)**.
-3. Setup → Servers → new server of type Linode; paste your Linode Personal
-   Access Token into the API token field.
-4. Create a product with server type Linode and choose region, type and image
-   in the Linode card.
-
----
 
 ## The SSL Nav Visibility addon
 
 Full documentation: [modules/Addons/SslNavVisibility/README.md](modules/Addons/SslNavVisibility/README.md).
 
-PNLCS always renders the SSL nav link and has no `ssl_enabled` setting, so an
-unconfigured SSL page dangles in the customer navigation. The addon registers
-a `ClientAreaHeadOutput` hook and injects a scoped stylesheet while SSL is not
-sellable:
+- Hides the SSL nav entry until SSL is sellable.
+- Automatic mode (default) checks that an SSL module is active with its API credentials set, and that a visible, in-stock, priced SSL product exists.
+- Always show / always hide override the automatic decision.
+- The admin page shows each condition, the effective decision and the reason.
 
-- **Automatic** (default): hidden unless an SSL module is active with its API
-  credentials set, and a visible, in-stock, priced SSL product exists.
-- **Always show** / **Always hide** override the automatic decision.
-- The admin page shows each condition, the effective state and the reason.
+It only hides the navigation entry (the SSL page stays reachable by URL) and never touches core files or the admin area.
 
-It only hides navigation entries (the SSL page stays reachable by URL) and
-never touches core files or the admin area.
+## Building the ZIPs
 
-### Install
+- **Linode module** (`dist/linode-server-module.zip`): the only ZIP with a build script in this workspace. It packages the git-tracked module files with LF line endings under a `Linode/` prefix.
+- **Theme** (`dist/gvps-theme.zip`): packaged manually. The archive must contain a top-level `gvps/` folder with the theme files.
+- **Addon** (`dist/ssl-nav-visibility-addon.zip`): packaged manually. The archive must contain a top-level `SslNavVisibility/` folder with the addon files.
 
-1. Extract `dist/ssl-nav-visibility-addon.zip` so you have
-   `modules/Addons/SslNavVisibility`.
-2. Extensions → activate **SSL Nav Visibility**.
+## Verification and tests
 
----
-
-## Verification done here
-
-- Module and addon PHP files lint clean (`php -l`).
+- `php -l` is clean on all module PHP files.
 - `theme.json` and `pnlcs.json` parse as valid JSON.
-- Blade directive balance checked across all theme overrides.
-- ZIPs use forward-slash entry names so they extract correctly on Linux.
-- The module test suite and a live PNLCS install were not run in this
-  environment; run `phpunit -c phpunit.xml` from the module folder and open
-  `prototypes/gvps-theme.html` for the visual check.
+- Blade directive balance was checked across all theme overrides.
+- ZIP entry names use forward slashes, so the archives extract correctly on Linux.
+- The module test suite runs inside a PNLCS install (it needs the install's vendor autoload):
+
+  ```
+  cd modules/Servers/Linode
+  ../../../vendor/bin/phpunit -c phpunit.xml
+  ```
+
+- Visual check: open `prototypes/gvps-theme.html` in a browser.
