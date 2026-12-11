@@ -22,6 +22,7 @@ use App\Models\Pricing;
 use App\Models\Product;
 use App\Models\Server;
 use App\Models\Service;
+use App\Services\Module\ModuleUsage;
 use App\Support\Module\ModuleManifest;
 use App\Support\Module\ModuleResult;
 use App\Support\Module\ServerFormProfile;
@@ -680,6 +681,10 @@ final class LinodeModule extends AbstractServerModule implements
             $transfer = $api->get("linode/instances/{$id}/transfer");
             if ($transfer['ok']) {
                 $quotaGb = (float) ($transfer['data']['quota'] ?? 0);
+                if ($quotaGb <= 0) {
+                    // A pooled account may report no per-instance quota.
+                    $quotaGb = (float) ($instance['specs']['transfer'] ?? 0);
+                }
                 $usedBytes = (float) ($transfer['data']['used'] ?? 0);
 
                 $attributes = [];
@@ -689,6 +694,11 @@ final class LinodeModule extends AbstractServerModule implements
                 $attributes['bw_usage'] = (int) ceil($usedBytes / 1048576);
 
                 $service->update($attributes);
+
+                // What Linode bills for, in GB over the quota; the customer
+                // card shows it and PNLCS raises the overage line from the
+                // MB columns above.
+                $this->setModuleData($service, ['linode_transfer_billable' => (int) ($transfer['data']['billable'] ?? 0)]);
             }
 
             $updated++;
@@ -716,9 +726,22 @@ final class LinodeModule extends AbstractServerModule implements
     public function metrics(): array
     {
         return [
+            ['key' => 'cpu', 'label' => 'CPU', 'unit' => 'percent', 'icon' => 'fa-microchip', 'icon_client' => 'ri-cpu-line', 'order' => 0],
             ['key' => 'disk', 'label' => 'Disk', 'unit' => 'bytes', 'icon' => 'fa-hard-drive', 'icon_client' => 'ri-hard-drive-2-line', 'order' => 1, 'legacy_used' => 'disk_usage', 'legacy_limit' => 'disk_limit'],
             ['key' => 'bandwidth', 'label' => 'Monthly transfer', 'unit' => 'bytes', 'icon' => 'fa-exchange-alt', 'icon_client' => 'ri-exchange-line', 'order' => 2, 'legacy_used' => 'bw_usage', 'legacy_limit' => 'bw_limit'],
         ];
+    }
+
+    /**
+     * The customer usage strip asks for this live reading. PNLCS normalises it
+     * through the manifest's usage provider; the method exists so the strip is
+     * shown for this module at all.
+     *
+     * @return array<string, mixed>
+     */
+    public function liveUsage(Service $service): array
+    {
+        return app(ModuleUsage::class)->livePayload($this, $service);
     }
 
     /**
@@ -739,15 +762,16 @@ final class LinodeModule extends AbstractServerModule implements
 
         $instance = $api->get("linode/instances/{$id}");
         $transfer = $api->get("linode/instances/{$id}/transfer");
+        $stats = $api->get("linode/instances/{$id}/stats");
 
-        if (! $instance['ok'] && ! $transfer['ok']) {
+        if (! $instance['ok'] && ! $transfer['ok'] && ! $stats['ok']) {
             return [];
         }
 
+        $specs = $instance['ok'] ? (array) ($instance['data']['specs'] ?? []) : [];
         $snapshot = [];
 
         if ($instance['ok']) {
-            $specs = (array) ($instance['data']['specs'] ?? []);
             $diskMb = (int) ($specs['disk'] ?? 0);
             $snapshot['disk'] = [
                 'used' => null,
@@ -755,8 +779,23 @@ final class LinodeModule extends AbstractServerModule implements
             ];
         }
 
+        if ($stats['ok']) {
+            // The latest reading of Linode's 24-hour CPU series, in percent.
+            $series = (array) ($stats['data']['cpu'] ?? []);
+            $last = $series !== [] ? end($series) : null;
+            if (is_array($last) && isset($last[1]) && is_numeric($last[1])) {
+                $snapshot['cpu'] = ['used' => round((float) $last[1], 1), 'limit' => 100];
+            }
+        }
+
         if ($transfer['ok']) {
             $quotaGb = (float) ($transfer['data']['quota'] ?? 0);
+            if ($quotaGb <= 0) {
+                // Some accounts pool transfer and report no per-instance
+                // quota; the plan's included transfer is the allowance.
+                $quotaGb = (float) ($specs['transfer'] ?? 0);
+            }
+
             $snapshot['bandwidth'] = [
                 'used' => (float) ($transfer['data']['used'] ?? 0),
                 // Bytes are whole: the API's quota is GB, so the product is a
@@ -1301,6 +1340,11 @@ final class LinodeModule extends AbstractServerModule implements
         }
         $regionAvailability = $server !== null ? $this->regionAvailability($server, $this->planTypeFor($product, $server)) : [];
 
+        // Transfer overage lives on the product itself (the core overage
+        // fields, which no admin screen currently shows).
+        $overageEnabled = (bool) $product->overage_enabled;
+        $overageRateGb = round((float) $product->overage_bw_rate * 1024, 2);
+
         // The operating systems already allowed, kept to what is deployable
         // as soon as the catalog can say (deprecated ones disappear).
         $orderImages = array_values(array_filter((array) ($cfg['linode_images'] ?? []), 'is_string'));
@@ -1322,6 +1366,8 @@ final class LinodeModule extends AbstractServerModule implements
             'orderRegions' => $orderRegions,
             'orderImages' => $orderImages,
             'regionAvailability' => $regionAvailability,
+            'overageEnabled' => $overageEnabled,
+            'overageRateGb' => $overageRateGb,
         ]);
     }
 
@@ -1431,6 +1477,12 @@ final class LinodeModule extends AbstractServerModule implements
         // kept rather than silently wiped.
 
         $product->config_options = $config;
+
+        // Transfer overage: PNLCS bills it from bw_usage/bw_limit against
+        // these two product fields, which no admin screen exposes.
+        $product->overage_enabled = filter_var($input['overage_enabled'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $product->overage_bw_rate = round(max(0.0, min(100000.0, (float) ($input['overage_bw_rate_gb'] ?? 0))) / 1024, 4);
+
         $product->save();
 
         $this->saveOrderFields($product, $input);

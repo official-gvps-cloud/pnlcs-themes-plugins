@@ -99,6 +99,19 @@
         </div>
         <div style="font-size:11px;color:#888;margin:-6px 0 12px;">"Customer chooses" creates the checkout option (the price applies to backups); "On by default" applies it to every order instead. Linode bills backups at about 20% of the instance - set what you sell it for.</div>
 
+        <div style="margin:0 0 12px;padding:10px 12px;border:1px solid #eee;border-radius:6px;">
+            <div style="font-size:12px;font-weight:600;margin-bottom:6px;">Transfer overage</div>
+            <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
+                <input type="checkbox" name="overage_enabled" value="1" @checked(!empty($overageEnabled))>
+                Charge the customer for transfer over the plan's allowance
+            </label>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:8px;">
+                <span style="font-size:12px;color:#555;">Rate per GB</span>
+                <input type="number" step="0.01" min="0" name="overage_bw_rate_gb" value="{{ number_format((float) ($overageRateGb ?? 0), 2, '.', '') }}" class="form-control" style="font-size:12px;max-width:120px;">
+            </div>
+            <div style="font-size:11px;color:#888;margin-top:4px;">PNLCS adds an overage line to the next invoice from the hourly-polled transfer usage. Linode's own overage price is not applied automatically - set your selling rate.</div>
+        </div>
+
         <div class="form-group" style="margin-bottom:12px;">
             <label class="form-label" style="font-size:11px;">SSH public keys <span style="color:#888;font-weight:400;">(one per line, optional)</span></label>
             <textarea name="linode_ssh_keys" rows="3" class="form-control" style="font-size:12px;font-family:monospace;" placeholder="ssh-ed25519 AAAA... you@example.com">{{ $cfg['linode_ssh_keys'] ?? '' }}</textarea>

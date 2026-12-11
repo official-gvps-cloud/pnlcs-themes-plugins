@@ -41,6 +41,18 @@
 
     $sshCommand = $ipv4 !== '' ? 'ssh root@'.$ipv4 : ($hostname !== '' ? 'ssh root@'.$hostname : '');
 
+    // Transfer against the plan's allowance, from the last poll.
+    $bwUsedMb = (int) ($service->bw_usage ?? 0);
+    $bwLimitMb = (int) ($service->bw_limit ?? 0);
+    $bwPercent = $bwLimitMb > 0 ? (int) round($bwUsedMb / $bwLimitMb * 100) : null;
+    $bwBar = $bwPercent === null ? 0 : min(100, $bwPercent);
+    $formatMb = function (int $mb): string {
+        return $mb >= 1024
+            ? rtrim(rtrim(number_format($mb / 1024, 2, '.', ''), '0'), '.').' GB'
+            : $mb.' MB';
+    };
+    $billableGb = (int) ($data['linode_transfer_billable'] ?? 0);
+
     // Addresses the rDNS forms can act on: the last synced list, else the
     // primary addresses the module recorded.
     $ipRows = [];
@@ -101,6 +113,30 @@
                 <li><span class="key">Created</span><span class="val">{{ \Illuminate\Support\Carbon::parse($data['linode_created_at'])->format(config('app.date_format', 'Y-m-d') ?: 'Y-m-d') }}</span></li>
                 @endif
             </ul>
+        </div>
+    </div>
+
+    {{-- What it is using, and what the plan allows. --}}
+    <div class="pn-card" style="margin-bottom:0;">
+        <div class="pn-card-header"><span class="pn-card-title">Usage &amp; billing</span></div>
+        <div class="pn-card-body">
+            <ul class="pn-detail-list" style="margin:0;">
+                <li><span class="key">Transfer used</span><span class="val">{{ $bwUsedMb > 0 || $bwLimitMb > 0 ? $formatMb($bwUsedMb) : '—' }}@if($bwLimitMb > 0) of {{ $formatMb($bwLimitMb) }}@endif</span></li>
+                @if($billableGb > 0)
+                <li><span class="key">Over the included transfer</span><span class="val">{{ $billableGb }} GB</span></li>
+                @endif
+            </ul>
+
+            @if($bwPercent !== null)
+            <div style="margin-top:12px;">
+                <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px;"><span>Transfer this month</span><span>{{ $bwPercent }}%</span></div>
+                <div style="height:8px;border-radius:99px;background:var(--border);overflow:hidden;">
+                    <div style="height:100%;width:{{ $bwBar }}%;background:{{ $bwPercent >= 90 ? '#dc2626' : ($bwPercent >= 75 ? '#d97706' : '#2563eb') }};"></div>
+                </div>
+            </div>
+            @endif
+
+            <p class="text-muted text-sm" style="margin:12px 0 0;">Figures come from the last hourly poll - use Refresh status for the current ones. CPU is live in the tiles above. The API does not report RAM or disk in use, so the plan's allowance is shown.</p>
         </div>
     </div>
 

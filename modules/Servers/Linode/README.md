@@ -184,6 +184,25 @@ A refusal from Linode is classified for the retry queue:
 Every API action is written to **Setup → Logs → Module** (request payloads
 have the generated password and SSH keys removed).
 
+## Transfer overage and usage
+
+Each Linode plan includes a monthly transfer allowance. The module reports the
+instance's transfer usage and allowance to PNLCS on every hourly poll (the
+`bw_usage`/`bw_limit` columns, in MB), which is what PNLCS's own overage
+billing charges the customer from:
+
+- The Linode card on the product page has a **Transfer overage** control:
+  enable it and set the rate per GB. It is stored per MB on the product, which
+  is the unit PNLCS bills with (`overage_bw_rate`).
+- The overage line is added to the next invoice. Linode's own overage price is
+  not applied automatically - it is your selling rate.
+- Disk overage does not apply: Linode reports the disk allocation, not the
+  disk actually in use.
+
+The customer's card shows transfer used against the allowance, the GB over it,
+and a usage bar; CPU is live in the resource strip. Linode's API does not
+report memory or disk in use, so those are shown as the plan's allowance.
+
 ## Billing caveat
 
 Linode bills an instance while it exists, even when it is powered off.
@@ -197,14 +216,15 @@ your retention period.
   created, Cloud Manager link) plus boot/shutdown/reboot/snapshot and
   status-refresh buttons in Module Actions.
 - **Client** page: a grid of separate cards - **Server** (status, hostname,
-  instance id, username, region, image, created, specs), **Access & DNS**
+  instance id, username, region, image, created, specs), **Usage & billing**
+  (transfer used against the allowance, overage, usage bar), **Access & DNS**
   (IPv4/IPv6, a copyable SSH command, per-IP reverse DNS), **Controls** (power,
-  hostname change, root password reset) and **Snapshots & reinstall** (manual
-  snapshot, restore latest, reinstall behind a confirmation) - each control
-  offered only where it applies, with confirmations and a typed server-name
-  confirmation for the destructive ones. The reinstall form picks the
-  operating system from the allowed Linode images. Disk/transfer usage tiles
-  come from the module's usage provider.
+  hostname change, root password reset) and **Snapshots** / **Reinstall**
+  (manual snapshot, restore latest, reinstall behind a confirmation) - each
+  control offered only where it applies, with confirmations and a typed
+  server-name confirmation for the destructive ones. The reinstall form picks
+  the operating system from the allowed Linode images. Disk/transfer usage
+  tiles come from the module's usage provider.
 - The customer's page does **not** show the server record's hostname or
   address (that is the Linode API endpoint, `api.linode.com`, not the
   customer's machine): the module hides PNLCS's Server Information panel

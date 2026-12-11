@@ -129,7 +129,7 @@ class LinodeModuleTest extends BaseTestCase
     {
         $metrics = collect($this->module->metrics());
 
-        $this->assertSame(['disk', 'bandwidth'], $metrics->pluck('key')->all());
+        $this->assertSame(['cpu', 'disk', 'bandwidth'], $metrics->pluck('key')->all());
         $this->assertSame('disk_limit', $metrics->firstWhere('key', 'disk')['legacy_limit']);
         $this->assertSame('bw_usage', $metrics->firstWhere('key', 'bandwidth')['legacy_used']);
     }
@@ -466,8 +466,8 @@ class LinodeModuleTest extends BaseTestCase
 
         Http::fake(function ($request) {
             if (str_contains($request->url(), '/transfer')) {
-                // Linode: quota in GB, usage in bytes.
-                return Http::response(['used' => 2147483648, 'quota' => 2000, 'billable' => 0], 200);
+                // Linode: quota in GB, usage in bytes, billable in GB.
+                return Http::response(['used' => 2147483648, 'quota' => 2000, 'billable' => 5], 200);
             }
 
             return Http::response([
@@ -496,6 +496,8 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame(2048000, $this->service->bw_limit);
         $this->assertSame('running', $this->service->module_data['linode_status']);
         $this->assertSame('203.0.113.42', $this->service->primaryIp());
+        // What Linode bills for, in GB over the quota.
+        $this->assertSame(5, $this->service->module_data['linode_transfer_billable']);
     }
 
     public function test_usage_update_pages_through_every_instance(): void
@@ -1491,6 +1493,88 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame('web01', $fields['linode_hostname']);
         $this->assertSame('203.0.113.42', $fields['linode_ipv4']);
         $this->assertSame('ubuntu24.04', $fields['linode_image']);
+    }
+
+    // ─────────────────────────── transfer and usage ───────────────────────────
+
+    public function test_the_live_snapshot_reports_cpu_and_the_plan_transfer(): void
+    {
+        $this->withInstance();
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+
+            if (str_ends_with($url, '/stats')) {
+                return Http::response(['cpu' => [[1000, 5.5], [2000, 12.5]]], 200);
+            }
+
+            if (str_ends_with($url, '/transfer')) {
+                // A pooled account: no per-instance quota is reported.
+                return Http::response(['used' => 0, 'quota' => 0, 'billable' => 0], 200);
+            }
+
+            return Http::response(['id' => 123, 'specs' => ['disk' => 1024, 'transfer' => 2000]], 200);
+        });
+
+        $snapshot = $this->module->snapshot($this->service);
+
+        // The latest point of the CPU series, as a percentage.
+        $this->assertSame(12.5, $snapshot['cpu']['used']);
+        $this->assertSame(100, $snapshot['cpu']['limit']);
+
+        // No per-instance quota: the plan's included transfer is the allowance.
+        $this->assertSame(2000 * 1073741824, $snapshot['bandwidth']['limit']);
+    }
+
+    public function test_the_live_usage_payload_is_available(): void
+    {
+        $this->withInstance();
+
+        Http::fake(function ($request) {
+            if (str_ends_with($request->url(), '/transfer')) {
+                return Http::response(['used' => 2147483648, 'quota' => 2000, 'billable' => 0], 200);
+            }
+
+            if (str_ends_with($request->url(), '/stats')) {
+                return Http::response(['cpu' => [[1000, 42]]], 200);
+            }
+
+            return Http::response(['id' => 123, 'specs' => ['disk' => 1024]], 200);
+        });
+
+        $payload = $this->module->liveUsage($this->service);
+
+        $this->assertTrue($payload['available']);
+        $this->assertSame(['cpu', 'disk', 'bandwidth'], array_column($payload['metrics'], 'key'));
+    }
+
+    public function test_the_product_page_can_charge_transfer_overage(): void
+    {
+        $product = $this->service->product;
+
+        $this->module->saveProductPanel($product, [
+            'linode_section' => '1',
+            'overage_enabled' => '1',
+            'overage_bw_rate_gb' => '2.56',
+        ]);
+
+        $product->refresh();
+        $this->assertTrue($product->overage_enabled);
+        // Stored per MB, as PNLCS bills it.
+        $this->assertEqualsWithDelta(2.56 / 1024, (float) $product->overage_bw_rate, 0.0001);
+    }
+
+    public function test_the_usage_card_shows_transfer_and_overage(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_transfer_billable' => 3]);
+        $this->service->update(['bw_usage' => 1024, 'bw_limit' => 2048]);
+
+        $html = (string) $this->module->clientAreaPanel($this->service);
+
+        $this->assertStringContainsString('Usage &amp; billing', $html);
+        $this->assertStringContainsString('1 GB of 2 GB', $html);
+        $this->assertStringContainsString('50%', $html);
+        $this->assertStringContainsString('3 GB', $html);
     }
 
     // ─────────────────────────── helpers ───────────────────────────
