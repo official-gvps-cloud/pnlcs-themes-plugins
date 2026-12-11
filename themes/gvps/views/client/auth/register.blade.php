@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ $textDirection ?? 'ltr' }}" data-theme="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'dark' : 'light' }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ $textDirection ?? 'ltr' }}" data-theme="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'dark' : 'light' }}" @include('gvps.appearance-attributes')>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -13,7 +13,7 @@
     {!! hook_output('ClientAreaHeadOutput', ['user' => auth()->user()]) !!}
     @include('partials.locale-alternates')
 </head>
-<body>
+<body class="gvps-auth">
 <div class="register-box">
     <div class="login-logo">
         @if(!empty($customLogo))
@@ -142,6 +142,7 @@
     sync();
 })();
 </script>
+<div class="gvps-auth-appear">@include('gvps.appearance-toggle')</div>
 {!! hook_output('ClientAreaFooterOutput', ['user' => auth()->user()]) !!}
 </body>
 </html>

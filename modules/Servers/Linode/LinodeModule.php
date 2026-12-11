@@ -702,7 +702,7 @@ final class LinodeModule extends AbstractServerModule implements
 
         // Refresh values used by the customer panel from this scheduled path,
         // never while an interactive page is rendering.
-        $this->catalog($server, 5);
+        $this->warmCardCatalog($server);
 
         $instances = [];
         foreach ($listing['data'] as $instance) {
@@ -861,31 +861,38 @@ final class LinodeModule extends AbstractServerModule implements
         $specs = $instance['ok'] ? (array) ($instance['data']['specs'] ?? []) : [];
         $snapshot = [];
 
+        // Every declared metric is always returned, with null while Linode has
+        // no reading (a new instance reports no stats for ~15 minutes): the
+        // customer strip redraws only what it gets, so a missing key removed
+        // the tile instead of showing it as waiting.
+        $cpu = null;
+        if ($stats['ok']) {
+            // The latest reading of Linode's 24-hour series, in percent.
+            $series = (array) ($stats['data']['cpu'] ?? []);
+            $last = $series !== [] ? end($series) : null;
+            if (is_array($last) && isset($last[1]) && is_numeric($last[1])) {
+                $cpu = round((float) $last[1], 1);
+            }
+        }
+        $snapshot['cpu'] = ['used' => $cpu, 'limit' => 100];
+
+        // Public network throughput, both IP versions, in kbit/s. The
+        // platform stores whole numbers, so the finer unit is used.
+        foreach (['in' => 'network_in', 'out' => 'network_out'] as $direction => $key) {
+            $v4 = $stats['ok'] ? $this->latestBits($stats['data'], 'netv4', $direction) : null;
+            $v6 = $stats['ok'] ? $this->latestBits($stats['data'], 'netv6', $direction) : null;
+            $snapshot[$key] = [
+                'used' => $v4 !== null || $v6 !== null ? (int) round(((float) $v4 + (float) $v6) / 1000) : null,
+                'limit' => null,
+            ];
+        }
+
         if ($instance['ok']) {
             $diskMb = (int) ($specs['disk'] ?? 0);
             $snapshot['disk'] = [
                 'used' => null,
                 'limit' => $diskMb > 0 ? $diskMb * 1048576 : null,
             ];
-        }
-
-        if ($stats['ok']) {
-            // The latest reading of Linode's 24-hour series, in percent.
-            $series = (array) ($stats['data']['cpu'] ?? []);
-            $last = $series !== [] ? end($series) : null;
-            if (is_array($last) && isset($last[1]) && is_numeric($last[1])) {
-                $snapshot['cpu'] = ['used' => round((float) $last[1], 1), 'limit' => 100];
-            }
-
-            // Public network throughput, both IP versions, in kbit/s. The
-            // platform stores whole numbers, so the finer unit is used.
-            foreach (['in' => 'network_in', 'out' => 'network_out'] as $direction => $key) {
-                $v4 = $this->latestBits($stats['data'], 'netv4', $direction);
-                $v6 = $this->latestBits($stats['data'], 'netv6', $direction);
-                if ($v4 !== null || $v6 !== null) {
-                    $snapshot[$key] = ['used' => (int) round(((float) $v4 + (float) $v6) / 1000), 'limit' => null];
-                }
-            }
         }
 
         if ($transfer['ok']) {
@@ -1003,7 +1010,7 @@ final class LinodeModule extends AbstractServerModule implements
         // the service's recorded values while the usage refresh warms it.
         $emptyCatalog = ['regions' => [], 'types' => [], 'images' => [], 'all_images' => []];
         $catalog = $service->server !== null
-            ? Cache::get('linode_catalog_'.$service->server->id, $emptyCatalog)
+            ? Cache::get('linode_card_catalog_'.$service->server->id, $emptyCatalog)
             : $emptyCatalog;
 
         // The image select posts an opaque token, never the provider's id,
@@ -1016,7 +1023,9 @@ final class LinodeModule extends AbstractServerModule implements
 
         $images = [];
         foreach ($catalogImages as $id => $label) {
-            $images[$this->imageToken((string) $id)] = $this->withoutProviderName((string) $label);
+            // Managed-service wording ("for LKE", "Kubernetes ... on") is the
+            // provider's, so every label is cleaned, not just the current one.
+            $images[$this->imageToken((string) $id)] = $this->imageLabel((string) $id, $catalog['images']);
         }
 
         $currentImage = (string) ($this->getModuleData($service)['linode_image'] ?? '');
@@ -1130,6 +1139,11 @@ final class LinodeModule extends AbstractServerModule implements
         if ($ips['ok']) {
             $this->storeInstanceIps($service, $ips['ips']);
         }
+
+        // Refresh also renews what the card reads: activity and snapshot.
+        $this->recentActivity($service, $server, true);
+        $this->currentSnapshot($service, $server, true);
+        $this->warmCardCatalog($server);
 
         return $this->ok($service, 'Status refreshed: '.((string) ($result['data']['status'] ?? 'unknown')).'.');
     }
@@ -1438,10 +1452,12 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         // The regions already offered at checkout, and what the plan can use.
+        // Only visible choices: a region disabled earlier is stored hidden and
+        // must not come back checked - a save would then re-enable it.
         $orderRegions = [];
         $linkedRegion = $this->linkedOption($product, 'linode_region');
         if ($linkedRegion !== null) {
-            foreach ($linkedRegion->subs as $choice) {
+            foreach ($linkedRegion->subs->where('hidden', false) as $choice) {
                 $orderRegions[] = explode('|', (string) $choice->option_name, 2)[0];
             }
         }
@@ -2091,6 +2107,15 @@ final class LinodeModule extends AbstractServerModule implements
         return $out;
     }
 
+    /**
+     * Keep the customer card's catalog labels alive between the hourly runs
+     * (the admin form's own catalog cache is only five minutes).
+     */
+    private function warmCardCatalog(Server $server): void
+    {
+        Cache::put('linode_card_catalog_'.$server->id, $this->catalog($server, 5), now()->addHours(2));
+    }
+
     private function client(Server $server, int $timeout = 60): LinodeClient
     {
         return new LinodeClient((string) ($server->access_hash ?? ''), LinodeClient::BASE_URL, $timeout);
@@ -2343,7 +2368,7 @@ final class LinodeModule extends AbstractServerModule implements
             return is_array($rows) ? $rows : [];
         }
 
-        $rows = Cache::remember($key, now()->addMinutes(2), function () use ($server, $id) {
+        $rows = Cache::remember($key, now()->addHours(2), function () use ($server, $id) {
             $result = $this->client($server, 10)->get('account/events', ['page_size' => 100]);
             if (! $result['ok']) {
                 return [];
@@ -2392,7 +2417,7 @@ final class LinodeModule extends AbstractServerModule implements
             return is_array($snapshot) ? $snapshot : [];
         }
 
-        $snapshot = Cache::remember($key, now()->addMinutes(2), function () use ($server, $id) {
+        $snapshot = Cache::remember($key, now()->addHours(2), function () use ($server, $id) {
             $result = $this->client($server, 10)->get("linode/instances/{$id}/backups");
             $current = $result['ok'] ? ($result['data']['snapshot']['current'] ?? null) : null;
 

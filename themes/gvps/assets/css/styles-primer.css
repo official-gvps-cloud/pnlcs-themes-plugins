@@ -1,0 +1,130 @@
+/* =========================================================================
+   GVPS · styles-primer.css
+   Style "Primer" - precise, flat, developer-trusted (GitHub geometry).
+   Contract 1.4 (base palette), 1.6 (scheme deltas).
+   Order inside this file: base light -> base dark -> scheme deltas light ->
+   scheme deltas dark, so the dark deltas (highest specificity) always win in
+   dark mode while light deltas never leak into it.
+   ========================================================================= */
+
+/* ---- style base · light (scheme github) ---- */
+html[data-style="primer"] {
+    /* colors (34) */
+    --theme-primary: #1f2328; --theme-primary-light: #f6f8fa; --theme-primary-dark: #0d1117;
+    --theme-accent: #0969da; --theme-accent-dark: #0550ae;
+    --theme-nav-bg: #1f2328; --theme-sidebar-bg: #f6f8fa; --theme-sidebar-text: #1f2328;
+    --theme-body-bg: #f6f8fa; --theme-card-bg: #ffffff; --theme-border-color: #d0d7de;
+    --theme-text-color: #1f2328; --theme-muted-color: #59636e; --theme-footer-bg: #0d1117;
+    --theme-hero-bg-start: #0d1117; --theme-hero-bg-mid: #161b22; --theme-hero-bg-end: #0d1117;
+    --theme-welcome-accent: #2da44e; --theme-welcome-primary: #58a6ff; --theme-welcome-secondary: #bc8cff;
+    --theme-table-header-bg: #1f2328;
+    --theme-success: #1a7f37; --theme-danger: #cf222e; --theme-warning: #9a6700; --theme-info: #0969da;
+    --theme-link-color: #0969da; --theme-link-hover-color: #0550ae; --theme-heading-color: #1f2328;
+    --theme-card-shadow: rgba(31, 35, 40, .04);
+    --theme-input-bg: #ffffff; --theme-input-border: #d0d7de; --theme-input-focus-border: #0969da;
+    --theme-badge-bg: #ddf4ff; --theme-overlay-bg: rgba(31, 35, 40, .45);
+    /* typography (8) */
+    --theme-font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+    --theme-font-size-base: 16px; --theme-font-size-sm: 13px; --theme-font-size-lg: 18px;
+    --theme-font-weight-normal: 400; --theme-font-weight-bold: 600;
+    --theme-heading-font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+    --theme-line-height-base: 1.5;
+    /* spacing (6) */
+    --theme-spacing-xs: 4px; --theme-spacing-sm: 8px; --theme-spacing-md: 16px;
+    --theme-spacing-lg: 24px; --theme-spacing-xl: 32px; --theme-spacing-2xl: 48px;
+    /* layout (8) */
+    --theme-radius-sm: 6px; --theme-radius-md: 8px; --theme-radius-lg: 12px; --theme-radius-full: 9999px;
+    --theme-shadow-sm: 0 1px 0 rgba(31, 35, 40, .04);
+    --theme-shadow-md: 0 3px 6px rgba(140, 149, 159, .15);
+    --theme-shadow-lg: 0 8px 24px rgba(140, 149, 159, .2);
+    --theme-container-max-width: 1216px;
+    /* primer literals */
+    --gvps-surface-2: #ffffff; --gvps-surface-hover: #f3f4f6;
+    --gvps-border-muted: #d8dee4; --gvps-subtle: #818b98;
+    --gvps-accent-contrast: #ffffff;
+    --gvps-ring: 0 0 0 3px rgba(9, 105, 218, .3);
+    --gvps-success-soft: #dafbe1; --gvps-danger-soft: #ffebe9;
+    --gvps-warning-soft: #fff8c5; --gvps-info-soft: #ddf4ff;
+    --gvps-gradient-accent: none;
+    --gvps-glow: transparent;
+}
+
+/* ---- style base · dark ---- */
+html[data-style="primer"][data-theme="dark"] {
+    --theme-primary: #f0f6fc; --theme-primary-light: #161b22; --theme-primary-dark: #ffffff;
+    --theme-accent: #58a6ff; --theme-accent-dark: #79c0ff;
+    --theme-nav-bg: #010409; --theme-sidebar-bg: #161b22; --theme-sidebar-text: #e6edf3;
+    --theme-body-bg: #0d1117; --theme-card-bg: #161b22; --theme-border-color: #30363d;
+    --theme-text-color: #e6edf3; --theme-muted-color: #9198a1; --theme-footer-bg: #010409;
+    --theme-hero-bg-start: #010409; --theme-hero-bg-mid: #161b22; --theme-hero-bg-end: #010409;
+    --theme-welcome-accent: #56d364; --theme-welcome-primary: #79c0ff; --theme-welcome-secondary: #d2a8ff;
+    --theme-table-header-bg: #161b22;
+    --theme-success: #3fb950; --theme-danger: #f85149; --theme-warning: #d29922; --theme-info: #58a6ff;
+    --theme-link-color: #58a6ff; --theme-link-hover-color: #79c0ff; --theme-heading-color: #e6edf3;
+    --theme-card-shadow: rgba(1, 4, 9, .5);
+    --theme-input-bg: #0d1117; --theme-input-border: #3d444d; --theme-input-focus-border: #58a6ff;
+    --theme-badge-bg: rgba(56, 139, 253, .15); --theme-overlay-bg: rgba(1, 4, 9, .7);
+    /* dark literals */
+    --gvps-surface-2: #1c2129; --gvps-surface-hover: #1c2129;
+    --gvps-border-muted: #21262d; --gvps-subtle: #6e7681;
+    --gvps-accent-contrast: #ffffff;
+    --gvps-ring: 0 0 0 3px rgba(88, 166, 255, .3);
+    --gvps-success-soft: rgba(63, 185, 80, .15); --gvps-danger-soft: rgba(248, 81, 73, .15);
+    --gvps-warning-soft: rgba(187, 128, 9, .15); --gvps-info-soft: rgba(56, 139, 253, .15);
+}
+
+/* =========================================================================
+   scheme deltas · light (contract 1.6)
+   ========================================================================= */
+
+html[data-style="primer"][data-scheme="ocean"] {
+    --theme-accent: #0b7285; --theme-accent-dark: #095c6b;
+    --theme-link-color: #0b7285; --theme-link-hover-color: #095c6b; --theme-input-focus-border: #0b7285;
+    --theme-badge-bg: #d9f2f5;
+    --theme-welcome-primary: #4dd4e0; --theme-welcome-secondary: #5eead4;
+    --theme-hero-bg-start: #05181c; --theme-hero-bg-mid: #0b2b33; --theme-hero-bg-end: #05181c;
+}
+
+html[data-style="primer"][data-scheme="forest"] {
+    --theme-accent: #1a7f37; --theme-accent-dark: #116329;
+    --theme-link-color: #1a7f37; --theme-link-hover-color: #116329; --theme-input-focus-border: #1a7f37;
+    --theme-badge-bg: #dafbe1;
+    --theme-welcome-primary: #56d364; --theme-welcome-secondary: #7ee787;
+    --theme-hero-bg-start: #05140a; --theme-hero-bg-mid: #0d2b16; --theme-hero-bg-end: #05140a;
+}
+
+html[data-style="primer"][data-scheme="amethyst"] {
+    --theme-accent: #8250df; --theme-accent-dark: #6639ba;
+    --theme-link-color: #8250df; --theme-link-hover-color: #6639ba; --theme-input-focus-border: #8250df;
+    --theme-badge-bg: #fbefff;
+    --theme-welcome-primary: #bc8cff; --theme-welcome-secondary: #d2a8ff;
+    --theme-hero-bg-start: #12061f; --theme-hero-bg-mid: #22103a; --theme-hero-bg-end: #12061f;
+}
+
+/* =========================================================================
+   scheme deltas · dark
+   ========================================================================= */
+
+html[data-style="primer"][data-scheme="ocean"][data-theme="dark"] {
+    --theme-accent: #4dd4e0; --theme-accent-dark: #7ee8f0;
+    --theme-link-color: #4dd4e0; --theme-link-hover-color: #7ee8f0; --theme-input-focus-border: #4dd4e0;
+    --theme-badge-bg: rgba(77, 212, 224, .15);
+    --theme-welcome-primary: #4dd4e0; --theme-welcome-secondary: #7ee8f0;
+    --theme-hero-bg-start: #02090b; --theme-hero-bg-mid: #0b2b33; --theme-hero-bg-end: #02090b;
+}
+
+html[data-style="primer"][data-scheme="forest"][data-theme="dark"] {
+    --theme-accent: #3fb950; --theme-accent-dark: #56d364;
+    --theme-link-color: #3fb950; --theme-link-hover-color: #56d364; --theme-input-focus-border: #3fb950;
+    --theme-badge-bg: rgba(63, 185, 80, .15);
+    --theme-welcome-primary: #56d364; --theme-welcome-secondary: #7ee787;
+    --theme-hero-bg-start: #010603; --theme-hero-bg-mid: #0d2b16; --theme-hero-bg-end: #010603;
+}
+
+html[data-style="primer"][data-scheme="amethyst"][data-theme="dark"] {
+    --theme-accent: #bc8cff; --theme-accent-dark: #d2a8ff;
+    --theme-link-color: #bc8cff; --theme-link-hover-color: #d2a8ff; --theme-input-focus-border: #bc8cff;
+    --theme-badge-bg: rgba(188, 140, 255, .15);
+    --theme-welcome-primary: #bc8cff; --theme-welcome-secondary: #d2a8ff;
+    --theme-hero-bg-start: #080312; --theme-hero-bg-mid: #22103a; --theme-hero-bg-end: #080312;
+}

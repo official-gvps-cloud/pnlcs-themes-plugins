@@ -14,6 +14,7 @@
     $memory = (int) ($specs['memory'] ?? 0);
     $disk = (int) ($specs['disk'] ?? 0);
     $vcpus = (int) ($specs['vcpus'] ?? 0);
+    $planTransferGb = (int) ($specs['transfer'] ?? 0);
     $id = (int) ($data['linode_id'] ?? 0);
     $actions = (array) ($actions ?? []);
     $hostname = (string) ($data['linode_label'] ?? '');
@@ -28,6 +29,17 @@
     $images = (array) ($images ?? []);
     $activity = (array) ($activity ?? []);
     $snapshotInfo = (array) ($snapshotInfo ?? []);
+
+    // A section is a whole page of its own: the service page reloads with
+    // ?vps_section=<key> and only that panel is drawn. Modules cannot add
+    // client routes, so this is how a module offers sub-pages.
+    $sections = ['access' => 'Access & DNS', 'controls' => 'Controls', 'snapshots' => 'Snapshots', 'reinstall' => 'Reinstall'];
+    if ($activity !== []) {
+        $sections['activity'] = 'Recent activity';
+    }
+    $requested = (string) request()->input('vps_section', '');
+    $section = array_key_exists($requested, $sections) ? $requested : '';
+    $panelUrl = fn (string $key = '') => route('client.services.show', $service).($key !== '' ? '?vps_section='.$key : '').'#vps-panel';
 
     $currentImage = (string) ($data['linode_image'] ?? '');
     $currentImageToken = (string) ($currentImageToken ?? '');
@@ -45,7 +57,9 @@
 
     $sshCommand = $ipv4 !== '' ? 'ssh root@'.$ipv4 : ($hostname !== '' ? 'ssh root@'.$hostname : '');
 
-    // Transfer against the plan's allowance, from the last poll.
+    // Transfer against the allowance Linode reports for this month. It is
+    // prorated for a service that was not active the whole month, so it can
+    // be below the plan's included transfer.
     $bwUsedMb = (int) ($service->bw_usage ?? 0);
     $bwLimitMb = (int) ($service->bw_limit ?? 0);
     $bwPercent = $bwLimitMb > 0 ? (int) round($bwUsedMb / $bwLimitMb * 100) : null;
@@ -56,6 +70,7 @@
             : $mb.' MB';
     };
     $bwRemainingMb = $bwLimitMb > 0 ? max(0, $bwLimitMb - $bwUsedMb) : null;
+    $bwProrated = $bwLimitMb > 0 && $planTransferGb > 0 && $bwLimitMb < $planTransferGb * 1024;
     $bwColor = $bwPercent !== null && $bwPercent >= 90 ? '#dc2626' : (($bwPercent !== null && $bwPercent >= 80) ? '#d97706' : '#2563eb');
     $bwWarn = '';
     if ($bwPercent !== null) {
@@ -98,19 +113,30 @@
 @endphp
 
 <style>
+    .vps-server{height:100%}
+    .vps-side{display:flex;flex-direction:column;gap:20px;min-width:0}
+    .vps-launch{display:flex;flex-wrap:wrap;gap:10px}
+    .vps-launch a{flex:1 1 auto;justify-content:center}
     .vps-rdns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
     .vps-rdns .sv-code{flex:0 1 auto;min-width:0;max-width:100%;overflow-wrap:anywhere}
     .vps-rdns .form-control{flex:1 1 140px;min-width:120px;width:auto}
     .vps-body{padding:14px 20px 16px}
     .vps-body .form-control{width:auto}
     .vps-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-    .vps-wide{grid-column:1 / -1}
+    @media (max-width: 900px){.vps-server{height:auto}}
 </style>
 
+<div id="vps-panel">
+
+@if($section !== '')
+<a href="{{ $panelUrl() }}" class="btn btn-default btn-sm" style="margin-bottom:14px;">&larr; Back to server</a>
+@endif
+
+@if($section === '')
 <div class="sv-g2">
 
-    {{-- What the server is. --}}
-    <div class="sv-panel">
+    {{-- Server: what it is, full height beside the rest. --}}
+    <div class="sv-panel vps-server">
         <div class="sv-ph" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
             <span>{{ $brand }} server</span>
             <span class="badge {{ $badge }}">{{ $statusLabel }}</span>
@@ -124,206 +150,238 @@
             @if($specLine !== '')
             <li><span class="k">Specs</span><span class="v">{{ $specLine }}</span></li>
             @endif
+            @if($planTransferGb > 0)
+            <li><span class="k">Transfer included</span><span class="v">{{ $planTransferGb }} GB / month</span></li>
+            @endif
             @if(!empty($data['linode_created_at']))
             <li><span class="k">Created</span><span class="v">{{ \Illuminate\Support\Carbon::parse($data['linode_created_at'])->format(config('app.date_format', 'Y-m-d') ?: 'Y-m-d') }}</span></li>
             @endif
         </ul>
     </div>
 
-    {{-- What it is using, and what the plan allows. --}}
-    <div class="sv-panel">
-        <div class="sv-ph">Usage &amp; billing</div>
-        <ul class="sv-dl">
-            <li><span class="k">Transfer used</span><span class="v">{{ $bwUsedMb > 0 || $bwLimitMb > 0 ? $formatMb($bwUsedMb) : '—' }}@if($bwLimitMb > 0) of {{ $formatMb($bwLimitMb) }}@endif</span></li>
-            @if($bwRemainingMb !== null)
-            <li><span class="k">Transfer left</span><span class="v">{{ $formatMb((int) $bwRemainingMb) }}</span></li>
-            @endif
-            @if($billableGb > 0)
-            <li><span class="k">Over the included transfer</span><span class="v">{{ $billableGb }} GB</span></li>
-            @endif
-            <li><span class="k">Plan allows</span><span class="v">{{ $specLine !== '' ? $specLine : '—' }}@if((int) ($specs['transfer'] ?? 0) > 0) · {{ (int) $specs['transfer'] }} GB transfer @endif</span></li>
-        </ul>
-        <div class="vps-body">
-            @if($bwPercent !== null)
-            <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px;"><span>Transfer this month</span><span>{{ $bwPercent }}%</span></div>
-            <div style="height:8px;border-radius:99px;background:var(--border);overflow:hidden;">
-                <div style="height:100%;width:{{ $bwBar }}%;background:{{ $bwColor }};"></div>
+    {{-- Usage, then a button for every other section. --}}
+    <div class="vps-side">
+
+        <div class="sv-panel">
+            <div class="sv-ph">Usage &amp; billing</div>
+            <ul class="sv-dl">
+                <li><span class="k">Transfer used</span><span class="v">{{ $bwUsedMb > 0 || $bwLimitMb > 0 ? $formatMb($bwUsedMb) : '—' }}@if($bwLimitMb > 0) of {{ $formatMb($bwLimitMb) }}@endif</span></li>
+                @if($bwProrated)
+                <li><span class="k">Allowance this month</span><span class="v">{{ $formatMb($bwLimitMb) }} <small>(prorated)</small></span></li>
+                @endif
+                @if($bwRemainingMb !== null)
+                <li><span class="k">Transfer left</span><span class="v">{{ $formatMb((int) $bwRemainingMb) }}</span></li>
+                @endif
+                @if($billableGb > 0)
+                <li><span class="k">Over the included transfer</span><span class="v">{{ $billableGb }} GB</span></li>
+                @endif
+                <li><span class="k">Plan allows</span><span class="v">{{ $specLine !== '' ? $specLine : '—' }}@if($planTransferGb > 0) · {{ $planTransferGb }} GB transfer @endif</span></li>
+            </ul>
+            <div class="vps-body">
+                @if($bwPercent !== null)
+                <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px;"><span>Transfer this month</span><span>{{ $bwPercent }}%</span></div>
+                <div style="height:8px;border-radius:99px;background:var(--border);overflow:hidden;">
+                    <div style="height:100%;width:{{ $bwBar }}%;background:{{ $bwColor }};"></div>
+                </div>
+                @endif
+                @if($bwWarn !== '')
+                <p class="text-sm" style="margin:10px 0 0;color:{{ $bwColor }};font-weight:600;">{{ $bwWarn }}</p>
+                @endif
+                <p class="text-muted text-sm" style="margin:10px 0 0;">Figures come from the last hourly poll - use Refresh status for the current ones. CPU and network are live in the tiles above; a newly created server has no readings for about 15 minutes, so they wait until then. RAM and disk in use are not reported by the API, so the plan's allowance is shown. A mid-month server gets a prorated transfer allowance.</p>
             </div>
-            @endif
-            @if($bwWarn !== '')
-            <p class="text-sm" style="margin:10px 0 0;color:{{ $bwColor }};font-weight:600;">{{ $bwWarn }}</p>
-            @endif
-            <p class="text-muted text-sm" style="margin:10px 0 0;">Figures come from the last hourly poll - use Refresh status for the current ones. CPU and network are live in the tiles above. The API does not report RAM or disk in use, so the plan's allowance is shown.</p>
         </div>
-    </div>
 
-    {{-- How to reach it. --}}
-    <div class="sv-panel">
-        <div class="sv-ph">Access &amp; DNS</div>
-        <ul class="sv-dl">
-            <li><span class="k">Primary IPv4</span><span class="v"><span class="sv-code">{{ $ipv4 !== '' ? $ipv4 : 'pending' }}</span></span></li>
-            @if(!empty($data['linode_ipv6']))
-            <li><span class="k">IPv6</span><span class="v"><span class="sv-code">{{ $data['linode_ipv6'] }}</span></span></li>
-            @endif
-            @if($sshCommand !== '')
-            <li>
-                <span class="k">SSH</span>
-                <span class="v" style="display:flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
-                    <span class="sv-code">{{ $sshCommand }}</span>
-                    <button type="button" class="btn btn-default btn-sm" data-copy="{{ $sshCommand }}" onclick="pnlcsCopy(this)">Copy</button>
-                </span>
-            </li>
-            @endif
-        </ul>
-        @if(isset($actions['serverRdns']) && $ipRows !== [])
-        <div class="vps-body">
-            <div class="text-muted text-sm" style="font-weight:600;margin-bottom:6px;">Reverse DNS</div>
-            @foreach($ipRows as $ip)
-            @php($currentRdns = (string) ($ip['rdns'] ?? ''))
-            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRdns']) }}" class="vps-rdns">
-                @csrf
-                <input type="hidden" name="address" value="{{ $ip['address'] }}">
-                <span class="sv-code">{{ $ip['address'] }}</span>
-                <input type="text" name="rdns" value="{{ $isDefaultRdns($currentRdns) ? '' : $currentRdns }}" placeholder="hostname.example.com" class="form-control" aria-label="Reverse DNS for {{ $ip['address'] }}">
-                <button type="submit" class="btn btn-default btn-sm">Save</button>
-                @if($isDefaultRdns($currentRdns))
-                <span class="text-muted text-sm">default</span>
-                @endif
-            </form>
-            @endforeach
-            <p class="text-muted text-sm" style="margin:0;">Forward DNS must already point at the address. Leave the field empty to reset to the default.</p>
-        </div>
-        @endif
-    </div>
-
-    {{-- Power and identity. --}}
-    <div class="sv-panel">
-        <div class="sv-ph">Controls</div>
-        <div class="vps-body">
-            @if($canManage && $actions !== [])
-            <div class="vps-actions">
-                @if(isset($actions['serverBoot']))
-                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverBoot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverBoot']['confirm']))">
-                    @csrf
-                    <button type="submit" class="btn btn-default btn-sm">Boot instance</button>
-                </form>
-                @endif
-                @if(isset($actions['serverReboot']))
-                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverReboot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverReboot']['confirm']))">
-                    @csrf
-                    <button type="submit" class="btn btn-default btn-sm">Reboot</button>
-                </form>
-                @endif
-                @if(isset($actions['serverShutdown']))
-                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverShutdown']) }}" onsubmit="return pnConfirm(event, @js($actions['serverShutdown']['confirm']))">
-                    @csrf
-                    <button type="submit" class="btn btn-danger btn-sm">Shut down</button>
-                </form>
-                @endif
-                @if(isset($actions['serverRefresh']))
-                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRefresh']) }}">
-                    @csrf
-                    <button type="submit" class="btn btn-default btn-sm">Refresh status</button>
-                </form>
-                @endif
-            </div>
-
-            @if(isset($actions['serverRename']))
-            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRename']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">
-                @csrf
-                <label for="server-hostname" class="text-muted text-sm" style="margin:0;">Hostname</label>
-                <input id="server-hostname" type="text" name="new_hostname" value="{{ $hostname }}" maxlength="64" class="form-control" style="max-width:260px;" required>
-                <button type="submit" class="btn btn-default btn-sm">Save</button>
-            </form>
-            @endif
-
-            @if(isset($actions['serverPassword']))
-            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverPassword']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                @csrf
-                <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password" class="form-control" style="max-width:220px;" required>
-                <input type="password" name="new_password_confirmation" minlength="10" autocomplete="new-password" placeholder="Repeat password" class="form-control" style="max-width:220px;" required>
-                <button type="submit" class="btn btn-default btn-sm">Reset root password</button>
-            </form>
-            @endif
-            @elseif(! $canManage)
-            <p class="text-muted text-sm" style="margin:0;">Management actions are available while the service is active.</p>
-            @endif
-
-            <p class="text-muted text-sm" style="margin:12px 0 0;">The instance keeps billing while it is powered off.</p>
-        </div>
-    </div>
-
-    {{-- Snapshots. --}}
-    <div class="sv-panel">
-        <div class="sv-ph">Snapshots</div>
-        @if($snapshotInfo !== [])
-        <ul class="sv-dl">
-            <li><span class="k">Latest snapshot</span><span class="v">{{ ($snapshotInfo['label'] ?? '') !== '' ? $snapshotInfo['label'] : 'manual' }}@if(!empty($snapshotInfo['created'])) · {{ \Illuminate\Support\Carbon::parse($snapshotInfo['created'])->format('Y-m-d H:i') }}@endif</span></li>
-            <li><span class="k">Restorable</span><span class="v">{{ !empty($snapshotInfo['available']) ? 'Yes' : 'Not yet' }}</span></li>
-        </ul>
-        @endif
-        <div class="vps-body">
-            @if($canManage && $actions !== [])
-            @if(isset($actions['serverSnapshot']))
-            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverSnapshot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverSnapshot']['confirm']))" style="margin-bottom:10px;">
-                @csrf
-                <button type="submit" class="btn btn-default btn-sm">Take snapshot</button>
-            </form>
-            @endif
-
-            @if(isset($actions['serverRestore']))
-            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRestore']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                @csrf
-                <span class="text-muted text-sm" style="flex-basis:100%;">Restore the latest snapshot over the disk. Everything written since it was taken is lost.</span>
-                <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
-                <button type="submit" class="btn btn-danger btn-sm">Restore latest snapshot</button>
-            </form>
-            @endif
-            @endif
-
-            <p class="text-muted text-sm" style="margin:10px 0 0;">One manual snapshot is kept per instance; a new one replaces the previous.</p>
-        </div>
-    </div>
-
-    {{-- Reinstall. --}}
-    <div class="sv-panel">
-        <div class="sv-ph">Reinstall</div>
-        <div class="vps-body">
-            @if($canManage && isset($actions['serverRebuild']))
-            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRebuild']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                @csrf
-                <span class="text-muted text-sm" style="flex-basis:100%;">Erase the disk and install the image again. This cannot be undone.</span>
-                @if($images !== [])
-                <select name="image" class="form-control" style="max-width:280px;" aria-label="Operating system">
-                    @foreach($images as $imageToken => $imageOptionLabel)
-                    <option value="{{ $imageToken }}" @selected($currentImageToken === (string) $imageToken)>{{ $imageOptionLabel }}</option>
+        <div class="sv-panel">
+            <div class="sv-ph">Manage</div>
+            <div class="vps-body">
+                <div class="vps-launch">
+                    @foreach($sections as $key => $label)
+                    <a href="{{ $panelUrl($key) }}" class="btn btn-default btn-sm">{{ $label }}</a>
                     @endforeach
-                </select>
+                </div>
+                @if($sections === [])
+                <p class="text-muted text-sm" style="margin:0;">Nothing to manage yet.</p>
                 @endif
-                <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password (blank = generated + emailed)" class="form-control" style="max-width:320px;">
-                <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
-                <button type="submit" class="btn btn-danger btn-sm">Reinstall server</button>
-            </form>
-            @elseif(! $canManage)
-            <p class="text-muted text-sm" style="margin:0;">Actions are available while the service is active.</p>
-            @endif
+            </div>
         </div>
     </div>
+</div>
 
-    {{-- What happened to it lately. --}}
-    @if($activity !== [])
-    <div class="sv-panel vps-wide">
-        <div class="sv-ph">Recent activity</div>
-        <ul class="sv-dl">
-            @foreach($activity as $event)
-            <li>
-                <span class="k">{{ !empty($event['created']) ? \Illuminate\Support\Carbon::parse($event['created'])->diffForHumans() : '' }}</span>
-                <span class="v">{{ $event['action'] }}@if(($event['status'] ?? '') !== '' && $event['status'] !== 'Finished') <small style="color:var(--muted);font-weight:600;">· {{ $event['status'] }}</small>@endif</span>
-            </li>
-            @endforeach
-        </ul>
+@else
+
+{{-- One section, as its own page. --}}
+@if($section === 'access')
+<div class="sv-panel">
+    <div class="sv-ph">Access &amp; DNS</div>
+    <ul class="sv-dl">
+        <li><span class="k">Primary IPv4</span><span class="v"><span class="sv-code">{{ $ipv4 !== '' ? $ipv4 : 'pending' }}</span></span></li>
+        @if(!empty($data['linode_ipv6']))
+        <li><span class="k">IPv6</span><span class="v"><span class="sv-code">{{ $data['linode_ipv6'] }}</span></span></li>
+        @endif
+        @if($sshCommand !== '')
+        <li>
+            <span class="k">SSH</span>
+            <span class="v" style="display:flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+                <span class="sv-code">{{ $sshCommand }}</span>
+                <button type="button" class="btn btn-default btn-sm" data-copy="{{ $sshCommand }}" onclick="pnlcsCopy(this)">Copy</button>
+            </span>
+        </li>
+        @endif
+    </ul>
+    @if(isset($actions['serverRdns']) && $ipRows !== [])
+    <div class="vps-body">
+        <div class="text-muted text-sm" style="font-weight:600;margin-bottom:6px;">Reverse DNS</div>
+        @foreach($ipRows as $ip)
+        @php($currentRdns = (string) ($ip['rdns'] ?? ''))
+        <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRdns']) }}" class="vps-rdns">
+            @csrf
+            <input type="hidden" name="address" value="{{ $ip['address'] }}">
+            <span class="sv-code">{{ $ip['address'] }}</span>
+            <input type="text" name="rdns" value="{{ $isDefaultRdns($currentRdns) ? '' : $currentRdns }}" placeholder="hostname.example.com" class="form-control" aria-label="Reverse DNS for {{ $ip['address'] }}">
+            <button type="submit" class="btn btn-default btn-sm">Save</button>
+            @if($isDefaultRdns($currentRdns))
+            <span class="text-muted text-sm">default</span>
+            @endif
+        </form>
+        @endforeach
+        <p class="text-muted text-sm" style="margin:0;">Forward DNS must already point at the address. Leave the field empty to reset to the default.</p>
     </div>
     @endif
+</div>
+@endif
+
+@if($section === 'controls')
+<div class="sv-panel">
+    <div class="sv-ph">Controls</div>
+    <div class="vps-body">
+        @if($canManage && $actions !== [])
+        <div class="vps-actions">
+            @if(isset($actions['serverBoot']))
+            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverBoot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverBoot']['confirm']))">
+                @csrf
+                <button type="submit" class="btn btn-default btn-sm">Boot instance</button>
+            </form>
+            @endif
+            @if(isset($actions['serverReboot']))
+            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverReboot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverReboot']['confirm']))">
+                @csrf
+                <button type="submit" class="btn btn-default btn-sm">Reboot</button>
+            </form>
+            @endif
+            @if(isset($actions['serverShutdown']))
+            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverShutdown']) }}" onsubmit="return pnConfirm(event, @js($actions['serverShutdown']['confirm']))">
+                @csrf
+                <button type="submit" class="btn btn-danger btn-sm">Shut down</button>
+            </form>
+            @endif
+            @if(isset($actions['serverRefresh']))
+            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRefresh']) }}">
+                @csrf
+                <button type="submit" class="btn btn-default btn-sm">Refresh status</button>
+            </form>
+            @endif
+        </div>
+
+        @if(isset($actions['serverRename']))
+        <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRename']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">
+            @csrf
+            <label for="server-hostname" class="text-muted text-sm" style="margin:0;">Hostname</label>
+            <input id="server-hostname" type="text" name="new_hostname" value="{{ $hostname }}" maxlength="64" class="form-control" style="max-width:260px;" required>
+            <button type="submit" class="btn btn-default btn-sm">Save</button>
+        </form>
+        @endif
+
+        @if(isset($actions['serverPassword']))
+        <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverPassword']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            @csrf
+            <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password" class="form-control" style="max-width:220px;" required>
+            <input type="password" name="new_password_confirmation" minlength="10" autocomplete="new-password" placeholder="Repeat password" class="form-control" style="max-width:220px;" required>
+            <button type="submit" class="btn btn-default btn-sm">Reset root password</button>
+        </form>
+        @endif
+        @else
+        <p class="text-muted text-sm" style="margin:0;">Management actions are available while the service is active.</p>
+        @endif
+
+        <p class="text-muted text-sm" style="margin:12px 0 0;">The instance keeps billing while it is powered off.</p>
+    </div>
+</div>
+@endif
+
+@if($section === 'snapshots')
+<div class="sv-panel">
+    <div class="sv-ph">Snapshots</div>
+    @if($snapshotInfo !== [])
+    <ul class="sv-dl">
+        <li><span class="k">Latest snapshot</span><span class="v">{{ ($snapshotInfo['label'] ?? '') !== '' ? $snapshotInfo['label'] : 'manual' }}@if(!empty($snapshotInfo['created'])) · {{ \Illuminate\Support\Carbon::parse($snapshotInfo['created'])->format('Y-m-d H:i') }}@endif</span></li>
+        <li><span class="k">Restorable</span><span class="v">{{ !empty($snapshotInfo['available']) ? 'Yes' : 'Not yet' }}</span></li>
+    </ul>
+    @endif
+    <div class="vps-body">
+        @if($canManage && $actions !== [])
+        @if(isset($actions['serverSnapshot']))
+        <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverSnapshot']) }}" onsubmit="return pnConfirm(event, @js($actions['serverSnapshot']['confirm']))" style="margin-bottom:10px;">
+            @csrf
+            <button type="submit" class="btn btn-default btn-sm">Take snapshot</button>
+        </form>
+        @endif
+
+        @if(isset($actions['serverRestore']))
+        <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRestore']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            @csrf
+            <span class="text-muted text-sm" style="flex-basis:100%;">Restore the latest snapshot over the disk. Everything written since it was taken is lost.</span>
+            <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
+            <button type="submit" class="btn btn-danger btn-sm">Restore latest snapshot</button>
+        </form>
+        @endif
+        @endif
+
+        <p class="text-muted text-sm" style="margin:10px 0 0;">One manual snapshot is kept per instance; a new one replaces the previous.</p>
+    </div>
+</div>
+@endif
+
+@if($section === 'reinstall')
+<div class="sv-panel">
+    <div class="sv-ph">Reinstall</div>
+    <div class="vps-body">
+        @if($canManage && isset($actions['serverRebuild']))
+        <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRebuild']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            @csrf
+            <span class="text-muted text-sm" style="flex-basis:100%;">Erase the disk and install the image again. This cannot be undone.</span>
+            @if($images !== [])
+            <select name="image" class="form-control" style="max-width:280px;" aria-label="Operating system">
+                @foreach($images as $imageToken => $imageOptionLabel)
+                <option value="{{ $imageToken }}" @selected($currentImageToken === (string) $imageToken)>{{ $imageOptionLabel }}</option>
+                @endforeach
+            </select>
+            @endif
+            <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password (blank = generated + emailed)" class="form-control" style="max-width:320px;">
+            <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
+            <button type="submit" class="btn btn-danger btn-sm">Reinstall server</button>
+        </form>
+        @else
+        <p class="text-muted text-sm" style="margin:0;">Actions are available while the service is active.</p>
+        @endif
+    </div>
+</div>
+@endif
+
+@if($section === 'activity')
+<div class="sv-panel">
+    <div class="sv-ph">Recent activity</div>
+    <ul class="sv-dl">
+        @foreach($activity as $event)
+        <li>
+            <span class="k">{{ !empty($event['created']) ? \Illuminate\Support\Carbon::parse($event['created'])->diffForHumans() : '' }}</span>
+            <span class="v">{{ $event['action'] }}@if(($event['status'] ?? '') !== '' && $event['status'] !== 'Finished') <small style="color:var(--muted);font-weight:600;">· {{ $event['status'] }}</small>@endif</span>
+        </li>
+        @endforeach
+    </ul>
+</div>
+@endif
+
+@endif
 </div>
 
 <script>

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ $currentLocale ?? 'en' }}" dir="{{ $textDirection ?? 'ltr' }}" data-theme="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'dark' : 'light' }}">
+<html lang="{{ $currentLocale ?? 'en' }}" dir="{{ $textDirection ?? 'ltr' }}" data-theme="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'dark' : 'light' }}" @include('gvps.appearance-attributes')>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -399,6 +399,9 @@
         .dark-toggle{transition:all .15s}
         .dark-toggle:hover{border-color:var(--accent) !important;color:var(--accent) !important}
     </style>
+    {{-- GVPS appearance layer: style/scheme attributes + switcher assets.
+         Kept after the shell styles so its component layer wins ties. --}}
+    @include('gvps.appearance-head')
     @yield("styles")
 
     @if(($textDirection ?? 'ltr') === 'rtl')
@@ -572,6 +575,7 @@
                 <i class="ri-moon-line" id="darkIcon"></i>
             </button>
             @endif
+            @include('gvps.appearance-toggle')
             @auth
             <div class="pn-nav-item">
                 <a class="pn-user-btn pn-nav-link">
@@ -611,6 +615,8 @@
             <a href="{{ route("client.register") }}" class="btn btn-primary btn-sm">{{ __('client.nav.get_started') }}</a>
         </div>
         @endguest
+        <div class="pn-mobile-sec">Appearance</div>
+        <div class="pn-mobile-appear">@include('gvps.appearance-toggle')</div>
         <a href="{{ route("client.home") }}">{{ __('client.nav.dashboard') }}</a>
         <div class="pn-mobile-sec">{{ __('client.nav.services') }}</div>
         <a href="{{ route("client.services.index") }}" style="padding-left:36px">{{ __('client.nav.my_services') }}</a>

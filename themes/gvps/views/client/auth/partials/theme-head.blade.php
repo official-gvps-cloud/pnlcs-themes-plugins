@@ -124,3 +124,6 @@
     [data-theme="dark"] .ae{background:rgba(248,81,73,.15) !important;border-color:rgba(248,81,73,.4) !important;color:#f85149 !important}
     [data-theme="dark"] a{color:#58a6ff}
 </style>
+{{-- GVPS appearance layer (style/scheme switcher) --}}
+@include('gvps.appearance-head')
+

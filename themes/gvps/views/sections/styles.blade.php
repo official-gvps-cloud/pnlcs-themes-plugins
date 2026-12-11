@@ -716,3 +716,6 @@
     .dark-toggle { transition: color .2s; }
     .dark-toggle:hover { color: #fff !important; }
 </style>
+{{-- GVPS appearance layer: loaded after the marketing styles so it can refine them. --}}
+@include('gvps.appearance-head')
+

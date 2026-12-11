@@ -552,7 +552,16 @@ class LinodeModuleTest extends BaseTestCase
 
         $page = 0;
         Http::fake(function ($request) use (&$page) {
-            if (str_contains($request->url(), '/transfer')) {
+            $url = $request->url();
+
+            // The usage run also warms the customer card's catalog and its
+            // activity/snapshot caches.
+            if (str_contains($url, '/regions') || str_contains($url, '/linode/types') || preg_match('#/images(\?|$)#', $url)
+                || str_contains($url, '/account/events') || str_ends_with($url, '/backups')) {
+                return Http::response(['data' => [], 'page' => 1, 'pages' => 1, 'results' => 0], 200);
+            }
+
+            if (str_contains($url, '/transfer')) {
                 return Http::response(['used' => 0, 'quota' => 1000, 'billable' => 0], 200);
             }
 
@@ -758,8 +767,8 @@ class LinodeModuleTest extends BaseTestCase
 
         // The customer's own details, not the API endpoint.
         $this->assertStringContainsString('web01', $html);
-        $this->assertStringContainsString('203.0.113.42', $html);
         $this->assertStringNotContainsString('api.linode.com', $html);
+        $this->assertStringContainsString('203.0.113.42', $this->renderClient('access'));
     }
 
     public function test_server_information_is_hidden_on_the_customer_page(): void
@@ -1194,8 +1203,9 @@ class LinodeModuleTest extends BaseTestCase
         $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
 
         $this->fakeCatalog(['linode/ubuntu24.04' => 'Ubuntu 24.04', 'linode/debian12' => 'Debian 12']);
+        $this->seedCardCatalog([], ['linode/ubuntu24.04' => 'Ubuntu 24.04', 'linode/debian12' => 'Debian 12']);
 
-        $html = (string) $this->module->clientAreaPanel($this->service);
+        $html = $this->renderClient('reinstall');
 
         $this->assertStringContainsString('<select name="image"', $html);
         // The provider's image ids are not in the HTML the customer sees.
@@ -1209,7 +1219,7 @@ class LinodeModuleTest extends BaseTestCase
 
         Http::fake(['api.linode.com/v4/*' => Http::response([], 500)]);
 
-        $html = (string) $this->module->clientAreaPanel($this->service);
+        $html = $this->renderClient('reinstall');
 
         // The recorded image is still selectable (resolved server-side), but
         // its provider id is never in the HTML.
@@ -1223,8 +1233,9 @@ class LinodeModuleTest extends BaseTestCase
         $this->service->update(['domain' => 'web01.example.com']);
 
         $this->fakeCatalog(['linode/ubuntu24.04' => 'Ubuntu 24.04', 'linode/debian12' => 'Debian 12']);
+        $this->seedCardCatalog([], ['linode/ubuntu24.04' => 'Ubuntu 24.04', 'linode/debian12' => 'Debian 12']);
 
-        $html = (string) $this->module->clientAreaPanel($this->service);
+        $html = $this->renderClient('reinstall');
         preg_match('/<option value="(i[0-9a-f]+)"[^>]*>Debian 12/', $html, $match);
         $this->assertNotEmpty($match[1] ?? '');
 
@@ -1300,14 +1311,20 @@ class LinodeModuleTest extends BaseTestCase
         ]);
 
         $this->fakeCatalog(['linode/ubuntu24.04' => 'Ubuntu 24.04'], ['us-east' => 'Newark, NJ']);
+        $this->seedCardCatalog(['us-east' => 'Newark, NJ'], ['linode/ubuntu24.04' => 'Ubuntu 24.04']);
 
-        $html = (string) $this->module->clientAreaPanel($this->service);
+        $html = $this->renderClient();
 
         $this->assertStringContainsString('Acme Cloud server', $html);
         $this->assertStringContainsString('Ubuntu 24.04', $html);
         $this->assertStringContainsString('Newark, NJ', $html);
         // Nothing names the provider, not even a form URL.
         $this->assertDoesNotMatchRegularExpression('/linode/i', $html);
+
+        // The addresses are on the access page, also provider-free.
+        $access = $this->renderClient('access');
+        $this->assertStringContainsString('203.0.113.42', $access);
+        $this->assertDoesNotMatchRegularExpression('/linode/i', $access);
     }
 
     // ─────────────────────────── operating system curation ───────────────────────────
@@ -1357,7 +1374,8 @@ class LinodeModuleTest extends BaseTestCase
 
         // The customer's reinstall picker follows the same list.
         $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
-        $html = (string) $this->module->clientAreaPanel($this->service);
+        $this->seedCardCatalog([], ['linode/ubuntu24.04' => 'Ubuntu 24.04', 'linode/debian12' => 'Debian 12']);
+        $html = $this->renderClient('reinstall');
         $this->assertStringContainsString('Ubuntu 24.04', $html);
         $this->assertStringNotContainsString('Debian 12', $html);
     }
@@ -1415,9 +1433,10 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringNotContainsString('$5.00', $html);
         $this->assertStringNotContainsString('for LKE', $html);
 
-        // An SSH command the customer can copy.
-        $this->assertStringContainsString('ssh root@203.0.113.42', $html);
-        $this->assertStringContainsString('pnlcsCopy', $html);
+        // An SSH command the customer can copy, on the access page.
+        $access = $this->renderClient('access');
+        $this->assertStringContainsString('ssh root@203.0.113.42', $access);
+        $this->assertStringContainsString('pnlcsCopy', $access);
 
         // PNLCS's own grid, not a custom layout.
         $this->assertStringContainsString('sv-g2', $html);
@@ -1426,7 +1445,6 @@ class LinodeModuleTest extends BaseTestCase
     public function test_the_activity_and_snapshot_details_come_from_the_api(): void
     {
         $this->withInstance(status: 'running');
-        $this->service->update(['status' => 'active']);
 
         Http::fake(function ($request) {
             $url = $request->url();
@@ -1446,21 +1464,32 @@ class LinodeModuleTest extends BaseTestCase
                 ]]], 200);
             }
 
-            return Http::response([], 200);
+            if (str_ends_with($url, '/ips')) {
+                return Http::response(['ipv4' => ['public' => []], 'ipv6' => ['ranges' => []]], 200);
+            }
+
+            return Http::response(['id' => 123, 'status' => 'running', 'label' => 'web01', 'ipv4' => ['203.0.113.42']], 200);
         });
 
-        $html = (string) $this->module->clientAreaPanel($this->service);
+        // The scheduled refresh warms what the card reads...
+        $this->assertTrue($this->module->serverRefresh($this->service)['success']);
 
-        $this->assertStringContainsString('Recent activity', $html);
-        $this->assertStringContainsString('Server boot', $html);
+        // ...and the card only reads it: the activity is a button, not a call.
+        $main = $this->renderClient();
+        $this->assertStringContainsString('Recent activity', $main);
+        $this->assertStringNotContainsString('Server boot', $main);
+
+        $activity = $this->renderClient('activity');
+        $this->assertStringContainsString('Server boot', $activity);
         // A failed action is marked; a finished one is not.
-        $this->assertStringContainsString('Server reboot', $html);
-        $this->assertStringContainsString('Failed', $html);
+        $this->assertStringContainsString('Server reboot', $activity);
+        $this->assertStringContainsString('Failed', $activity);
         // The other instance's shutdown event is not shown.
-        $this->assertStringNotContainsString('Server shutdown', $html);
+        $this->assertStringNotContainsString('Server shutdown', $activity);
 
-        $this->assertStringContainsString('gvps-20261210-1000', $html);
-        $this->assertStringContainsString('Restorable', $html);
+        $snapshots = $this->renderClient('snapshots');
+        $this->assertStringContainsString('gvps-20261210-1000', $snapshots);
+        $this->assertStringContainsString('Restorable', $snapshots);
     }
 
     public function test_the_transfer_summary_warns_as_the_allowance_runs_out(): void
@@ -1575,7 +1604,7 @@ class LinodeModuleTest extends BaseTestCase
         ]);
         $this->service->update(['status' => 'active']);
 
-        $html = (string) $this->module->clientAreaPanel($this->service);
+        $html = $this->renderClient('access');
 
         $this->assertStringNotContainsString('linodeusercontent', $html);
         $this->assertStringContainsString('default', $html);
@@ -1587,15 +1616,25 @@ class LinodeModuleTest extends BaseTestCase
 
         $html = (string) $this->module->clientAreaPanel($this->service);
 
-        foreach (['Cloud VPS server', 'Usage &amp; billing', 'Access &amp; DNS', 'Controls', 'Snapshots', 'Reinstall'] as $heading) {
+        // The main page: server and usage, and a button for each section.
+        foreach (['Cloud VPS server', 'Usage &amp; billing', 'Manage', 'Access &amp; DNS', 'Controls', 'Snapshots', 'Reinstall'] as $heading) {
             $this->assertStringContainsString($heading, $html);
         }
 
         // PNLCS's own client-page design: sv-g2 grid of sv-panel cards, the
         // same language as the Panelica hosting panels.
         $this->assertStringContainsString('class="sv-g2"', $html);
-        $this->assertSame(6, substr_count($html, 'class="sv-panel"'));
         $this->assertStringContainsString('<div class="sv-ph">', $html);
+
+        // Each button opens that section as its own page, with a way back.
+        foreach (['access', 'controls', 'snapshots', 'reinstall'] as $key) {
+            $this->assertStringContainsString('vps_section='.$key, $html);
+        }
+
+        $access = $this->renderClient('access');
+        $this->assertStringContainsString('Access &amp; DNS', $access);
+        $this->assertStringContainsString('Back to server', $access);
+        $this->assertStringNotContainsString('Usage &amp; billing', $access);
     }
 
     public function test_account_on_server_answers_true_false_or_unknown(): void
@@ -1690,7 +1729,7 @@ class LinodeModuleTest extends BaseTestCase
         $payload = $this->module->liveUsage($this->service);
 
         $this->assertTrue($payload['available']);
-        $this->assertSame(['cpu', 'disk', 'bandwidth'], array_column($payload['metrics'], 'key'));
+        $this->assertSame(['cpu', 'disk', 'bandwidth', 'network_in', 'network_out'], array_column($payload['metrics'], 'key'));
     }
 
     public function test_the_product_page_stores_the_egress_rate_split(): void
@@ -1888,7 +1927,112 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('2000 GB transfer', $html);
     }
 
+    public function test_the_transfer_allowance_is_shown_as_prorated_when_below_the_plan(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_specs' => ['transfer' => 1000]]);
+        // Linode prorates a mid-month service's pool contribution.
+        $this->service->update(['bw_usage' => 0, 'bw_limit' => 676 * 1024]);
+
+        $html = (string) $this->module->clientAreaPanel($this->service);
+
+        $this->assertStringContainsString('Allowance this month', $html);
+        $this->assertStringContainsString('prorated', $html);
+        $this->assertStringContainsString('676 GB', $html);
+        // The plan's full figure is still there.
+        $this->assertStringContainsString('1000 GB transfer', $html);
+    }
+
+    public function test_a_disabled_region_stays_disabled(): void
+    {
+        $product = $this->service->product;
+        $this->fakeCatalog(regions: ['us-east' => 'Newark, NJ', 'eu-west' => 'London, UK']);
+
+        $this->module->saveProductPanel($product, ['linode_section' => '1', 'order_option_region' => '1', 'order_regions' => ['us-east', 'eu-west']]);
+        $this->module->saveProductPanel($product, ['linode_section' => '1', 'order_option_region' => '1', 'order_regions' => ['us-east']]);
+
+        $html = $this->module->productPanel($product)->render();
+        $this->assertMatchesRegularExpression('/value="us-east"\s+checked/', $html);
+        // A hidden choice must not come back checked: the next save would
+        // post it and re-enable it.
+        $this->assertDoesNotMatchRegularExpression('/value="eu-west"\s+checked/', $html);
+
+        // An unrelated save with the page as shown keeps it disabled.
+        $this->module->saveProductPanel($product, ['linode_section' => '1', 'order_option_region' => '1', 'order_regions' => ['us-east']]);
+        $this->assertDoesNotMatchRegularExpression('/value="eu-west"\s+checked/', $this->module->productPanel($product)->render());
+    }
+
+    public function test_the_live_snapshot_keeps_tiles_when_linode_has_no_data_yet(): void
+    {
+        $this->withInstance();
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+
+            if (str_ends_with($url, '/stats')) {
+                // A new instance: no readings for about 15 minutes.
+                return Http::response(['cpu' => [], 'netv4' => ['in' => [], 'out' => []], 'netv6' => ['in' => [], 'out' => []], 'title' => ''], 200);
+            }
+
+            if (str_ends_with($url, '/transfer')) {
+                return Http::response(['used' => 0, 'quota' => 1000, 'billable' => 0], 200);
+            }
+
+            return Http::response(['id' => 123, 'specs' => ['disk' => 1024]], 200);
+        });
+
+        $snapshot = $this->module->snapshot($this->service);
+
+        // The keys are there with no value: the strip keeps the tiles.
+        $this->assertArrayHasKey('cpu', $snapshot);
+        $this->assertNull($snapshot['cpu']['used']);
+        $this->assertArrayHasKey('network_in', $snapshot);
+        $this->assertNull($snapshot['network_in']['used']);
+        $this->assertArrayHasKey('network_out', $snapshot);
+        $this->assertNull($snapshot['network_out']['used']);
+    }
+
+    public function test_the_card_sends_nothing_when_its_cache_is_cold(): void
+    {
+        $this->withInstance(status: 'running');
+
+        Http::fake();
+
+        $html = (string) $this->module->clientAreaPanel($this->service);
+
+        // Rendering never waits on the provider; the poll warms the cache.
+        Http::assertNothingSent();
+        $this->assertStringContainsString('Cloud VPS server', $html);
+    }
+
     // ─────────────────────────── helpers ───────────────────────────
+
+    /**
+     * The customer panel, optionally as one of its section sub-pages
+     * (?vps_section=<key>), which is how the card links them.
+     */
+    private function renderClient(string $section = ''): string
+    {
+        $this->app['request']->merge(['vps_section' => $section]);
+
+        return (string) $this->module->clientAreaPanel($this->service);
+    }
+
+    /**
+     * The catalog the customer card reads (normally warmed by the hourly
+     * usage run), so a test does not need a full poll to assert labels.
+     *
+     * @param  array<string, string>  $regions
+     * @param  array<string, string>  $images
+     */
+    private function seedCardCatalog(array $regions = [], array $images = []): void
+    {
+        Cache::put('linode_card_catalog_'.$this->server->id, [
+            'regions' => $regions,
+            'types' => [],
+            'images' => $images,
+            'all_images' => $images,
+        ], now()->addHours(2));
+    }
 
     /**
      * A transfer reading plus the instance listing the usage poll reads.
