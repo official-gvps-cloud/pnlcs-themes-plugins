@@ -912,9 +912,9 @@ class LinodeModuleTest extends BaseTestCase
             'order_field_ssh_keys' => '1',
             'order_field_user_data' => '1',
             'order_option_image' => '1',
-            'order_option_backups' => '1',
+            'linode_backups_mode' => 'choice',
             'order_backups_price' => '2.50',
-            'order_option_private_ip' => '1',
+            'linode_private_ip_mode' => 'choice',
         ]);
 
         $fields = CustomField::productFields((int) $product->id)->pluck('field_name')->all();
@@ -968,6 +968,36 @@ class LinodeModuleTest extends BaseTestCase
         $this->module->saveProductPanel($product, ['linode_section' => '1', 'order_field_hostname' => '1']);
 
         $this->assertSame('Hostname', $field->refresh()->field_name);
+    }
+
+    public function test_backups_have_one_control_with_three_states(): void
+    {
+        $product = $this->service->product;
+        Currency::create(['code' => 'USD', 'prefix' => '$', 'suffix' => '', 'format' => 1, 'rate' => 1, 'is_default' => true]);
+        $this->fakeCatalog();
+
+        // Customer chooses: the option exists, is visible and priced.
+        $this->module->saveProductPanel($product, [
+            'linode_section' => '1',
+            'linode_backups_mode' => 'choice',
+            'order_backups_price' => '3.00',
+        ]);
+
+        $option = ConfigOption::where('option_name', 'like', 'linode_backups|%')->first();
+        $this->assertNotNull($option);
+        $this->assertFalse($option->hidden);
+        $yes = $option->subs->first(fn ($sub) => str_starts_with((string) $sub->option_name, '1|'));
+        $this->assertSame(3.0, $yes?->priceFor('monthly'));
+
+        // On by default: the default applies and the choice is hidden.
+        $this->module->saveProductPanel($product, ['linode_section' => '1', 'linode_backups_mode' => 'on']);
+        $this->assertSame(1, $product->refresh()->config_options['linode_backups']);
+        $this->assertTrue($option->refresh()->hidden);
+
+        // Off: neither.
+        $this->module->saveProductPanel($product, ['linode_section' => '1', 'linode_backups_mode' => 'off']);
+        $this->assertArrayNotHasKey('linode_backups', $product->refresh()->config_options);
+        $this->assertTrue($option->refresh()->hidden);
     }
 
     public function test_the_product_page_can_offer_and_restrict_regions(): void
@@ -1025,9 +1055,12 @@ class LinodeModuleTest extends BaseTestCase
             $region->subs()->get()->map(fn ($sub) => explode('|', (string) $sub->option_name, 2)[0])->all()
         );
 
-        // The card tells the admin which regions the plan cannot use.
+        // The card tells the admin which regions the plan cannot use, and
+        // offers them as checkboxes.
         $html = $this->module->productPanel($product)->render();
         $this->assertStringContainsString('not available for this plan', $html);
+        $this->assertStringContainsString('type="checkbox" name="order_regions[]"', $html);
+        $this->assertStringContainsString('value="us-east" checked', $html);
     }
 
     public function test_create_uses_the_customer_order_answers(): void

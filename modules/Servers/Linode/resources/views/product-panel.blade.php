@@ -75,16 +75,29 @@
             </div>
         </div>
 
-        <div style="display:flex;flex-wrap:wrap;gap:18px;margin:12px 0;">
-            <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
-                <input type="checkbox" name="linode_backups" value="1" @checked(!empty($cfg['linode_backups']))>
-                Enable Linode backups
-            </label>
-            <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
-                <input type="checkbox" name="linode_private_ip" value="1" @checked(!empty($cfg['linode_private_ip']))>
-                Assign a private IPv4
-            </label>
+        <div style="display:flex;flex-wrap:wrap;gap:18px;margin:12px 0;align-items:flex-end;">
+            <div class="form-group" style="margin:0;">
+                <label class="form-label" style="font-size:11px;">Backups</label>
+                <select name="linode_backups_mode" class="form-control" style="font-size:12px;">
+                    <option value="off" @selected(($backupsMode ?? 'off') === 'off')>Off</option>
+                    <option value="on" @selected(($backupsMode ?? 'off') === 'on')>On by default</option>
+                    <option value="choice" @selected(($backupsMode ?? 'off') === 'choice')>Customer chooses at checkout</option>
+                </select>
+            </div>
+            <div class="form-group" style="margin:0;">
+                <label class="form-label" style="font-size:11px;">Backups price / month</label>
+                <input type="number" step="0.01" min="0" name="order_backups_price" value="{{ number_format((float) ($orderBackupsPrice ?? 0), 2, '.', '') }}" class="form-control" style="font-size:12px;max-width:130px;">
+            </div>
+            <div class="form-group" style="margin:0;">
+                <label class="form-label" style="font-size:11px;">Private IPv4</label>
+                <select name="linode_private_ip_mode" class="form-control" style="font-size:12px;">
+                    <option value="off" @selected(($privateIpMode ?? 'off') === 'off')>Off</option>
+                    <option value="on" @selected(($privateIpMode ?? 'off') === 'on')>On by default</option>
+                    <option value="choice" @selected(($privateIpMode ?? 'off') === 'choice')>Customer chooses at checkout</option>
+                </select>
+            </div>
         </div>
+        <div style="font-size:11px;color:#888;margin:-6px 0 12px;">"Customer chooses" creates the checkout option (the price applies to backups); "On by default" applies it to every order instead. Linode bills backups at about 20% of the instance - set what you sell it for.</div>
 
         <div class="form-group" style="margin-bottom:12px;">
             <label class="form-label" style="font-size:11px;">SSH public keys <span style="color:#888;font-weight:400;">(one per line, optional)</span></label>
@@ -119,45 +132,39 @@
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
                 <input type="checkbox" name="order_option_image" value="1" @checked(!empty($orderOptions['image']))> Operating system choice
             </label>
-            <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
-                <input type="checkbox" name="order_option_backups" value="1" @checked(!empty($orderOptions['backups']))> Backups choice
-            </label>
-            <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:400;cursor:pointer;">
-                <input type="checkbox" name="order_option_private_ip" value="1" @checked(!empty($orderOptions['private_ip']))> Private IPv4 choice
-            </label>
         </div>
 
         <div class="form-group" style="margin-bottom:10px;">
             <label class="form-label" style="font-size:11px;">Regions the customer can choose <span style="color:#888;font-weight:400;">(none selected = every region available for the plan)</span></label>
             @if(!empty($regions))
-            <select name="order_regions[]" multiple size="8" class="form-control" style="font-size:12px;">
+            <div style="max-height:200px;overflow:auto;border:1px solid #ddd;border-radius:6px;padding:6px 10px;">
                 @foreach($regions as $regionId => $regionLabel)
                 @php($available = $regionAvailability[$regionId] ?? null)
-                <option value="{{ $regionId }}" @selected(in_array((string) $regionId, (array) ($orderRegions ?? []), true))>{{ $regionLabel }}@if($available === false) &mdash; not available for this plan @elseif($available === true) &mdash; available @endif</option>
+                <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:400;padding:3px 0;cursor:pointer;">
+                    <input type="checkbox" name="order_regions[]" value="{{ $regionId }}" @checked(in_array((string) $regionId, (array) ($orderRegions ?? []), true))>
+                    {{ $regionLabel }}@if($available === false) <span style="color:#b45309;">&mdash; not available for this plan</span>@elseif($available === true) <span style="color:#888;">&mdash; available</span>@endif
+                </label>
                 @endforeach
-            </select>
+            </div>
             @else
             <input type="text" name="order_regions_text" class="form-control" style="font-size:12px;" placeholder="us-east, eu-west (leave empty for all)">
             @endif
         </div>
 
-        <div class="form-group" style="margin-bottom:10px;">
+        <div class="form-group" style="margin-bottom:0;">
             <label class="form-label" style="font-size:11px;">Operating systems the customer can choose <span style="color:#888;font-weight:400;">(none selected = every deployable image; deprecated and Kubernetes images are never listed)</span></label>
             @if(!empty($images))
-            <select name="order_images[]" multiple size="8" class="form-control" style="font-size:12px;">
+            <div style="max-height:240px;overflow:auto;border:1px solid #ddd;border-radius:6px;padding:6px 10px;">
                 @foreach($images as $imageId => $imageLabel)
-                <option value="{{ $imageId }}" @selected(in_array((string) $imageId, (array) ($orderImages ?? []), true))>{{ $imageLabel }}</option>
+                <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:400;padding:3px 0;cursor:pointer;">
+                    <input type="checkbox" name="order_images[]" value="{{ $imageId }}" @checked(in_array((string) $imageId, (array) ($orderImages ?? []), true))>
+                    {{ $imageLabel }}
+                </label>
                 @endforeach
-            </select>
+            </div>
             @else
             <input type="text" name="order_images_text" class="form-control" style="font-size:12px;" placeholder="linode/ubuntu24.04, ... (leave empty for all)">
             @endif
-        </div>
-
-        <div class="form-group" style="margin-bottom:0;">
-            <label class="form-label" style="font-size:11px;">Backups price per month</label>
-            <input type="number" step="0.01" min="0" name="order_backups_price" value="{{ number_format((float) ($orderBackupsPrice ?? 0), 2, '.', '') }}" class="form-control" style="font-size:12px;max-width:160px;">
-            <div style="font-size:11px;color:#888;margin-top:4px;">Charged for the "Enable Linode backups" choice. Linode bills backups at about 20% of the instance; set what you sell it for.</div>
         </div>
     </div>
 </div>

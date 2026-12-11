@@ -85,8 +85,6 @@ final class LinodeModule extends AbstractServerModule implements
     private const ORDER_OPTIONS = [
         'region' => ['key' => 'linode_region', 'title' => 'Region'],
         'image' => ['key' => 'linode_image', 'title' => 'Operating system'],
-        'backups' => ['key' => 'linode_backups', 'title' => 'Backups'],
-        'private_ip' => ['key' => 'linode_private_ip', 'title' => 'Private IPv4'],
     ];
 
     /** Pricing columns, with the months each covers. */
@@ -1277,15 +1275,20 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         $orderOptions = [];
-        $orderBackupsPrice = 0.0;
         foreach (self::ORDER_OPTIONS as $key => $option) {
-            $linked = $this->linkedOption($product, $option['key']);
-            $orderOptions[$key] = $linked !== null;
+            $orderOptions[$key] = $this->linkedOption($product, $option['key']) !== null;
+        }
 
-            if ($key === 'backups' && $linked !== null) {
-                $sub = $linked->subs->first(fn ($choice) => str_starts_with((string) $choice->option_name, '1|'));
-                $orderBackupsPrice = (float) ($sub?->priceFor('monthly') ?? 0.0);
-            }
+        // Backups and private IPv4: one control each. The mode says whether
+        // the customer is offered a choice or the product default applies.
+        $backupsMode = $this->orderFeatureMode($product, $cfg, 'linode_backups');
+        $privateIpMode = $this->orderFeatureMode($product, $cfg, 'linode_private_ip');
+
+        $orderBackupsPrice = 0.0;
+        $backupsOption = $this->linkedOption($product, 'linode_backups');
+        if ($backupsOption !== null) {
+            $sub = $backupsOption->subs->first(fn ($choice) => str_starts_with((string) $choice->option_name, '1|'));
+            $orderBackupsPrice = (float) ($sub?->priceFor('monthly') ?? 0.0);
         }
 
         // The regions already offered at checkout, and what the plan can use.
@@ -1314,6 +1317,8 @@ final class LinodeModule extends AbstractServerModule implements
             'orderFields' => $orderFields,
             'orderOptions' => $orderOptions,
             'orderBackupsPrice' => $orderBackupsPrice,
+            'backupsMode' => $backupsMode,
+            'privateIpMode' => $privateIpMode,
             'orderRegions' => $orderRegions,
             'orderImages' => $orderImages,
             'regionAvailability' => $regionAvailability,
@@ -1378,8 +1383,15 @@ final class LinodeModule extends AbstractServerModule implements
             }
         }
 
-        $config['linode_backups'] = filter_var($input['linode_backups'] ?? false, FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
-        $config['linode_private_ip'] = filter_var($input['linode_private_ip'] ?? false, FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
+        // Backups and private IPv4: "on" is the product default; "chooses"
+        // clears it and offers the checkout option instead (saveOrderOptions).
+        foreach (['linode_backups' => 'linode_backups_mode', 'linode_private_ip' => 'linode_private_ip_mode'] as $key => $inputKey) {
+            if ((string) ($input[$inputKey] ?? 'off') === 'on') {
+                $config[$key] = 1;
+            } else {
+                unset($config[$key]);
+            }
+        }
 
         $sshKeys = trim((string) ($input['linode_ssh_keys'] ?? ''));
         if ($sshKeys !== '') {
@@ -1487,10 +1499,6 @@ final class LinodeModule extends AbstractServerModule implements
             ARRAY_FILTER_USE_BOTH
         );
 
-        if ($wanted === []) {
-            return;
-        }
-
         $regionChoices = [];
         if (isset($wanted['region'])) {
             $catalogRegions = $server !== null ? ($this->catalog($server, 10)['regions'] ?? []) : [];
@@ -1537,14 +1545,6 @@ final class LinodeModule extends AbstractServerModule implements
             $choices = match ($key) {
                 'region' => $regionChoices,
                 'image' => $imageChoices,
-                'backups' => [
-                    '0' => ['label' => 'No backups', 'monthly' => 0.0],
-                    '1' => ['label' => 'Enable backups', 'monthly' => $backupsPrice],
-                ],
-                'private_ip' => [
-                    '0' => ['label' => 'No private IP', 'monthly' => 0.0],
-                    '1' => ['label' => 'Private IPv4', 'monthly' => 0.0],
-                ],
                 default => [],
             };
 
@@ -1552,6 +1552,52 @@ final class LinodeModule extends AbstractServerModule implements
                 $this->ensureOrderOption($product, $option['key'], $option['title'], $choices);
             }
         }
+
+        // One control each: when the customer chooses, the option is visible;
+        // "on" or "off" hides it and the product default decides.
+        $this->saveFeatureOption($product, 'linode_backups', 'Backups', (string) ($input['linode_backups_mode'] ?? 'off'), [
+            '0' => ['label' => 'No backups', 'monthly' => 0.0],
+            '1' => ['label' => 'Enable backups', 'monthly' => $backupsPrice],
+        ]);
+        $this->saveFeatureOption($product, 'linode_private_ip', 'Private IPv4', (string) ($input['linode_private_ip_mode'] ?? 'off'), [
+            '0' => ['label' => 'No private IP', 'monthly' => 0.0],
+            '1' => ['label' => 'Private IPv4', 'monthly' => 0.0],
+        ]);
+    }
+
+    /**
+     * How a feature is sold right now: the customer's choice while the option
+     * is offered, the product default when it is on, off otherwise.
+     *
+     * @param  array<string, mixed>  $cfg
+     */
+    private function orderFeatureMode(Product $product, array $cfg, string $key): string
+    {
+        $option = $this->linkedOption($product, $key);
+        if ($option !== null && ! $option->hidden) {
+            return 'choice';
+        }
+
+        return ! empty($cfg[$key]) ? 'on' : 'off';
+    }
+
+    /**
+     * Apply one feature mode: "chooses" creates the option and shows it,
+     * anything else hides it (the product default decides).
+     *
+     * @param  array<string, array{label: string, monthly: float}>  $choices
+     */
+    private function saveFeatureOption(Product $product, string $key, string $title, string $mode, array $choices): void
+    {
+        if ($mode === 'choice') {
+            $this->ensureOrderOption($product, $key, $title, $choices);
+            $this->linkedOption($product, $key)?->update(['hidden' => false]);
+
+            return;
+        }
+
+        // Off or On: the customer is not asked.
+        $this->linkedOption($product, $key)?->update(['hidden' => true]);
     }
 
     /**

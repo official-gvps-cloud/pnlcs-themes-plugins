@@ -92,10 +92,15 @@ Quantity-style options are ignored for these keys.
 The Linode card on the product page has a **Customer order form** section.
 Ticking a box creates the PNLCS field for you (unticking removes it):
 
-- Configurable options: **region**, **operating system**, **backups** (with the
-  monthly price you sell them for) and **private IPv4**.
+- Configurable options: **region** and **operating system**, each as a
+  checkbox list of what the admin allows.
 - Product questions: **hostname**, **root password**, **SSH keys** and
   **cloud-init user data**.
+
+Backups and private IPv4 have one control each above that section - **Off**,
+**On by default**, or **Customer chooses at checkout** (with the backups
+price). "Chooses" creates the checkout option; the other two hide it and the
+product default decides. There is no second checkbox for the same feature.
 
 The region list is the restriction: the multi-select on the product page sets
 exactly which regions the customer may choose from (none selected = every
