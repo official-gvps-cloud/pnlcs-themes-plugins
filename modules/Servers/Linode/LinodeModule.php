@@ -2376,6 +2376,10 @@ final class LinodeModule extends AbstractServerModule implements
                     'type' => (string) ($entry['type'] ?? ''),
                     'public' => (bool) ($entry['public'] ?? true),
                     'rdns' => trim((string) ($entry['rdns'] ?? '')),
+                    // What the customer needs to configure the interface.
+                    'gateway' => trim((string) ($entry['gateway'] ?? '')),
+                    'prefix' => isset($entry['prefix']) && is_numeric($entry['prefix']) ? (int) $entry['prefix'] : null,
+                    'subnet_mask' => trim((string) ($entry['subnet_mask'] ?? '')),
                 ];
             }
         };

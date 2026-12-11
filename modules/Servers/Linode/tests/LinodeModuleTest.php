@@ -1597,8 +1597,12 @@ class LinodeModuleTest extends BaseTestCase
         Http::fake(function ($request) {
             if (str_ends_with($request->url(), '/ips')) {
                 return Http::response([
-                    'ipv4' => ['public' => [['address' => '203.0.113.42', 'public' => true, 'type' => 'ipv4', 'rdns' => 'host.example.com']], 'private' => []],
-                    'ipv6' => ['slaac' => ['address' => '2600:3c04::1', 'public' => true, 'type' => 'ipv6', 'rdns' => null], 'ranges' => []],
+                    'ipv4' => ['public' => [[
+                        'address' => '203.0.113.42', 'public' => true, 'type' => 'ipv4',
+                        'rdns' => 'host.example.com', 'gateway' => '203.0.113.1',
+                        'prefix' => 24, 'subnet_mask' => '255.255.255.0',
+                    ]], 'private' => []],
+                    'ipv6' => ['slaac' => ['address' => '2600:3c04::1', 'public' => true, 'type' => 'ipv6', 'rdns' => null, 'gateway' => 'fe80::1', 'prefix' => 64], 'ranges' => []],
                 ], 200);
             }
 
@@ -1610,7 +1614,37 @@ class LinodeModuleTest extends BaseTestCase
         $ips = $this->service->refresh()->module_data['linode_ips'];
         $this->assertSame('203.0.113.42', $ips[0]['address']);
         $this->assertSame('host.example.com', $ips[0]['rdns']);
+        // What is needed to configure the interface.
+        $this->assertSame('203.0.113.1', $ips[0]['gateway']);
+        $this->assertSame(24, $ips[0]['prefix']);
+        $this->assertSame('255.255.255.0', $ips[0]['subnet_mask']);
         $this->assertSame('2600:3c04::1', $ips[1]['address']);
+        $this->assertSame('fe80::1', $ips[1]['gateway']);
+        $this->assertSame(64, $ips[1]['prefix']);
+    }
+
+    public function test_the_access_page_shows_the_gateway_and_mask(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_ips' => [
+            ['address' => '203.0.113.42', 'type' => 'ipv4', 'public' => true, 'rdns' => '',
+             'gateway' => '203.0.113.1', 'prefix' => 24, 'subnet_mask' => '255.255.255.0'],
+        ]]);
+
+        $access = $this->renderClient('access');
+
+        $this->assertStringContainsString('/24', $access);
+        $this->assertStringContainsString('255.255.255.0', $access);
+        $this->assertStringContainsString('gateway 203.0.113.1', $access);
+    }
+
+    public function test_the_access_page_omits_the_network_details_before_a_sync(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_ipv4' => '203.0.113.42']);
+
+        $access = $this->renderClient('access');
+
+        $this->assertStringContainsString('203.0.113.42', $access);
+        $this->assertStringNotContainsString('gateway', $access);
     }
 
     public function test_rdns_is_set_for_an_owned_address(): void

@@ -238,6 +238,33 @@
         </li>
         @endif
     </ul>
+
+    {{-- Interface details the customer needs to configure networking. They
+         come from the synced IP list, so they appear once the instance has
+         been read. --}}
+    @php($networkRows = array_values(array_filter((array) ($data['linode_ips'] ?? []), fn ($ip) => is_array($ip) && (!empty($ip['gateway']) || !empty($ip['prefix']) || !empty($ip['subnet_mask'])))))
+    @if($networkRows !== [])
+    <ul class="sv-dl">
+        @foreach($networkRows as $ip)
+        <li>
+            <span class="k"><span class="sv-code">{{ $ip['address'] }}</span></span>
+            <span class="v">
+                @if(!empty($ip['prefix']))
+                <span class="sv-code">/{{ (int) $ip['prefix'] }}</span>
+                @elseif(!empty($ip['subnet_mask']))
+                <span class="sv-code">{{ $ip['subnet_mask'] }}</span>
+                @endif
+                @if(!empty($ip['subnet_mask']) && !empty($ip['prefix']))
+                <small style="color:var(--muted);">{{ $ip['subnet_mask'] }}</small>
+                @endif
+                @if(!empty($ip['gateway']))
+                <small style="color:var(--muted);">gateway {{ $ip['gateway'] }}</small>
+                @endif
+            </span>
+        </li>
+        @endforeach
+    </ul>
+    @endif
     @if(isset($actions['serverRdns']) && $ipRows !== [])
     <div class="vps-body">
         <div class="text-muted text-sm" style="font-weight:600;margin-bottom:6px;">Reverse DNS</div>
