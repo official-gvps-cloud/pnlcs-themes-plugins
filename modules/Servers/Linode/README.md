@@ -202,7 +202,9 @@ goes over it:
   poll: once the unbilled overage reaches $5, and the remainder when the
   monthly allowance resets. PNLCS invoices them like any one-off charge.
 - If you also enable PNLCS's built-in overage, the customer is billed twice -
-  the product card warns when it is on.
+  the product card warns when it is on and has a **Turn off PNLCS's built-in
+  overage** checkbox, the only place to switch it off (PNLCS has no screen
+  for it).
 - Disk overage does not apply: Linode reports the disk allocation, not the
   disk actually in use.
 

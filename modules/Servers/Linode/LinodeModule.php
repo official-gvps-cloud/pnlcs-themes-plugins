@@ -1388,6 +1388,7 @@ final class LinodeModule extends AbstractServerModule implements
         $egressCostGb = isset($cfg['linode_egress_cost_gb']) ? (float) $cfg['linode_egress_cost_gb'] : 0.005;
         $egressMarkupGb = isset($cfg['linode_egress_markup_gb']) ? (float) $cfg['linode_egress_markup_gb'] : 0.0;
         $coreOverageEnabled = (bool) $product->overage_enabled;
+        $coreOverageRateGb = round((float) $product->overage_bw_rate * 1024, 4);
 
         // The operating systems already allowed, kept to what is deployable
         // as soon as the catalog can say (deprecated ones disappear).
@@ -1414,6 +1415,7 @@ final class LinodeModule extends AbstractServerModule implements
             'egressCostGb' => $egressCostGb,
             'egressMarkupGb' => $egressMarkupGb,
             'coreOverageEnabled' => $coreOverageEnabled,
+            'coreOverageRateGb' => $coreOverageRateGb,
         ]);
     }
 
@@ -1532,6 +1534,15 @@ final class LinodeModule extends AbstractServerModule implements
         $config['linode_overage_enabled'] = filter_var($input['linode_overage_enabled'] ?? false, FILTER_VALIDATE_BOOLEAN) ? 1 : 0;
 
         $product->config_options = $config;
+
+        // PNLCS's built-in overage has no admin screen of its own; this card
+        // is the only place to switch it off. It bills the same transfer the
+        // module charges for, so leaving it on charges the customer twice.
+        if (filter_var($input['disable_core_overage'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+            $product->overage_enabled = false;
+            $product->overage_bw_rate = 0;
+            $product->overage_disk_rate = 0;
+        }
 
         $product->save();
 

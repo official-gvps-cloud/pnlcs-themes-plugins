@@ -1707,6 +1707,27 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame(0, BillableItem::count());
     }
 
+    public function test_the_card_can_turn_off_pnlcs_built_in_overage(): void
+    {
+        $product = $this->service->product;
+        $product->update(['overage_enabled' => true, 'overage_bw_rate' => 0.2, 'overage_disk_rate' => 0.1]);
+
+        // The warning offers the switch.
+        $html = $this->module->productPanel($product)->render();
+        $this->assertStringContainsString('name="disable_core_overage"', $html);
+
+        // Saving without ticking it changes nothing.
+        $this->module->saveProductPanel($product, ['linode_section' => '1']);
+        $this->assertTrue((bool) $product->refresh()->overage_enabled);
+
+        $this->module->saveProductPanel($product, ['linode_section' => '1', 'disable_core_overage' => '1']);
+
+        $product->refresh();
+        $this->assertFalse((bool) $product->overage_enabled);
+        $this->assertEquals(0, (float) $product->overage_bw_rate);
+        $this->assertEquals(0, (float) $product->overage_disk_rate);
+    }
+
     public function test_the_module_satisfies_the_usage_shim_the_customer_strip_checks(): void
     {
         // The customer strip draws modern tiles only for this 1.x interface;

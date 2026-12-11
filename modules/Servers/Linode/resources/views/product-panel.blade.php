@@ -121,8 +121,11 @@
             </div>
             <div style="font-size:11px;color:#888;margin-top:6px;">Linode bills transfer overage by region - if you offer several, enter the highest cost among them (the region list is above). The module raises a PNLCS charge at this rate once the unbilled overage reaches ${{ number_format(5, 0) }} (the remainder is billed when the monthly allowance resets). PNLCS's own per-MB overage cannot express rates below $0.1024/GB, so it is not used for this.</div>
             @if(!empty($coreOverageEnabled))
-            <div style="font-size:11px;color:#b45309;background:#fff8c5;border:1px solid #eac54f;border-radius:6px;padding:6px 8px;margin-top:8px;">
-                PNLCS's built-in overage is also enabled on this product - turn it off, or the customer is billed twice.
+            <div style="font-size:11px;color:#b45309;background:#fff8c5;border:1px solid #eac54f;border-radius:6px;padding:8px;margin-top:8px;">
+                <div style="font-weight:600;">PNLCS's built-in overage is also enabled on this product{{ !empty($coreOverageRateGb) ? ' ($'.number_format((float) $coreOverageRateGb, 4, '.', '').'/GB recorded)' : '' }} - it bills the same transfer again.</div>
+                <label style="display:flex;align-items:center;gap:6px;font-weight:400;cursor:pointer;margin-top:6px;color:#7c4a03;">
+                    <input type="checkbox" name="disable_core_overage" value="1"> Turn off PNLCS's built-in overage (save to apply)
+                </label>
             </div>
             @endif
         </div>
