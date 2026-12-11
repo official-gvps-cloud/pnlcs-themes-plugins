@@ -69,7 +69,17 @@
     };
 @endphp
 
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:20px;margin-bottom:20px;align-items:start;">
+<style>
+    .vps-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-bottom:20px;align-items:stretch}
+    .vps-cards > .pn-card{margin-bottom:0;min-width:0}
+    .vps-cards > .pn-card:last-child:nth-child(odd){grid-column:1 / -1}
+    .vps-rdns{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+    .vps-rdns .pn-code{flex:0 1 auto;min-width:0;max-width:100%;overflow-wrap:anywhere}
+    .vps-rdns .form-control{flex:1 1 140px;min-width:120px;max-width:none}
+    @media (max-width: 900px){.vps-cards{grid-template-columns:minmax(0,1fr)}}
+</style>
+
+<div class="vps-cards">
 
     {{-- What the server is. --}}
     <div class="pn-card" style="margin-bottom:0;">
@@ -119,11 +129,11 @@
                 <div class="text-muted text-sm" style="font-weight:600;margin-bottom:6px;">Reverse DNS</div>
                 @foreach($ipRows as $ip)
                 @php($currentRdns = (string) ($ip['rdns'] ?? ''))
-                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRdns']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;">
+                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRdns']) }}" class="vps-rdns" style="margin-bottom:8px;">
                     @csrf
                     <input type="hidden" name="address" value="{{ $ip['address'] }}">
-                    <span class="pn-code" style="min-width:140px;">{{ $ip['address'] }}</span>
-                    <input type="text" name="rdns" value="{{ $isDefaultRdns($currentRdns) ? '' : $currentRdns }}" placeholder="hostname.example.com" class="form-control" style="max-width:240px;" aria-label="Reverse DNS for {{ $ip['address'] }}">
+                    <span class="pn-code">{{ $ip['address'] }}</span>
+                    <input type="text" name="rdns" value="{{ $isDefaultRdns($currentRdns) ? '' : $currentRdns }}" placeholder="hostname.example.com" class="form-control" aria-label="Reverse DNS for {{ $ip['address'] }}">
                     <button type="submit" class="btn btn-default btn-sm">Save rDNS</button>
                     @if($isDefaultRdns($currentRdns))
                     <span class="text-muted text-sm">default</span>
@@ -188,12 +198,14 @@
             @elseif(! $canManage)
             <p class="text-muted text-sm" style="margin:0;">Management actions are available while the service is active.</p>
             @endif
+
+            <p class="text-muted text-sm" style="margin:12px 0 0;">The instance keeps billing while it is powered off.</p>
         </div>
     </div>
 
-    {{-- Snapshots and reinstall. --}}
+    {{-- Snapshots. --}}
     <div class="pn-card" style="margin-bottom:0;">
-        <div class="pn-card-header"><span class="pn-card-title">Snapshots &amp; reinstall</span></div>
+        <div class="pn-card-header"><span class="pn-card-title">Snapshots</span></div>
         <div class="pn-card-body">
             @if($canManage && $actions !== [])
             @if(isset($actions['serverSnapshot']))
@@ -203,38 +215,42 @@
             </form>
             @endif
 
-            @if(isset($actions['serverRestore']) || isset($actions['serverRebuild']))
-            <details style="margin-top:12px;">
-                <summary class="text-muted text-sm" style="cursor:pointer;">Advanced / destructive actions</summary>
-                @if(isset($actions['serverRestore']))
-                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRestore']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
-                    @csrf
-                    <span class="text-muted text-sm" style="flex-basis:100%;">Restore the latest snapshot over the disk. Everything written since it was taken is lost.</span>
-                    <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
-                    <button type="submit" class="btn btn-danger btn-sm">Restore latest snapshot</button>
-                </form>
-                @endif
-                @if(isset($actions['serverRebuild']))
-                <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRebuild']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;">
-                    @csrf
-                    <span class="text-muted text-sm" style="flex-basis:100%;">Erase the disk and install the image again. This cannot be undone.</span>
-                    @if($images !== [])
-                    <select name="image" class="form-control" style="max-width:280px;" aria-label="Operating system">
-                        @foreach($images as $imageToken => $imageOptionLabel)
-                        <option value="{{ $imageToken }}" @selected($currentImageToken === (string) $imageToken)>{{ $imageOptionLabel }}</option>
-                        @endforeach
-                    </select>
-                    @endif
-                    <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password (blank = generated + emailed)" class="form-control" style="max-width:320px;">
-                    <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
-                    <button type="submit" class="btn btn-danger btn-sm">Reinstall server</button>
-                </form>
-                @endif
-            </details>
+            @if(isset($actions['serverRestore']))
+            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRestore']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px;">
+                @csrf
+                <span class="text-muted text-sm" style="flex-basis:100%;">Restore the latest snapshot over the disk. Everything written since it was taken is lost.</span>
+                <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
+                <button type="submit" class="btn btn-danger btn-sm">Restore latest snapshot</button>
+            </form>
             @endif
             @endif
 
-            <p class="text-muted text-sm" style="margin:12px 0 0;">One manual snapshot is kept per instance; a new one replaces the previous. The instance keeps billing while it is powered off.</p>
+            <p class="text-muted text-sm" style="margin:12px 0 0;">One manual snapshot is kept per instance; a new one replaces the previous.</p>
+        </div>
+    </div>
+
+    {{-- Reinstall. --}}
+    <div class="pn-card" style="margin-bottom:0;">
+        <div class="pn-card-header"><span class="pn-card-title">Reinstall</span></div>
+        <div class="pn-card-body">
+            @if($canManage && isset($actions['serverRebuild']))
+            <form method="POST" action="{{ route('client.services.module-function', [$service, 'serverRebuild']) }}" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                @csrf
+                <span class="text-muted text-sm" style="flex-basis:100%;">Erase the disk and install the image again. This cannot be undone.</span>
+                @if($images !== [])
+                <select name="image" class="form-control" style="max-width:280px;" aria-label="Operating system">
+                    @foreach($images as $imageToken => $imageOptionLabel)
+                    <option value="{{ $imageToken }}" @selected($currentImageToken === (string) $imageToken)>{{ $imageOptionLabel }}</option>
+                    @endforeach
+                </select>
+                @endif
+                <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password (blank = generated + emailed)" class="form-control" style="max-width:320px;">
+                <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
+                <button type="submit" class="btn btn-danger btn-sm">Reinstall server</button>
+            </form>
+            @elseif(! $canManage)
+            <p class="text-muted text-sm" style="margin:0;">Actions are available while the service is active.</p>
+            @endif
         </div>
     </div>
 </div>

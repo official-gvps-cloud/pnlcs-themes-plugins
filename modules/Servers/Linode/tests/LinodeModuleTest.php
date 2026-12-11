@@ -1415,13 +1415,15 @@ class LinodeModuleTest extends BaseTestCase
 
         $html = (string) $this->module->clientAreaPanel($this->service);
 
-        foreach (['Cloud VPS server', 'Access &amp; DNS', 'Controls', 'Snapshots &amp; reinstall'] as $heading) {
+        foreach (['Cloud VPS server', 'Access &amp; DNS', 'Controls', 'Snapshots', 'Reinstall'] as $heading) {
             $this->assertStringContainsString($heading, $html);
         }
 
-        // One card per section, side by side on a wide screen.
-        $this->assertSame(4, substr_count($html, 'class="pn-card"'));
-        $this->assertStringContainsString('repeat(auto-fit,minmax(340px,1fr))', $html);
+        // Exactly two columns on a wide screen, and the destructive actions
+        // are their own cards rather than a collapsed details block.
+        $this->assertStringContainsString('class="vps-cards"', $html);
+        $this->assertStringContainsString('grid-template-columns:repeat(2,minmax(0,1fr))', $html);
+        $this->assertStringNotContainsString('<details', $html);
     }
 
     public function test_account_on_server_answers_true_false_or_unknown(): void
