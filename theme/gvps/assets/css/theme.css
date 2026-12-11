@@ -1,0 +1,81 @@
+/* =========================================================================
+   GVPS theme · shared asset stylesheet
+   Loaded on public pages that carry the theme assets (welcome, legal).
+   The welcome page is styled in depth by views/sections/styles.blade.php;
+   this file supplies the shared polish and the legal document palette.
+   ========================================================================= */
+
+/* ---- shared polish ---- */
+::selection { background: rgba(9, 105, 218, .25); }
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+    outline: 2px solid #0969da;
+    outline-offset: 2px;
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #d0d7de; border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: #afb8c1; background-clip: content-box; }
+::-webkit-scrollbar-track { background: transparent; }
+[data-theme="dark"] ::-webkit-scrollbar-thumb { background: #30363d; background-clip: content-box; }
+[data-theme="dark"] ::-webkit-scrollbar-thumb:hover { background: #3d444d; background-clip: content-box; }
+
+/* ---- legal documents: GitHub Primer palette ---- */
+:root {
+    --legal-ink: #1f2328;
+    --legal-muted: #59636e;
+    --legal-line: #d0d7de;
+    --legal-hover: #f6f8fa;
+    --legal-active: #eaeef2;
+    --legal-link: #0969da;
+    --legal-accent: #0969da;
+}
+
+[data-theme="dark"] {
+    --legal-ink: #e6edf3;
+    --legal-muted: #9198a1;
+    --legal-line: #30363d;
+    --legal-hover: #161b22;
+    --legal-active: #21262d;
+    --legal-link: #58a6ff;
+    --legal-accent: #58a6ff;
+}
+
+.legal-wrap { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+.legal-head h1 { letter-spacing: -.025em; }
+.legal-body { font-size: 15px; line-height: 1.72; }
+.legal-body h2 { letter-spacing: -.015em; }
+.legal-body a { text-decoration: none; }
+.legal-body a:hover { text-decoration: underline; }
+.legal-body blockquote {
+    margin: 0 0 16px;
+    padding: 2px 16px;
+    border-left: 3px solid var(--legal-line);
+    color: var(--legal-muted);
+}
+.legal-body code {
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    font-size: .88em;
+    padding: .2em .4em;
+    border-radius: 6px;
+    background: var(--legal-hover);
+    border: 1px solid var(--legal-line);
+}
+.legal-side a { transition: background .12s, color .12s; }
+.legal-side a:hover { color: var(--legal-link); }
+.legal-card { box-shadow: 0 1px 0 rgba(31,35,40,.04); transition: border-color .15s, transform .15s, box-shadow .15s; }
+.legal-card:hover { box-shadow: 0 3px 6px rgba(140,149,159,.15); }
+.legal-note { border-left-width: 3px; border-radius: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
