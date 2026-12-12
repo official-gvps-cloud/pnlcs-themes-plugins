@@ -68,7 +68,7 @@ Settings are edited on the same page.
 
 ## Compatibility
 
-Works with the core client layout and with the GVPS theme, which renders the SSL nav entry at `theme/gvps/views/client/layouts/app.blade.php`. Themes that drop the SSL entry have nothing to hide. Every check is wrapped so a missing table or module can never break a client page.
+Works with the core client layout. Themes that drop the SSL entry have nothing to hide. Every check is wrapped so a missing table or module can never break a client page.
 
 ## Troubleshooting
 
