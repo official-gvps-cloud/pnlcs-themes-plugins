@@ -89,10 +89,11 @@ final class LinodeCatalog
     }
 
     /**
-     * The images a customer can actually deploy: available, not deprecated,
-     * and not one of Linode's public Kubernetes/LKE images (those belong to
-     * the managed service, not a VPS order). The account's own images are
-     * kept - the admin may have named them anything.
+     * The images a customer can actually deploy: public distributions,
+     * available, not deprecated, and not one of Linode's public
+     * Kubernetes/LKE images (those belong to the managed service, not a VPS
+     * order). The account's own images are never offered - they can hold
+     * another customer's or the operator's private data.
      *
      * @return array<int, array{id: string, label: string, vendor: string, size: int, deprecated: bool, is_public: bool}>
      */
@@ -100,8 +101,9 @@ final class LinodeCatalog
     {
         return $this->memo['deployable_images'] ??= array_values(array_filter(
             $this->images(),
-            fn ($image) => ! $image['deprecated']
-                && ! ($image['is_public'] && preg_match('/\b(kubernetes|kube|lke)\b/i', $image['id'].' '.$image['label']) === 1)
+            fn ($image) => $image['is_public']
+                && ! $image['deprecated']
+                && preg_match('/\b(kubernetes|kube|lke)\b/i', $image['id'].' '.$image['label']) !== 1
         ));
     }
 

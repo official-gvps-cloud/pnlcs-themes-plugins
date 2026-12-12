@@ -1288,14 +1288,18 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('<select name="image"', $html);
         // The provider's image ids are not in the HTML the customer sees.
         $this->assertStringNotContainsString('linode/', $html);
-        // OS-type cloud: one tile per family, and the installed image's
-        // family is the enabled version select.
+        // OS cards: one per family, the installed image's card active with
+        // its version select enabled.
         $this->assertStringContainsString('data-os-picker', $html);
+        $this->assertMatchesRegularExpression('/data-os-card="ubuntu"[^>]*data-active="true"/', $html);
+        $this->assertMatchesRegularExpression('/data-os-card="debian"(?![^>]*data-active)[^>]*>/', $html);
         $this->assertStringContainsString('data-os="ubuntu"', $html);
         $this->assertStringContainsString('data-os="debian"', $html);
         $this->assertMatchesRegularExpression('/data-os-versions="ubuntu"[^>]*>/', $html);
-        $this->assertMatchesRegularExpression('/data-os-versions="debian"[^>]*disabled[^>]*hidden/', $html);
+        $this->assertMatchesRegularExpression('/data-os-versions="debian"[^>]*disabled/', $html);
         $this->assertMatchesRegularExpression('/<option value="i[0-9a-f]+"[^>]*>12<\/option>/', $html);
+        // The OS mark is a real logo, not a letter.
+        $this->assertMatchesRegularExpression('/vps-os-icon[^>]*>\s*<svg/', $html);
     }
 
     public function test_the_reinstall_groups_images_by_os_and_sorts_versions_newest_first(): void
@@ -1387,6 +1391,36 @@ class LinodeModuleTest extends BaseTestCase
         Http::assertNothingSent();
     }
 
+    public function test_the_accounts_private_images_are_never_offered_or_reinstalled(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_image' => 'private/customer-image']);
+        $this->fakeCatalog([
+            'linode/ubuntu24.04' => 'Ubuntu 24.04',
+            'private/customer-image' => ['label' => 'someone-elses-disk', 'is_public' => false],
+        ]);
+        // Even a stale cached catalog that still lists it must not leak it.
+        $this->seedCardCatalog([], [
+            'linode/ubuntu24.04' => 'Ubuntu 24.04',
+            'private/customer-image' => 'someone-elses-disk',
+        ]);
+
+        $html = $this->renderClient('reinstall');
+
+        $this->assertStringNotContainsString('someone-elses-disk', $html);
+        $this->assertStringNotContainsString('Custom images', $html);
+
+        $this->app['request']->merge([
+            'confirm' => 'web01.example.com',
+            'image' => 'private/customer-image',
+        ]);
+
+        $result = $this->module->serverRebuild($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('INVALID_IMAGE', $result['error_code']);
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'rebuild'));
+    }
+
     public function test_the_recorded_image_remains_available_when_removed_from_the_allow_list(): void
     {
         $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
@@ -1455,8 +1489,8 @@ class LinodeModuleTest extends BaseTestCase
         $offered = $image->subs()->pluck('option_name')->map(fn ($name) => explode('|', (string) $name, 2)[0])->all();
 
         $this->assertContains('linode/ubuntu24.04', $offered);
-        // The account's own image stays: the admin named it.
-        $this->assertContains('private/my-image', $offered);
+        // The account's own images are never offered to customers.
+        $this->assertNotContains('private/my-image', $offered);
         $this->assertNotContains('linode/ubuntu20.04', $offered);
         $this->assertNotContains('linode/k8s-1-34', $offered);
         $this->assertNotContains('linode/ubuntu24.04-lke', $offered);
@@ -2686,7 +2720,7 @@ class LinodeModuleTest extends BaseTestCase
             $isPublic = is_array($rawLabel) ? (bool) ($rawLabel['is_public'] ?? str_starts_with((string) $id, 'linode/')) : str_starts_with((string) $id, 'linode/');
             if ($status === 'available') {
                 $allImages[$id] = $label;
-                if (! $deprecated && ! ($isPublic && preg_match('/\b(kubernetes|kube|lke)\b/i', $id.' '.$label) === 1)) {
+                if ($isPublic && ! $deprecated && preg_match('/\b(kubernetes|kube|lke)\b/i', $id.' '.$label) !== 1) {
                     $visibleImages[$id] = $label;
                 }
             }

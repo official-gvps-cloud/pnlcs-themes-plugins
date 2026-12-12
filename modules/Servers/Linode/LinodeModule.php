@@ -1135,7 +1135,9 @@ final class LinodeModule extends AbstractServerModule implements
 
         // The image select posts an opaque token, never the provider's id,
         // and offers only the operating systems the product allows.
-        $catalogImages = $catalog['images'];
+        // Even a stale cached catalog can never surface the account's own
+        // images: the linode/ namespace is the public one.
+        $catalogImages = array_filter($catalog['images'], fn ($id) => str_starts_with((string) $id, 'linode/'), ARRAY_FILTER_USE_KEY);
         $allowed = $this->allowedImages($service);
         if ($allowed !== []) {
             $catalogImages = array_intersect_key($catalogImages, array_flip($allowed));
@@ -1150,13 +1152,17 @@ final class LinodeModule extends AbstractServerModule implements
 
         $currentImage = (string) ($this->getModuleData($service)['linode_image'] ?? '');
         $currentImageToken = $currentImage !== '' ? $this->imageToken($currentImage) : '';
-        if ($currentImageToken !== '' && ! isset($images[$currentImageToken])) {
+        // The service's own image stays selectable for recovery, unless it is
+        // one of the account's private images: those are never shown to
+        // customers (the linode/ namespace is the public one).
+        if ($currentImageToken !== '' && ! isset($images[$currentImageToken]) && str_starts_with($currentImage, 'linode/')) {
             $images = [$currentImageToken => $this->imageLabel($currentImage, $catalog['all_images'] ?? [])] + $images;
         }
 
         return $this->panel('client-panel.blade.php', $service, [
             'regions' => $catalog['regions'],
             'images' => $images,
+            'osLogos' => $this->osLogoMap(),
             'currentImageToken' => $currentImageToken,
             'activity' => $service->server !== null ? $this->recentActivity($service, $service->server) : [],
             'snapshotInfo' => $service->server !== null ? $this->backupsInfo($service, $service->server) : [],
@@ -1444,11 +1450,16 @@ final class LinodeModule extends AbstractServerModule implements
             ? $allowed
             : array_keys($this->catalog($server, 5)['images'] ?? []);
         // Keep the currently installed image available for recovery even if
-        // an operator has since removed it from the product's choices.
-        if ($recorded !== '') {
+        // an operator has since removed it from the product's choices - but
+        // never the account's private images, which customers must not see.
+        if ($recorded !== '' && str_starts_with($recorded, 'linode/')) {
             $candidates[] = $recorded;
         }
-        $candidates = array_values(array_unique($candidates));
+        // A stale product config must not re-enable a private image either.
+        $candidates = array_values(array_unique(array_filter(
+            $candidates,
+            fn ($id) => str_starts_with((string) $id, 'linode/')
+        )));
 
         if ($posted !== '' && str_contains($posted, '/')) {
             // Direct API callers use provider ids, but the product policy
@@ -1462,7 +1473,7 @@ final class LinodeModule extends AbstractServerModule implements
                 return $this->fail('Choose an operating system from the list.', 'INVALID_IMAGE', false);
             }
         } else {
-            $image = $recorded;
+            $image = in_array($recorded, $candidates, true) ? $recorded : '';
         }
 
         if (! $this->looksLikeImageId($image)) {
@@ -1882,6 +1893,8 @@ final class LinodeModule extends AbstractServerModule implements
         $imageChoices = [];
         if (isset($wanted['image'])) {
             $images = $server !== null ? ($this->catalog($server, 10)['images'] ?? []) : [];
+            // The account's own images are never a customer choice.
+            $images = array_filter($images, fn ($id) => str_starts_with((string) $id, 'linode/'), ARRAY_FILTER_USE_KEY);
             $allowed = array_values(array_filter((array) ($this->productConfigValues($product)['linode_images'] ?? []), 'is_string'));
             if ($allowed !== []) {
                 $images = array_intersect_key($images, array_flip($allowed));
@@ -3062,6 +3075,16 @@ final class LinodeModule extends AbstractServerModule implements
         $label = preg_replace('/\s+for\s+LKE\b/i', '', $label) ?? $label;
 
         return preg_replace('/^Kubernetes\s+\S+\s+on\s+/i', '', $label) ?? $label;
+    }
+
+    /**
+     * Real OS logos for the reinstall picker, keyed by family name.
+     *
+     * @return array<string, array{color: string, path: string}>
+     */
+    private function osLogoMap(): array
+    {
+        return require __DIR__.'/os-logos.php';
     }
 
     private function primaryIpv4(array $instance): string

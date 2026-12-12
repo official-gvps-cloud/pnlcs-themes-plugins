@@ -28,6 +28,7 @@
     $brand = trim((string) ($brand ?? '')) ?: 'Cloud VPS';
     $regions = (array) ($regions ?? []);
     $images = (array) ($images ?? []);
+    $osLogos = (array) ($osLogos ?? []);
     $activity = (array) ($activity ?? []);
     $snapshotInfo = (array) ($snapshotInfo ?? []);
 
@@ -219,12 +220,17 @@
     .vps-ssh .sv-code{overflow-wrap:anywhere}
     .vps-rdns-addr{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
     .vps-badge{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;background:var(--bg);border:1px solid var(--border);color:var(--muted);padding:2px 8px;border-radius:999px}
-    .vps-os-picker{display:flex;flex-direction:column;gap:10px;flex-basis:100%;margin:2px 0 4px}
-    .vps-os-grid{display:flex;flex-wrap:wrap;gap:8px}
-    .vps-os{padding:7px 14px;border:1px solid var(--border);border-radius:10px;background:transparent;font-weight:700;font-size:13px;color:inherit;cursor:pointer}
-    .vps-os[aria-pressed="true"]{border-color:#ef4444;background:rgba(239,68,68,.08);color:#ef4444}
-    .vps-os-versions{max-width:280px}
-    @media (max-width: 700px){.vps-net{grid-template-columns:1fr}.vps-net-h{display:none}}
+    .vps-os-picker{display:flex;flex-direction:column;gap:8px;flex-basis:100%;margin:2px 0 4px}
+    .vps-os-card{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 12px;border:1px solid var(--border);border-radius:12px}
+    .vps-os-card[data-active="true"]{border-color:#ef4444;box-shadow:inset 0 0 0 1px #ef4444}
+    .vps-os{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;padding:4px 0;border:0;background:transparent;font-weight:700;font-size:13px;color:inherit;cursor:pointer;text-align:left}
+    .vps-os-dot{width:16px;height:16px;flex:0 0 auto;border-radius:50%;border:2px solid var(--border)}
+    .vps-os[aria-pressed="true"] .vps-os-dot{border-color:#ef4444;box-shadow:inset 0 0 0 4px #ef4444}
+    .vps-os-icon{width:30px;height:30px;flex:0 0 auto;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;background:var(--bg);border:1px solid var(--border)}
+    .vps-os-icon svg{display:block}
+    .vps-os-name{min-width:0;overflow-wrap:anywhere}
+    .vps-os-versions{max-width:220px;margin-left:auto}
+    @media (max-width: 700px){.vps-net{grid-template-columns:1fr}.vps-net-h{display:none}.vps-os-versions{flex-basis:100%;max-width:none;margin-left:0}}
     @media (max-width: 900px){.vps-server{height:auto}.vps-summary{grid-template-columns:1fr}}
 </style>
 
@@ -524,20 +530,32 @@
             @csrf
             <span class="text-muted text-sm" style="flex-basis:100%;">Erase the disk and install the image again. This cannot be undone.</span>
             @if($images !== [])
-            {{-- An OS-type cloud, then the versions of the chosen type. Only
-                 the active family is enabled, so one image is submitted. --}}
+            {{-- One card per OS family: the row picks the family and holds
+                 its version dropdown. Only the active family is enabled, so
+                 one image is submitted. --}}
             <div class="vps-os-picker" data-os-picker>
-                <div class="vps-os-grid" role="group" aria-label="Operating system type">
-                    @foreach($imageGroups as $key => $group)
-                    <button type="button" class="vps-os" data-os="{{ $key }}" aria-pressed="{{ $key === $activeFamily ? 'true' : 'false' }}">{{ $group['label'] }}</button>
-                    @endforeach
-                </div>
                 @foreach($imageGroups as $key => $group)
-                <select name="image" class="form-control vps-os-versions" data-os-versions="{{ $key }}" aria-label="{{ $group['label'] }} version" @disabled($key !== $activeFamily) @if($key !== $activeFamily) hidden @endif>
-                    @foreach($group['versions'] as $imageToken => $versionLabel)
-                    <option value="{{ $imageToken }}" @selected($currentImageToken === (string) $imageToken)>{{ $versionLabel !== '' ? $versionLabel : $group['label'] }}</option>
-                    @endforeach
-                </select>
+                <div class="vps-os-card" data-os-card="{{ $key }}" @if($key === $activeFamily) data-active="true" @endif>
+                    <button type="button" class="vps-os" data-os="{{ $key }}" aria-pressed="{{ $key === $activeFamily ? 'true' : 'false' }}">
+                        <span class="vps-os-dot" aria-hidden="true"></span>
+                        @php($osLogo = $osLogos[$key] ?? null)
+                        <span class="vps-os-icon" aria-hidden="true" @if($osLogo) style="color:{{ $osLogo['color'] }}" @endif>
+                            @if($osLogo)
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="{{ $osLogo['path'] }}"/></svg>
+                            @elseif($key === 'custom images')
+                            <i class="ri-hard-drive-2-line"></i>
+                            @else
+                            {{ mb_substr($group['label'], 0, 1) }}
+                            @endif
+                        </span>
+                        <span class="vps-os-name">{{ $group['label'] }}</span>
+                    </button>
+                    <select name="image" class="form-control vps-os-versions" data-os-versions="{{ $key }}" aria-label="{{ $group['label'] }} version" @disabled($key !== $activeFamily)>
+                        @foreach($group['versions'] as $imageToken => $versionLabel)
+                        <option value="{{ $imageToken }}" @selected($currentImageToken === (string) $imageToken)>{{ $versionLabel !== '' ? $versionLabel : $group['label'] }}</option>
+                        @endforeach
+                    </select>
+                </div>
                 @endforeach
             </div>
             @endif
@@ -606,12 +624,12 @@ function pnlcsCopy(button) {
 document.querySelectorAll('[data-os-picker]').forEach(function (picker) {
     var buttons = picker.querySelectorAll('[data-os]');
     var selects = picker.querySelectorAll('[data-os-versions]');
+    var cards = picker.querySelectorAll('[data-os-card]');
     function activate(key) {
         buttons.forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-os') === key ? 'true' : 'false'); });
+        cards.forEach(function (c) { c.setAttribute('data-active', c.getAttribute('data-os-card') === key ? 'true' : 'false'); });
         selects.forEach(function (s) {
-            var on = s.getAttribute('data-os-versions') === key;
-            s.disabled = !on;
-            s.hidden = !on;
+            s.disabled = s.getAttribute('data-os-versions') !== key;
         });
     }
     buttons.forEach(function (b) {

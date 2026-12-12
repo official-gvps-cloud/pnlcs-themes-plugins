@@ -2,7 +2,7 @@
 
 Sell and provision Linode compute instances from PNLCS: create, suspend, unsuspend, terminate, resize, reset the root password, power control and backup snapshots from the service pages, plus usage metrics and a client-area instance card. The module is built on the PNLCS module platform: the server form, credentials, product card, panels and usage tiles are declared by the module itself, so nothing in the PNLCS core is edited.
 
-Version 1.12.11 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1`, `panel@1`, `retry@1`) · PHP 8.4
+Version 1.12.13 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1`, `panel@1`, `retry@1`) · PHP 8.4
 
 ## Contents
 
@@ -31,7 +31,7 @@ Version 1.12.11 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@
 
 ### ZIP
 
-1. Take `dist/linode-server-module-1.12.11.zip` from the repository.
+1. Take `dist/linode-server-module-1.12.13.zip` from the repository.
 2. Extract it into the PNLCS root. The entries are prefixed `Linode/`, so the files land in `modules/Servers/Linode`.
 3. Open **Setup → Modules**: *Linode (Akamai)* appears under Servers, marked **Third-party**. Switch it on.
 
@@ -115,7 +115,7 @@ Backups and private IPv4 have one control each above that section - **Off**, **O
 
 The region list is the restriction: the multi-select on the product page sets exactly which regions the customer may choose from (none selected = every region Linode says can run the product's plan). Each product sells one plan, so this is the per-plan region restriction. Regions that cannot host the plan are marked in the list using Linode's own availability data, and a removed region is hidden from the order form while services that already bought it keep their record.
 
-The operating-system list works the same way: the multi-select sets which images the customer may order or reinstall (none selected = every deployable image). Deprecated images and Linode's public Kubernetes/LKE images are never offered, and a deprecated image saved earlier is dropped the next time the product is saved.
+The operating-system list works the same way: the multi-select sets which images the customer may order or reinstall (none selected = every deployable image). Deprecated images, Linode's public Kubernetes/LKE images and the account's own private images are never offered - a private image can hold another customer's or the operator's data - and a deprecated image saved earlier is dropped the next time the product is saved.
 
 The order answers are read when the instance is built: a supplied root password (at least 10 characters with letters and numbers) is used instead of a generated one, SSH keys are installed with the product's, backups and private IPv4 follow the customer's choice, and the hostname wins over the service domain. The plain-text password answer is deleted once the password is stored encrypted on the service.
 
@@ -201,7 +201,7 @@ A Linode instance card (status, region, plan, image, public and private IPs, cre
 PNLCS's own panel design (`sv-*` classes, like the Panelica hosting page):
 
 - **Overview**: **Manage** leads as a full-width action bar (its buttons open each section), then the **Server** card full height beside **Usage & billing** (transfer used/left, allowance bar with an 80/90/100% warning, the plan's allowances). PNLCS's own Monthly transfer metric and stat tiles are folded into a summary row below them by a guarded script; if the core ids change it no-ops and they stay in place.
-- **Sub-pages**: each section is its own page via `?vps_section=...` on the same service page, with a back link: **Access & DNS** (one address table with a copy button, prefix/mask and gateway per address, and grouped per-IP reverse DNS), **Controls** (power, hostname, root password), **Snapshots** (every backup on file - automatic and manual - with a picker to restore any available one; a snapshot in progress freezes the card's actions), **Reinstall** (an OS-type cloud picks the family, then its version dropdown lists that family newest first; only the chosen family's select is enabled, and without JavaScript the installed image's family stays selectable) and **Recent activity** (with an empty state; refreshed hourly by the poll and right after a power, snapshot, restore or resize action).
+- **Sub-pages**: each section is its own page via `?vps_section=...` on the same service page, with a back link: **Access & DNS** (one address table with a copy button, prefix/mask and gateway per address, and grouped per-IP reverse DNS), **Controls** (power, hostname, root password), **Snapshots** (every backup on file - automatic and manual - with a picker to restore any available one; a snapshot in progress freezes the card's actions), **Reinstall** (one card per OS family with its real distro logo and an inline version dropdown, newest version first; only the chosen card's select is enabled, and without JavaScript the installed image's family stays selectable - logo paths come from Simple Icons (CC0) and identify their OS) and **Recent activity** (with an empty state; refreshed hourly by the poll and right after a power, snapshot, restore or resize action).
 - The cards use themed icon chips, with 22px spacing between stacked cards.
 - The server record's hostname and address are hidden via `servicePageHides()` - they are the Linode API endpoint, `api.linode.com`, not the customer's machine. The instance's own details are shown instead.
 - There is no "Open in Linode" link for customers: Cloud Manager belongs to the operator's Linode account, not theirs.
@@ -220,6 +220,14 @@ cd modules/Servers/Linode
 The suite has about 106 test methods. `phpunit.xml` bootstraps the PNLCS install's `vendor/autoload.php`, sets `APP_ENV=testing` and an in-memory SQLite database, and every HTTP call is faked, so no API token is needed.
 
 ## Version and changelog
+
+**1.12.13**
+
+- Customers are never offered the account's own images. Only public `linode/` distributions are deployable: private images are filtered out of the reinstall picker (even from a stale catalog) and the checkout image choices, and the reinstall validation rejects their ids and tokens, so one customer can never see another customer's or the operator's image.
+
+**1.12.12**
+
+- Reinstall: the OS picker is a list of OS cards - each row shows the distro's real logo, the family name and its version dropdown inline, newest version first. Only the selected card's dropdown is enabled, so one image is submitted.
 
 **1.12.11**
 
