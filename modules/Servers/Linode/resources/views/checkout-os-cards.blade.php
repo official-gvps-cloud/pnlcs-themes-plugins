@@ -22,17 +22,6 @@
     var logos = @js($logos);
     var fieldHints = @js($fieldHints);
 
-    // The order questions' own descriptions, under each control.
-    Object.keys(fieldHints).forEach(function (id) {
-        var input = document.getElementById('custom_field_' + id);
-        if (! input || ! fieldHints[id]) { return; }
-        var hint = document.createElement('div');
-        hint.className = 'linode-field-hint';
-        hint.textContent = fieldHints[id];
-        var group = input.closest('.form-group') || input.parentNode;
-        group.appendChild(hint);
-    });
-
     function svgIcon(logo) {
         var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('viewBox', '0 0 24 24');
@@ -46,6 +35,19 @@
     }
 
     function ready() {
+        // The order questions' own descriptions, under each control. This
+        // runs on DOM ready: the fields are further down the page than the
+        // head where the script is printed.
+        Object.keys(fieldHints).forEach(function (id) {
+            var input = document.getElementById('custom_field_' + id);
+            if (! input || ! fieldHints[id]) { return; }
+            var hint = document.createElement('div');
+            hint.className = 'linode-field-hint';
+            hint.textContent = fieldHints[id];
+            var group = input.closest('.form-group') || input.parentNode;
+            group.appendChild(hint);
+        });
+
         var select = document.querySelector('select.config-option[data-name="Operating system"]');
         if (! select || select.dataset.linodeOsCards) {
             return;
