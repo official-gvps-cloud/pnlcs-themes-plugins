@@ -2,7 +2,7 @@
 
 Sell and provision Linode compute instances from PNLCS: create, suspend, unsuspend, terminate, resize, reset the root password, power control and backup snapshots from the service pages, plus usage metrics and a client-area instance card. The module is built on the PNLCS module platform: the server form, credentials, product card, panels and usage tiles are declared by the module itself, so nothing in the PNLCS core is edited.
 
-Version 1.12.8 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1`, `panel@1`, `retry@1`) · PHP 8.4
+Version 1.12.9 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1`, `panel@1`, `retry@1`) · PHP 8.4
 
 ## Contents
 
@@ -31,7 +31,7 @@ Version 1.12.8 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1
 
 ### ZIP
 
-1. Take `dist/linode-server-module.zip` from the repository.
+1. Take `dist/linode-server-module-1.12.9.zip` from the repository.
 2. Extract it into the PNLCS root. The entries are prefixed `Linode/`, so the files land in `modules/Servers/Linode`.
 3. Open **Setup → Modules**: *Linode (Akamai)* appears under Servers, marked **Third-party**. Switch it on.
 
@@ -220,6 +220,10 @@ cd modules/Servers/Linode
 The suite has about 106 test methods. `phpunit.xml` bootstraps the PNLCS install's `vendor/autoload.php`, sets `APP_ENV=testing` and an in-memory SQLite database, and every HTTP call is faked, so no API token is needed.
 
 ## Version and changelog
+
+**1.12.9**
+
+- Access & DNS: the address list and the network table are one card. Each address appears once, with its copy button, prefix/mask and gateway; the record's own addresses fill gaps the synced IP list does not cover.
 
 **1.12.8**
 
