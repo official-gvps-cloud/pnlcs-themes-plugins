@@ -152,8 +152,13 @@
 <style>
     .vps-server{height:100%}
     .vps-side{display:flex;flex-direction:column;gap:20px;min-width:0}
+    .vps-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:16px;margin:22px 0}
+    .vps-summary:empty{display:none}
+    .vps-summary > *{margin:0}
+    .vps-summary #m-counters{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .vps-summary #m-capacity .sv-metric{height:100%}
     .vps-launch{display:flex;flex-wrap:wrap;gap:10px}
-    .vps-launch a{flex:1 1 auto;justify-content:center}
+    .vps-launch a{flex:0 1 auto}
     .vps-rdns{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
     .vps-rdns .sv-code{flex:0 1 auto;min-width:0;max-width:100%;overflow-wrap:anywhere}
     .vps-rdns .form-control{flex:1 1 140px;min-width:120px;width:auto}
@@ -182,7 +187,7 @@
     .vps-rdns-addr{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
     .vps-badge{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;background:var(--bg);border:1px solid var(--border);color:var(--muted);padding:2px 8px;border-radius:999px}
     @media (max-width: 700px){.vps-net{grid-template-columns:1fr}.vps-net-h{display:none}}
-    @media (max-width: 900px){.vps-server{height:auto}}
+    @media (max-width: 900px){.vps-server{height:auto}.vps-summary{grid-template-columns:1fr}}
 </style>
 
 <div id="vps-panel">
@@ -192,6 +197,20 @@
 @endif
 
 @if($section === '')
+<div class="sv-panel vps-manage">
+    <div class="sv-ph vps-ph"><span class="vps-chip" style="background:rgba(100,116,139,.14);color:#64748b"><i class="ri-layout-grid-line"></i></span>Manage</div>
+    <div class="vps-body">
+        <div class="vps-launch">
+            @foreach($sections as $key => $label)
+            <a href="{{ $panelUrl($key) }}" class="btn btn-default btn-sm">{{ $label }}</a>
+            @endforeach
+        </div>
+        @if($sections === [])
+        <p class="text-muted text-sm" style="margin:0;">Nothing to manage yet.</p>
+        @endif
+    </div>
+</div>
+
 <div class="sv-g2">
 
     {{-- Server: what it is, full height beside the rest. --}}
@@ -219,7 +238,7 @@
         </ul>
     </div>
 
-    {{-- Usage, then a button for every other section. --}}
+    {{-- Usage figures beside the server card. --}}
     <div class="vps-side">
 
         <div class="sv-panel">
@@ -247,25 +266,13 @@
                 @if($bwWarn !== '')
                 <p class="text-sm" style="margin:10px 0 0;color:{{ $bwColor }};font-weight:600;">{{ $bwWarn }}</p>
                 @endif
-                <p class="text-muted text-sm" style="margin:10px 0 0;">Transfer figures come from the last hourly poll, which also feeds billing; the tiles above load live each time this page opens. A newly created server has no readings for about 15 minutes, so they wait until then. The API reports disk activity as an I/O rate, not space in use, so the plan's disk allowance is listed under Plan allows rather than drawn as a fill level. Swap I/O at 0 means the server is not using swap - the API reports swap activity, not how much swap is in use. A mid-month server gets a prorated transfer allowance.</p>
-            </div>
-        </div>
-
-        <div class="sv-panel">
-            <div class="sv-ph vps-ph"><span class="vps-chip" style="background:rgba(100,116,139,.14);color:#64748b"><i class="ri-layout-grid-line"></i></span>Manage</div>
-            <div class="vps-body">
-                <div class="vps-launch">
-                    @foreach($sections as $key => $label)
-                    <a href="{{ $panelUrl($key) }}" class="btn btn-default btn-sm">{{ $label }}</a>
-                    @endforeach
-                </div>
-                @if($sections === [])
-                <p class="text-muted text-sm" style="margin:0;">Nothing to manage yet.</p>
-                @endif
+                <p class="text-muted text-sm" style="margin:10px 0 0;">Transfer figures come from the last hourly poll, which also feeds billing; the stat tiles load live each time this page opens. A newly created server has no readings for about 15 minutes, so they wait until then. The API reports disk activity as an I/O rate, not space in use, so the plan's disk allowance is listed under Plan allows rather than drawn as a fill level. Swap I/O at 0 means the server is not using swap - the API reports swap activity, not how much swap is in use. A mid-month server gets a prorated transfer allowance.</p>
             </div>
         </div>
     </div>
 </div>
+
+<div class="vps-summary" aria-label="Usage summary"></div>
 
 @else
 
@@ -535,4 +542,15 @@ function pnlcsCopy(button) {
     document.body.removeChild(field);
     done(ok);
 }
+// The transfer metric and stat tiles are PNLCS's own blocks; fold them into
+// the panel's summary row. No-op on sub-pages (no summary) or if their ids
+// change - the core layout then stays as it is.
+(function () {
+    var summary = document.querySelector('#vps-panel .vps-summary');
+    if (!summary) { return; }
+    ['m-capacity', 'm-counters'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) { summary.appendChild(el); }
+    });
+})();
 </script>

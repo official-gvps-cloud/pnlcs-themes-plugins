@@ -2,7 +2,7 @@
 
 Sell and provision Linode compute instances from PNLCS: create, suspend, unsuspend, terminate, resize, reset the root password, power control and backup snapshots from the service pages, plus usage metrics and a client-area instance card. The module is built on the PNLCS module platform: the server form, credentials, product card, panels and usage tiles are declared by the module itself, so nothing in the PNLCS core is edited.
 
-Version 1.12.9 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1`, `panel@1`, `retry@1`) · PHP 8.4
+Version 1.12.10 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1`, `panel@1`, `retry@1`) · PHP 8.4
 
 ## Contents
 
@@ -31,7 +31,7 @@ Version 1.12.9 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1
 
 ### ZIP
 
-1. Take `dist/linode-server-module-1.12.9.zip` from the repository.
+1. Take `dist/linode-server-module-1.12.10.zip` from the repository.
 2. Extract it into the PNLCS root. The entries are prefixed `Linode/`, so the files land in `modules/Servers/Linode`.
 3. Open **Setup → Modules**: *Linode (Akamai)* appears under Servers, marked **Third-party**. Switch it on.
 
@@ -200,7 +200,7 @@ A Linode instance card (status, region, plan, image, public and private IPs, cre
 
 PNLCS's own panel design (`sv-*` classes, like the Panelica hosting page):
 
-- **Overview**: the **Server** card full height beside **Usage & billing** (transfer used/left, allowance bar with an 80/90/100% warning, the plan's allowances) and a **Manage** card whose buttons open each section.
+- **Overview**: **Manage** leads as a full-width action bar (its buttons open each section), then the **Server** card full height beside **Usage & billing** (transfer used/left, allowance bar with an 80/90/100% warning, the plan's allowances). PNLCS's own Monthly transfer metric and stat tiles are folded into a summary row below them by a guarded script; if the core ids change it no-ops and they stay in place.
 - **Sub-pages**: each section is its own page via `?vps_section=...` on the same service page, with a back link: **Access & DNS** (one address table with a copy button, prefix/mask and gateway per address, and grouped per-IP reverse DNS), **Controls** (power, hostname, root password), **Snapshots** (every backup on file - automatic and manual - with a picker to restore any available one; a snapshot in progress freezes the card's actions), **Reinstall** and **Recent activity** (with an empty state; refreshed hourly by the poll and right after a power, snapshot, restore or resize action).
 - The cards use themed icon chips, with 22px spacing between stacked cards.
 - The server record's hostname and address are hidden via `servicePageHides()` - they are the Linode API endpoint, `api.linode.com`, not the customer's machine. The instance's own details are shown instead.
@@ -220,6 +220,10 @@ cd modules/Servers/Linode
 The suite has about 106 test methods. `phpunit.xml` bootstraps the PNLCS install's `vendor/autoload.php`, sets `APP_ENV=testing` and an in-memory SQLite database, and every HTTP call is faked, so no API token is needed.
 
 ## Version and changelog
+
+**1.12.10**
+
+- Customer page reworked: **Manage** is a full-width action bar at the top, the server and usage cards follow, and PNLCS's Monthly transfer metric and stat counters are folded into a summary row inside the panel (guarded - they stay in place if the core ids change).
 
 **1.12.9**
 

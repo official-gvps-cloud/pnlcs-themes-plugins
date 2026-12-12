@@ -1847,6 +1847,15 @@ class LinodeModuleTest extends BaseTestCase
             $this->assertStringContainsString($heading, $html);
         }
 
+        // Manage leads the panel, above the server and usage cards.
+        $this->assertStringContainsString('vps-manage', $html);
+        $this->assertLessThan(strpos($html, 'Usage &amp; billing'), strpos($html, 'vps-manage'));
+
+        // PNLCS's transfer metric and stat tiles are folded into the summary.
+        $this->assertStringContainsString('vps-summary', $html);
+        $this->assertStringContainsString("'m-capacity'", $html);
+        $this->assertStringContainsString("'m-counters'", $html);
+
         // PNLCS's own client-page design: sv-g2 grid of sv-panel cards, the
         // same language as the Panelica hosting panels.
         $this->assertStringContainsString('class="sv-g2"', $html);
@@ -1863,6 +1872,7 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('Access &amp; DNS', $access);
         $this->assertStringContainsString('Back to server', $access);
         $this->assertStringNotContainsString('Usage &amp; billing', $access);
+        $this->assertStringNotContainsString('vps-summary', $access);
     }
 
     public function test_account_on_server_answers_true_false_or_unknown(): void
