@@ -155,10 +155,15 @@ a word was caught.
 
 ## 7. Packaging
 
+The dist zip is named after the module version in `pnlcs.json`
+(`linode-server-module-<version>.zip`), so every build stays identifiable and
+a previous release is never overwritten. Read the version first, then build:
+
 ```powershell
+$version = (Get-Content modules\Servers\Linode\pnlcs.json | ConvertFrom-Json).version
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $src = 'modules\Servers\Linode'
-$zipPath = 'dist\linode-server-module.zip'
+$zipPath = "dist\linode-server-module-$version.zip"
 if (Test-Path $zipPath) { Remove-Item $zipPath }
 $zip = [System.IO.Compression.ZipFile]::Open($zipPath, 'Create')
 Get-ChildItem $src -Recurse -File | Where-Object { $_.FullName -notmatch '\\\.mimosa\\' } | ForEach-Object {
@@ -178,7 +183,8 @@ parses too:
 ```
 
 Every change to the module ends with: lint, full suite, version bump in
-`pnlcs.json`, and a rebuilt `dist/linode-server-module.zip`.
+`pnlcs.json`, and a new `dist/linode-server-module-<version>.zip` (a fresh
+file per version - never edit or overwrite an existing dist zip).
 
 ---
 
@@ -188,4 +194,4 @@ Every change to the module ends with: lint, full suite, version bump in
 2. Full suite green (new behaviour covered by a test that fails without it).
 3. README updated when behaviour or setup changes.
 4. `pnlcs.json` version bumped and valid JSON.
-5. `dist/linode-server-module.zip` rebuilt from the current module folder.
+5. `dist/linode-server-module-<version>.zip` built from the current module folder.

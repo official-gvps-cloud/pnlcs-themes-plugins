@@ -133,7 +133,10 @@ class LinodeModuleTest extends BaseTestCase
 
         $this->assertSame(['cpu', 'disk_io', 'bandwidth', 'network_in', 'network_out', 'swap'], $metrics->pluck('key')->all());
         $this->assertSame('count', $metrics->firstWhere('key', 'disk_io')['unit']);
+        // The strip renders a bare number, so the unit is part of the label.
+        $this->assertSame('Disk I/O (blocks/min)', $metrics->firstWhere('key', 'disk_io')['label']);
         $this->assertSame('count', $metrics->firstWhere('key', 'swap')['unit']);
+        $this->assertSame('Swap I/O (blocks/min)', $metrics->firstWhere('key', 'swap')['label']);
         $this->assertSame('bw_usage', $metrics->firstWhere('key', 'bandwidth')['legacy_used']);
         $this->assertSame('bw_limit', $metrics->firstWhere('key', 'bandwidth')['legacy_limit']);
     }
@@ -649,10 +652,11 @@ class LinodeModuleTest extends BaseTestCase
 
         $snapshot = $this->module->snapshot($this->service);
 
-        // Disk I/O and swap are the latest rates, not a fill level.
-        $this->assertSame(12.0, $snapshot['disk_io']['used']);
+        // Disk I/O and swap are the latest rates, not a fill level, in
+        // blocks per minute (blocks/s x 60).
+        $this->assertSame(720, $snapshot['disk_io']['used']);
         $this->assertNull($snapshot['disk_io']['limit']);
-        $this->assertSame(3.0, $snapshot['swap']['used']);
+        $this->assertSame(180, $snapshot['swap']['used']);
         $this->assertSame(2147483648.0, $snapshot['bandwidth']['used']);
         $this->assertSame(2000 * 1073741824, $snapshot['bandwidth']['limit']);
     }
@@ -1647,8 +1651,8 @@ class LinodeModuleTest extends BaseTestCase
 
         $this->assertSame(12.5, $snapshot['cpu']['used']);
         $this->assertSame(8000, $snapshot['network_in']['used']);
-        $this->assertSame(120.0, $snapshot['disk_io']['used']);
-        $this->assertSame(4.0, $snapshot['swap']['used']);
+        $this->assertSame(7200, $snapshot['disk_io']['used']);
+        $this->assertSame(240, $snapshot['swap']['used']);
     }
 
     public function test_the_transfer_summary_warns_as_the_allowance_runs_out(): void
@@ -1908,10 +1912,11 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame(12.5, $snapshot['cpu']['used']);
         $this->assertSame(100, $snapshot['cpu']['limit']);
 
-        // Disk I/O and swap: the latest rates of Linode's counter series.
-        $this->assertSame(120.0, $snapshot['disk_io']['used']);
+        // Disk I/O and swap: the latest rates of Linode's counter series,
+        // in blocks per minute.
+        $this->assertSame(7200, $snapshot['disk_io']['used']);
         $this->assertNull($snapshot['disk_io']['limit']);
-        $this->assertSame(4.0, $snapshot['swap']['used']);
+        $this->assertSame(240, $snapshot['swap']['used']);
 
         // Public network throughput, both families, in kbit/s.
         $this->assertSame(10000, $snapshot['network_in']['used']);
@@ -1986,7 +1991,7 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame(12.5, $snapshot['cpu']['used']);
         $this->assertSame(10000, $snapshot['network_in']['used']);
         $this->assertSame(5000, $snapshot['network_out']['used']);
-        $this->assertSame(120.0, $snapshot['disk_io']['used']);
+        $this->assertSame(7200, $snapshot['disk_io']['used']);
     }
 
     public function test_the_live_usage_payload_is_available(): void
@@ -2359,8 +2364,8 @@ class LinodeModuleTest extends BaseTestCase
         // The poller calls snapshot() for a module with a usage provider -
         // it never calls usageUpdate() - so the record and the caches the
         // customer card reads are refreshed here.
-        $this->assertSame(12.0, $snapshot['disk_io']['used']);
-        $this->assertSame(0.0, $snapshot['swap']['used']);
+        $this->assertSame(720, $snapshot['disk_io']['used']);
+        $this->assertSame(0, $snapshot['swap']['used']);
 
         $this->service->refresh();
         $this->assertSame('running', $this->service->module_data['linode_status']);
@@ -2459,8 +2464,37 @@ class LinodeModuleTest extends BaseTestCase
         $snapshot = $this->module->snapshot($this->service);
 
         // Swap not in use is a real reading of 0, not a missing value.
-        $this->assertSame(0.0, $snapshot['swap']['used']);
-        $this->assertSame(12.5, $snapshot['disk_io']['used']);
+        $this->assertSame(0, $snapshot['swap']['used']);
+        $this->assertSame(750, $snapshot['disk_io']['used']);
+    }
+
+    public function test_a_fractional_io_rate_survives_whole_number_storage(): void
+    {
+        $this->withInstance();
+
+        Http::fake(function ($request) {
+            if (str_ends_with($request->url(), '/stats')) {
+                // Sub-1 blocks/s averages (the docs example is 0.19): kept as
+                // blocks/s these truncate to 0 in PNLCS's whole-number storage.
+                return Http::response(['data' => [
+                    'cpu' => [[1000, 5]],
+                    'io' => ['io' => [[[1000, 0.19]]], 'swap' => [[[1000, 0.05]]]],
+                    'netv4' => ['in' => [], 'out' => []],
+                ]], 200);
+            }
+
+            if (str_ends_with($request->url(), '/transfer')) {
+                return Http::response(['used' => 0, 'quota' => 0, 'billable' => 0], 200);
+            }
+
+            return Http::response(['id' => 123, 'status' => 'running', 'specs' => ['disk' => 1024, 'transfer' => 1000]], 200);
+        });
+
+        $snapshot = $this->module->snapshot($this->service);
+
+        // 0.19 blocks/s = 11.4 blocks/min -> 11; 0.05 -> 3. Neither is 0.
+        $this->assertSame(11, $snapshot['disk_io']['used']);
+        $this->assertSame(3, $snapshot['swap']['used']);
     }
 
     public function test_the_access_page_keeps_the_addresses_copyable_and_the_network_in_columns(): void

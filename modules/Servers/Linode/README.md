@@ -168,7 +168,7 @@ The service page shows live tiles fed by PNLCS's usage endpoint (`livePayload` â
 
 - **CPU**: percent, the latest reading of the `/stats` `cpu` series, with a limit of 100.
 - **Network in / out**: kbit/s, the latest `netv4` and `netv6` readings summed and divided by 1000 (Linode reports bits/s; the platform stores whole numbers).
-- **Disk I/O** and **Swap**: counters from the `/stats` `io.io` and `io.swap` series. Linode reports disk activity as a rate (blocks/s), never filesystem space in use, so there is deliberately no "disk used" number; the plan's disk allocation is listed as the allowance in the usage card.
+- **Disk I/O (blocks/min)** and **Swap I/O (blocks/min)**: the latest readings of the `/stats` `io.io` and `io.swap` series. Linode reports these as a block rate per second; PNLCS stores usage as whole numbers, so the rate is converted to blocks per minute before rounding - a sub-1 block/s average (the docs example is 0.19) would otherwise truncate to 0 and the tile would show nothing. Linode reports disk activity as a rate, never filesystem space in use, so there is deliberately no "disk used" number; the plan's disk allocation is listed as the allowance in the usage card. The unit sits in the tile label because the strip renders these metrics as bare counters.
 - **Monthly transfer**: from `/transfer` (used bytes, quota in GB; the plan's included transfer is the quota when the account pools it). The hourly poll keeps the prorated allowance in the services table.
 
 Every declared metric is returned even when Linode has no reading. A newly created instance has no readings for about 15 minutes, and the tiles show "â€”" until then. Swap I/O at `0` is a real reading (swap not in use), not a missing one.
@@ -220,6 +220,10 @@ cd modules/Servers/Linode
 The suite has about 106 test methods. `phpunit.xml` bootstraps the PNLCS install's `vendor/autoload.php`, sets `APP_ENV=testing` and an in-memory SQLite database, and every HTTP call is faked, so no API token is needed.
 
 ## Version and changelog
+
+**1.12.7**
+
+- Disk I/O and Swap I/O report the API's block rate in blocks per minute, with the unit in the tile label (`Disk I/O (blocks/min)`, `Swap I/O (blocks/min)`): PNLCS stores usage as whole numbers, so the raw blocks/s average (often below 1 - the docs example is 0.19) truncated to 0 and the tiles showed no information.
 
 **1.12.6**
 

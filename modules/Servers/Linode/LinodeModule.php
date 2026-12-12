@@ -101,6 +101,15 @@ final class LinodeModule extends AbstractServerModule implements
     /** How much unbilled transfer overage (in money) is worth a PNLCS charge. */
     private const OVERAGE_BILL_THRESHOLD = 5.0;
 
+    /**
+     * The stats API reports disk and swap I/O in blocks per second, and
+     * PNLCS stores usage values as whole numbers: a 5-minute average below
+     * one block per second (the docs example is 0.19) truncated to 0. The
+     * rate is therefore reported per minute, which keeps a real reading
+     * visible, and the tile labels state the unit.
+     */
+    private const IO_BLOCKS_PER_MINUTE = 60;
+
     public function getModuleName(): string
     {
         return 'linode';
@@ -812,12 +821,14 @@ final class LinodeModule extends AbstractServerModule implements
             ['key' => 'cpu', 'label' => 'CPU', 'unit' => 'percent', 'icon' => 'fa-microchip', 'icon_client' => 'ri-cpu-line', 'order' => 0],
             // Linode reports disk as an I/O rate and the plan's allocation,
             // never as space in use - so the tile is a counter, and the
-            // allowance is listed in the usage card instead.
-            ['key' => 'disk_io', 'label' => 'Disk I/O', 'unit' => 'count', 'icon' => 'fa-hard-drive', 'icon_client' => 'ri-hard-drive-2-line', 'order' => 1],
+            // allowance is listed in the usage card instead. The unit sits in
+            // the label because the strip renders a bare number: "12" alone
+            // says nothing.
+            ['key' => 'disk_io', 'label' => 'Disk I/O (blocks/min)', 'unit' => 'count', 'icon' => 'fa-hard-drive', 'icon_client' => 'ri-hard-drive-2-line', 'order' => 1],
             ['key' => 'bandwidth', 'label' => 'Monthly transfer', 'unit' => 'bytes', 'icon' => 'fa-exchange-alt', 'icon_client' => 'ri-exchange-line', 'order' => 2, 'legacy_used' => 'bw_usage', 'legacy_limit' => 'bw_limit'],
             ['key' => 'network_in', 'label' => 'Network in (kbit/s)', 'unit' => 'count', 'icon' => 'fa-arrow-down', 'icon_client' => 'ri-arrow-down-line', 'order' => 3],
             ['key' => 'network_out', 'label' => 'Network out (kbit/s)', 'unit' => 'count', 'icon' => 'fa-arrow-up', 'icon_client' => 'ri-arrow-up-line', 'order' => 4],
-            ['key' => 'swap', 'label' => 'Swap I/O', 'unit' => 'count', 'icon' => 'fa-memory', 'icon_client' => 'ri-ram-line', 'order' => 5],
+            ['key' => 'swap', 'label' => 'Swap I/O (blocks/min)', 'unit' => 'count', 'icon' => 'fa-memory', 'icon_client' => 'ri-ram-line', 'order' => 5],
         ];
     }
 
@@ -853,8 +864,9 @@ final class LinodeModule extends AbstractServerModule implements
     }
 
     /**
-     * Current values for one service, in bytes. Called by the usage poller
-     * and the live-usage endpoint only — never while a page renders.
+     * Current values for one service, in each metric's declared unit. Called
+     * by the usage poller and the live-usage endpoint only — never while a
+     * page renders.
      *
      * @return array<string, array{used: int|float|null, limit?: int|float|null}>
      */
@@ -923,15 +935,16 @@ final class LinodeModule extends AbstractServerModule implements
 
         // Disk I/O and swap are rates (blocks per second), not space: the API
         // never says how full a filesystem is, so the tiles are counters and
-        // the plan's allowance stands in for usage.
-        $snapshot['disk_io'] = [
-            'used' => $statsBody !== [] ? $this->lastReading((array) ($statsBody['io']['io'] ?? [])) : null,
-            'limit' => null,
-        ];
-        $snapshot['swap'] = [
-            'used' => $statsBody !== [] ? $this->lastReading((array) ($statsBody['io']['swap'] ?? [])) : null,
-            'limit' => null,
-        ];
+        // the plan's allowance stands in for usage. The rate is converted to
+        // blocks per minute before rounding, because PNLCS stores whole
+        // numbers and a sub-1 block/s average would truncate to 0.
+        foreach (['io' => 'disk_io', 'swap' => 'swap'] as $series => $key) {
+            $rate = $statsBody !== [] ? $this->lastReading((array) ($statsBody['io'][$series] ?? [])) : null;
+            $snapshot[$key] = [
+                'used' => $rate !== null ? (int) round($rate * self::IO_BLOCKS_PER_MINUTE) : null,
+                'limit' => null,
+            ];
+        }
 
         if ($transfer['ok']) {
             $quotaGb = (float) ($transfer['data']['quota'] ?? 0);
