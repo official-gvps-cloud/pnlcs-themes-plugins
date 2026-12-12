@@ -1288,7 +1288,34 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('<select name="image"', $html);
         // The provider's image ids are not in the HTML the customer sees.
         $this->assertStringNotContainsString('linode/', $html);
-        $this->assertMatchesRegularExpression('/<option value="i[0-9a-f]+"[^>]*>Debian 12/', $html);
+        // OS-type cloud: one tile per family, and the installed image's
+        // family is the enabled version select.
+        $this->assertStringContainsString('data-os-picker', $html);
+        $this->assertStringContainsString('data-os="ubuntu"', $html);
+        $this->assertStringContainsString('data-os="debian"', $html);
+        $this->assertMatchesRegularExpression('/data-os-versions="ubuntu"[^>]*>/', $html);
+        $this->assertMatchesRegularExpression('/data-os-versions="debian"[^>]*disabled[^>]*hidden/', $html);
+        $this->assertMatchesRegularExpression('/<option value="i[0-9a-f]+"[^>]*>12<\/option>/', $html);
+    }
+
+    public function test_the_reinstall_groups_images_by_os_and_sorts_versions_newest_first(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
+
+        $catalog = [
+            'linode/ubuntu24.04' => 'Ubuntu 24.04',
+            'linode/ubuntu22.04' => 'Ubuntu 22.04',
+            'linode/debian12' => 'Debian 12',
+        ];
+        $this->fakeCatalog($catalog);
+        $this->seedCardCatalog([], $catalog);
+
+        $html = $this->renderClient('reinstall');
+
+        // One Ubuntu tile, not one per version.
+        $this->assertSame(1, substr_count($html, 'data-os="ubuntu"'));
+        // Newest version first.
+        $this->assertLessThan(strpos($html, '>22.04<'), strpos($html, '>24.04<'));
     }
 
     public function test_without_a_catalog_the_reinstall_offers_only_the_recorded_image(): void
@@ -1457,8 +1484,9 @@ class LinodeModuleTest extends BaseTestCase
         $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
         $this->seedCardCatalog([], ['linode/ubuntu24.04' => 'Ubuntu 24.04', 'linode/debian12' => 'Debian 12']);
         $html = $this->renderClient('reinstall');
-        $this->assertStringContainsString('Ubuntu 24.04', $html);
-        $this->assertStringNotContainsString('Debian 12', $html);
+        $this->assertStringContainsString('data-os="ubuntu"', $html);
+        $this->assertStringContainsString('>24.04<', $html);
+        $this->assertStringNotContainsString('data-os="debian"', $html);
     }
 
     public function test_a_deprecated_allowed_image_is_dropped_when_saving(): void

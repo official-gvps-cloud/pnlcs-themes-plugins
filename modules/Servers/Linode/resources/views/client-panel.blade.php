@@ -43,6 +43,39 @@
     $currentImageToken = (string) ($currentImageToken ?? '');
     $imageLabel = (string) ($images[$currentImageToken] ?? '');
 
+    // The reinstall picker: catalog images grouped by OS family, newest
+    // version first. Custom disk images ("host - OS Disk") get their own
+    // family instead of being parsed as an OS.
+    $imageGroups = [];
+    foreach ($images as $imageToken => $imageOptionLabel) {
+        $label = (string) $imageOptionLabel;
+        if (str_contains($label, ' - ')) {
+            $family = 'Custom images';
+            $version = $label;
+        } elseif (preg_match('/^(.+?)\s+(\d.*)$/', $label, $parts) === 1) {
+            $family = trim($parts[1]);
+            $version = trim($parts[2]);
+        } else {
+            $family = $label;
+            $version = '';
+        }
+        $key = mb_strtolower($family);
+        $imageGroups[$key]['label'] = $family;
+        $imageGroups[$key]['versions'][(string) $imageToken] = $version;
+    }
+    ksort($imageGroups);
+    foreach ($imageGroups as &$group) {
+        uasort($group['versions'], fn ($a, $b) => version_compare((string) $b, (string) $a));
+    }
+    unset($group);
+    $activeFamily = array_key_first($imageGroups);
+    foreach ($imageGroups as $key => $group) {
+        if (isset($group['versions'][$currentImageToken])) {
+            $activeFamily = $key;
+            break;
+        }
+    }
+
     $regionLabel = (string) ($regions[$data['linode_region'] ?? ''] ?? ($data['linode_region'] ?? ''));
 
     // The specs only: the plan's name and price are the provider's, not
@@ -186,6 +219,11 @@
     .vps-ssh .sv-code{overflow-wrap:anywhere}
     .vps-rdns-addr{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
     .vps-badge{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;background:var(--bg);border:1px solid var(--border);color:var(--muted);padding:2px 8px;border-radius:999px}
+    .vps-os-picker{display:flex;flex-direction:column;gap:10px;flex-basis:100%;margin:2px 0 4px}
+    .vps-os-grid{display:flex;flex-wrap:wrap;gap:8px}
+    .vps-os{padding:7px 14px;border:1px solid var(--border);border-radius:10px;background:transparent;font-weight:700;font-size:13px;color:inherit;cursor:pointer}
+    .vps-os[aria-pressed="true"]{border-color:#ef4444;background:rgba(239,68,68,.08);color:#ef4444}
+    .vps-os-versions{max-width:280px}
     @media (max-width: 700px){.vps-net{grid-template-columns:1fr}.vps-net-h{display:none}}
     @media (max-width: 900px){.vps-server{height:auto}.vps-summary{grid-template-columns:1fr}}
 </style>
@@ -486,11 +524,22 @@
             @csrf
             <span class="text-muted text-sm" style="flex-basis:100%;">Erase the disk and install the image again. This cannot be undone.</span>
             @if($images !== [])
-            <select name="image" class="form-control" style="max-width:280px;" aria-label="Operating system">
-                @foreach($images as $imageToken => $imageOptionLabel)
-                <option value="{{ $imageToken }}" @selected($currentImageToken === (string) $imageToken)>{{ $imageOptionLabel }}</option>
+            {{-- An OS-type cloud, then the versions of the chosen type. Only
+                 the active family is enabled, so one image is submitted. --}}
+            <div class="vps-os-picker" data-os-picker>
+                <div class="vps-os-grid" role="group" aria-label="Operating system type">
+                    @foreach($imageGroups as $key => $group)
+                    <button type="button" class="vps-os" data-os="{{ $key }}" aria-pressed="{{ $key === $activeFamily ? 'true' : 'false' }}">{{ $group['label'] }}</button>
+                    @endforeach
+                </div>
+                @foreach($imageGroups as $key => $group)
+                <select name="image" class="form-control vps-os-versions" data-os-versions="{{ $key }}" aria-label="{{ $group['label'] }} version" @disabled($key !== $activeFamily) @if($key !== $activeFamily) hidden @endif>
+                    @foreach($group['versions'] as $imageToken => $versionLabel)
+                    <option value="{{ $imageToken }}" @selected($currentImageToken === (string) $imageToken)>{{ $versionLabel !== '' ? $versionLabel : $group['label'] }}</option>
+                    @endforeach
+                </select>
                 @endforeach
-            </select>
+            </div>
             @endif
             <input type="password" name="new_password" minlength="10" autocomplete="new-password" placeholder="New root password (blank = generated + emailed)" class="form-control" style="max-width:320px;">
             <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control" style="max-width:260px;" required>
@@ -553,4 +602,20 @@ function pnlcsCopy(button) {
         if (el) { summary.appendChild(el); }
     });
 })();
+// Reinstall: the OS-type cloud drives one version select per family.
+document.querySelectorAll('[data-os-picker]').forEach(function (picker) {
+    var buttons = picker.querySelectorAll('[data-os]');
+    var selects = picker.querySelectorAll('[data-os-versions]');
+    function activate(key) {
+        buttons.forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-os') === key ? 'true' : 'false'); });
+        selects.forEach(function (s) {
+            var on = s.getAttribute('data-os-versions') === key;
+            s.disabled = !on;
+            s.hidden = !on;
+        });
+    }
+    buttons.forEach(function (b) {
+        b.addEventListener('click', function () { activate(b.getAttribute('data-os')); });
+    });
+});
 </script>
