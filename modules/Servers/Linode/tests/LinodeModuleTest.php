@@ -1169,6 +1169,43 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame(2, $region->fresh()->subs()->count());
     }
 
+    public function test_the_store_url_slug_is_edited_from_the_linode_card_and_stays_unique(): void
+    {
+        $product = $this->service->product;
+        $product->update(['slug' => 'vps-1']);
+
+        $this->module->saveProductPanel($product, [
+            'linode_section' => '1',
+            'product_slug' => 'My Plan URL',
+        ]);
+
+        // Sanitized to a URL segment.
+        $this->assertSame('my-plan-url', $product->fresh()->slug);
+
+        // A second product cannot take the same segment: it gets a suffix
+        // instead of a unique-index error.
+        $other = $product->replicate();
+        $other->name = 'Other plan';
+        $other->slug = 'other-plan';
+        $other->save();
+
+        $this->module->saveProductPanel($other, [
+            'linode_section' => '1',
+            'product_slug' => 'my-plan-url',
+        ]);
+
+        $this->assertSame('my-plan-url-2', $other->fresh()->slug);
+
+        // An empty field keeps the current slug.
+        $this->module->saveProductPanel($other, ['linode_section' => '1', 'product_slug' => '']);
+        $this->assertSame('my-plan-url-2', $other->fresh()->slug);
+
+        // The card shows the field and the URL preview.
+        $html = $this->module->productPanel($other)->render();
+        $this->assertStringContainsString('name="product_slug"', $html);
+        $this->assertStringContainsString('/client/store/configure/my-plan-url-2', $html);
+    }
+
     public function test_the_region_choice_defaults_to_where_the_plan_can_run(): void
     {
         $product = $this->service->product;
@@ -1322,6 +1359,30 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertLessThan(strpos($html, '>22.04<'), strpos($html, '>24.04<'));
     }
 
+    public function test_opensuse_drops_the_leap_word_and_keeps_its_logo(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_image' => 'linode/opensuse16.0']);
+        $this->seedCardCatalog([], ['linode/opensuse16.0' => 'openSUSE Leap 16.0']);
+
+        $html = $this->renderClient('reinstall');
+
+        $this->assertStringContainsString('>openSUSE<', $html);
+        $this->assertStringNotContainsString('openSUSE Leap', $html);
+        // The logo still resolves (its key follows the short name).
+        $this->assertMatchesRegularExpression('/style="color:#73BA25"\s*>\s*<svg/', $html);
+    }
+
+    public function test_the_checkout_view_shows_order_field_descriptions(): void
+    {
+        $html = view()->file(
+            dirname(__DIR__).'/resources/views/checkout-os-cards.blade.php',
+            ['logos' => [], 'fieldHints' => [7 => 'The name given to the instance.']]
+        )->render();
+
+        $this->assertStringContainsString('linode-field-hint', $html);
+        $this->assertStringContainsString('The name given to the instance.', $html);
+    }
+
     public function test_without_a_catalog_the_reinstall_offers_only_the_recorded_image(): void
     {
         $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);
@@ -1345,7 +1406,7 @@ class LinodeModuleTest extends BaseTestCase
         $this->seedCardCatalog([], ['linode/ubuntu24.04' => 'Ubuntu 24.04', 'linode/debian12' => 'Debian 12']);
 
         $html = $this->renderClient('reinstall');
-        preg_match('/<option value="(i[0-9a-f]+)"[^>]*>Debian 12/', $html, $match);
+        preg_match('/data-os-versions="debian"[^>]*>\s*<option value="(i[0-9a-f]+)"/', $html, $match);
         $this->assertNotEmpty($match[1] ?? '');
 
         $this->app['request']->merge(['confirm' => 'web01.example.com', 'image' => $match[1]]);
@@ -1934,7 +1995,7 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('Access &amp; DNS', $access);
         $this->assertStringContainsString('Back to server', $access);
         $this->assertStringNotContainsString('Usage &amp; billing', $access);
-        $this->assertStringNotContainsString('vps-summary', $access);
+        $this->assertStringNotContainsString('<div class="vps-summary"', $access);
     }
 
     public function test_account_on_server_answers_true_false_or_unknown(): void

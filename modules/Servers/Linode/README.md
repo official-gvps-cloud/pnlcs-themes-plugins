@@ -2,7 +2,7 @@
 
 Sell and provision Linode compute instances from PNLCS: create, suspend, unsuspend, terminate, resize, reset the root password, power control and backup snapshots from the service pages, plus usage metrics and a client-area instance card. The module is built on the PNLCS module platform: the server form, credentials, product card, panels and usage tiles are declared by the module itself, so nothing in the PNLCS core is edited.
 
-Version 1.12.16 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1`, `panel@1`, `retry@1`) · PHP 8.4
+Version 1.12.17 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1`, `panel@1`, `retry@1`) · PHP 8.4
 
 ## Contents
 
@@ -31,7 +31,7 @@ Version 1.12.16 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@
 
 ### ZIP
 
-1. Take `dist/linode-server-module-1.12.16.zip` from the repository.
+1. Take `dist/linode-server-module-1.12.17.zip` from the repository.
 2. Extract it into the PNLCS root. The entries are prefixed `Linode/`, so the files land in `modules/Servers/Linode`.
 3. Open **Setup → Modules**: *Linode (Akamai)* appears under Servers, marked **Third-party**. Switch it on.
 
@@ -117,7 +117,9 @@ The region list is the restriction: the multi-select on the product page sets ex
 
 The operating-system list works the same way: the multi-select sets which images the customer may order or reinstall (none selected = every deployable image). Deprecated images, Linode's public Kubernetes/LKE images and the account's own private images are never offered - a private image can hold another customer's or the operator's data - and a deprecated image saved earlier is dropped the next time the product is saved.
 
-The checkout configure page upgrades PNLCS's plain **Operating system** select to the same OS cards as the service panel - a logo card per family and a version dropdown, with one enabled select. It is a client-side upgrade from a client-area hook; the original select stays in the form, so the posted value and the order price are unchanged.
+The checkout configure page upgrades PNLCS's plain **Operating system** select to the same OS cards as the service panel - a logo card per family and a version dropdown, with one enabled select - and prints each order question's stored description under its field. It is a client-side upgrade from a client-area hook; the original select stays in the form, so the posted value and the order price are unchanged.
+
+The **Store URL** field on the Linode card edits the product's slug - the segment after `/client/store/configure/`. PNLCS derives it from the product name and has no admin field for it, so a renamed product can keep an old URL. The value is sanitized and made unique (`-2`, `-3`, ...) when another product already uses it, and old links stop working when it changes.
 
 The order answers are read when the instance is built: a supplied root password (at least 10 characters with letters and numbers) is used instead of a generated one, SSH keys are installed with the product's, backups and private IPv4 follow the customer's choice, and the hostname wins over the service domain. The plain-text password answer is deleted once the password is stored encrypted on the service.
 
@@ -222,6 +224,12 @@ cd modules/Servers/Linode
 The suite has about 106 test methods. `phpunit.xml` bootstraps the PNLCS install's `vendor/autoload.php`, sets `APP_ENV=testing` and an in-memory SQLite database, and every HTTP call is faked, so no API token is needed.
 
 ## Version and changelog
+
+**1.12.17**
+
+- The OS cards show `openSUSE` instead of `openSUSE Leap` (the logo follows the short name).
+- The checkout "About your order" card prints each Linode order question's stored description under its field.
+- New **Store URL** field on the Linode product card: it edits the product slug used by `/client/store/configure/<slug>`, sanitized and kept unique with a numeric suffix so two plans can never collide.
 
 **1.12.16**
 

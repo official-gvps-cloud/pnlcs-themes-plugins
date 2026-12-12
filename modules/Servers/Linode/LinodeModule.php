@@ -1785,6 +1785,23 @@ final class LinodeModule extends AbstractServerModule implements
 
         $product->config_options = $config;
 
+        // The store URL segment: PNLCS derives the slug from the name and has
+        // no admin field for it, so it is edited here. Uniqueness is enforced
+        // in code because the slug is the order page's route key - a
+        // duplicate would resolve to the wrong product.
+        $wantedSlug = trim((string) ($input['product_slug'] ?? ''));
+        if ($wantedSlug !== '') {
+            $base = \Illuminate\Support\Str::slug($wantedSlug);
+            if ($base !== '') {
+                $slug = $base;
+                $suffix = 2;
+                while (Product::query()->where('slug', $slug)->where('id', '!=', $product->id)->exists()) {
+                    $slug = $base.'-'.$suffix++;
+                }
+                $product->slug = $slug;
+            }
+        }
+
         // PNLCS's built-in overage has no admin screen of its own; this card
         // is the only place to switch it off. It bills the same transfer the
         // module charges for, so leaving it on charges the customer twice.

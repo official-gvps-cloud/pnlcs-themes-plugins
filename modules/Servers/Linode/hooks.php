@@ -51,7 +51,21 @@ add_hook('ClientAreaHeadOutput', 10, function () {
 
     $logos = __DIR__.'/os-logos.php';
 
+    // The order questions' descriptions are stored on the fields but the core
+    // checkout partial does not print them; show them under each control.
+    $fieldHints = [];
+    $product = request()->route('product');
+    if ($product instanceof \App\Models\Product) {
+        foreach (\App\Models\CustomField::productFields((int) $product->id)->get() as $field) {
+            $description = trim((string) $field->description);
+            if ($description !== '') {
+                $fieldHints[(int) $field->id] = $description;
+            }
+        }
+    }
+
     return view()->file(__DIR__.'/resources/views/checkout-os-cards.blade.php', [
         'logos' => is_file($logos) ? require $logos : [],
+        'fieldHints' => $fieldHints,
     ])->render();
 });

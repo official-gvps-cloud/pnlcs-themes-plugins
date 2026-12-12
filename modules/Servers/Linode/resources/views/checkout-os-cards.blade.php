@@ -15,10 +15,23 @@
     .linode-os-icon svg{display:block;width:15px;height:15px}
     .linode-os-name{min-width:0;overflow-wrap:anywhere}
     .linode-os-versions{width:100%;height:auto;padding:4px 8px;font-size:12px}
+    .linode-field-hint{margin-top:4px;font-size:12px;color:var(--muted,#64748b)}
 </style>
 <script>
 (function () {
     var logos = @js($logos);
+    var fieldHints = @js($fieldHints);
+
+    // The order questions' own descriptions, under each control.
+    Object.keys(fieldHints).forEach(function (id) {
+        var input = document.getElementById('custom_field_' + id);
+        if (! input || ! fieldHints[id]) { return; }
+        var hint = document.createElement('div');
+        hint.className = 'linode-field-hint';
+        hint.textContent = fieldHints[id];
+        var group = input.closest('.form-group') || input.parentNode;
+        group.appendChild(hint);
+    });
 
     function svgIcon(logo) {
         var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -44,6 +57,7 @@
             var text = (option.textContent || '').trim();
             var match = /^(.*?)\s+(\d.*)$/.exec(text);
             var family = match ? match[1] : text;
+            family = family.replace(/^openSUSE Leap$/i, 'openSUSE');
             var version = match ? match[2] : text;
             var key = family.toLowerCase();
             if (! groups[key]) { groups[key] = { label: family, versions: [] }; }

@@ -60,7 +60,8 @@
             $family = $label;
             $version = '';
         }
-        $key = mb_strtolower($family);
+        $key = mb_strtolower(str_ireplace('openSUSE Leap', 'openSUSE', $family));
+        $family = str_ireplace('openSUSE Leap', 'openSUSE', $family);
         $imageGroups[$key]['label'] = $family;
         $imageGroups[$key]['versions'][(string) $imageToken] = $version;
     }

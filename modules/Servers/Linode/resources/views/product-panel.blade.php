@@ -28,6 +28,15 @@
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;">
             <div class="form-group" style="margin:0;">
+                <label class="form-label" style="font-size:11px;">Store URL</label>
+                <input type="text" name="product_slug" value="{{ $product->slug }}" class="form-control" style="font-size:12px;" placeholder="vps-1" data-slug-input>
+                <div style="font-size:11px;color:#888;margin-top:4px;">
+                    Customer-facing URL segment:
+                    <span style="font-family:monospace;" data-slug-preview data-slug-base="{{ url('/client/store/configure') }}">{{ url('/client/store/configure/'.$product->slug) }}</span>
+                    &mdash; must be unique; a duplicate gets a numeric suffix. Old links stop working when it changes.
+                </div>
+            </div>
+            <div class="form-group" style="margin:0;">
                 <label class="form-label" style="font-size:11px;">Region</label>
                 @if(!empty($regions))
                     @php($saved = (string) ($cfg['linode_region'] ?? ''))
@@ -213,6 +222,15 @@
         }
         moduleSelect.addEventListener('change', apply);
         apply();
+
+        var slug = card.querySelector('[data-slug-input]');
+        var preview = card.querySelector('[data-slug-preview]');
+        if (slug && preview) {
+            slug.addEventListener('input', function () {
+                var value = slug.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+                preview.textContent = preview.getAttribute('data-slug-base') + '/' + (value || @js($product->slug));
+            });
+        }
     }
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', ready);
