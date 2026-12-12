@@ -859,6 +859,32 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame(25600, $this->service->disk_limit);
     }
 
+    public function test_refreshing_also_renews_the_stored_usage_rows(): void
+    {
+        $this->withInstance(status: 'running');
+
+        Http::fake([
+            'https://api.linode.com/v4/linode/instances/123' => Http::response([
+                'id' => 123, 'status' => 'running', 'ipv4' => ['203.0.113.42'], 'specs' => ['disk' => 25600],
+            ], 200),
+            'https://api.linode.com/v4/linode/instances/123/transfer' => Http::response(['quota' => 2000, 'used' => 0, 'billable' => 0], 200),
+            'https://api.linode.com/v4/linode/instances/123/stats' => Http::response(['data' => [
+                'cpu' => [[1000, 42]], 'io' => ['io' => [[1000, 12]], 'swap' => [[1000, 4]]],
+            ]], 200),
+        ]);
+
+        $result = $this->module->serverRefresh($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+
+        // The staff card reads these rows, not the live snapshot: a manual
+        // refresh has to update them or it keeps showing the last poll.
+        $rows = $this->service->refresh()->usageMetricRows->keyBy('metric_key');
+        $this->assertSame(720, (int) $rows['disk_io']->used);
+        $this->assertSame(240, (int) $rows['swap']->used);
+        $this->assertSame(42, (int) $rows['cpu']->used);
+    }
+
     public function test_renaming_the_instance_follows_an_auto_derived_service_name(): void
     {
         $this->withInstance(status: 'running', data: ['linode_label' => 'web01-example-com']);
@@ -1297,6 +1323,9 @@ class LinodeModuleTest extends BaseTestCase
         $result = $this->module->serverRebuild($this->service);
 
         $this->assertTrue($result['success'], $result['message']);
+        // The customer sees the OS name, never the provider's image id.
+        $this->assertStringContainsString('Debian 12', $result['message']);
+        $this->assertStringNotContainsString('linode/', $result['message']);
         Http::assertSent(fn ($request) => str_ends_with($request->url(), '/rebuild')
             && ($request->data()['image'] ?? '') === 'linode/debian12');
     }

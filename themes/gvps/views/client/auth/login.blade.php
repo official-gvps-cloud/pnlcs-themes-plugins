@@ -11,14 +11,16 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     @include('client.auth.partials.theme-head')
     {!! hook_output('ClientAreaHeadOutput', ['user' => auth()->user()]) !!}
+    @include('client.auth.partials.appearance-resolver')
     @include('partials.locale-alternates')
 </head>
-<body>
+<body class="gvps-auth">
 <div class="login-box">
     <div class="login-logo">
         @if(!empty($customLogo))
-            <img src="{{ $customLogo }}" alt="{{ company_name() }}" style="max-height:44px; margin-bottom:8px;">
+            <img src="{{ $customLogo }}" alt="{{ company_name() }}">
         @else
+            <img class="gvps-logo-img" alt="{{ company_name() }}" hidden>
             <h1>{{ company_name() }}</h1>
         @endif
         <p>{{ __('client.auth.client_area') }}</p>
@@ -26,7 +28,7 @@
     <div class="card">
         <div class="card-body">
             @if($errors->any())
-                <div class="alert">{{ $errors->first() }}</div>
+                <div class="alert" role="alert">{{ $errors->first() }}</div>
             @endif
 
             <form method="POST" action="{{ route('client.login.submit') }}">
@@ -55,6 +57,20 @@
         {{ __('client.auth.no_account') }} <a href="{{ route('client.register') }}">{{ __('common.actions.register') }}</a>
     </div>
 </div>
+<script>
+(function () {
+    var img = document.querySelector(".gvps-logo-img");
+    if (!img) return;
+    var raw = getComputedStyle(document.documentElement).getPropertyValue("--gvps-logo-url").trim();
+    var m = raw.match(/^url\(["']?(.*?)["']?\)$/);
+    if (m && m[1]) {
+        img.src = m[1];
+        img.hidden = false;
+        var h = img.parentElement.querySelector("h1");
+        if (h) h.style.display = "none";
+    }
+})();
+</script>
 {!! hook_output('ClientAreaFooterOutput', ['user' => auth()->user()]) !!}
 </body>
 </html>

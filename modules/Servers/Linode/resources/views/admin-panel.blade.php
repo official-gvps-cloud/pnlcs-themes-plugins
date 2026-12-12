@@ -33,6 +33,6 @@
             @endif
             <tr><td style="padding:4px 0;color:#777;">Cloud Manager</td><td style="padding:4px 0;"><a href="https://cloud.linode.com/linodes/{{ $id }}" target="_blank" rel="noopener" style="color:#337ab7;">open instance &nearr;</a></td></tr>
         </table>
-        <p style="margin:10px 0 0;color:#777;font-size:12px;">Status is refreshed by the hourly usage poll. Power control and snapshots are the buttons under Module Actions.</p>
+        <p style="margin:10px 0 0;color:#777;font-size:12px;">Status is refreshed by the hourly usage poll or the Refresh status button. Power control and snapshots are the buttons under Module Actions.</p>
     </div>
 </div>

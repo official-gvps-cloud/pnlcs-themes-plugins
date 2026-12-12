@@ -1270,6 +1270,15 @@ final class LinodeModule extends AbstractServerModule implements
         $this->backupsInfo($service, $server, true);
         $this->warmCardCatalog($server);
 
+        // The staff usage card reads stored rows, not the live snapshot, so
+        // without this a manual refresh kept showing the last poll's values
+        // (often an idle server's zeros) until the next hourly run.
+        $usage = app(ModuleUsage::class);
+        $snapshot = $this->snapshot($service);
+        if ($snapshot !== []) {
+            $usage->persist($service, $this->metrics(), $snapshot);
+        }
+
         return $this->ok($service, 'Status refreshed: '.((string) ($result['data']['status'] ?? 'unknown')).'.');
     }
 
@@ -1487,7 +1496,7 @@ final class LinodeModule extends AbstractServerModule implements
 
         $this->sendRebuildEmail($service, $image, $password);
 
-        return $this->ok($service, 'Reinstall started on '.$image.'. The new root password was emailed to you and saved on the service.');
+        return $this->ok($service, 'Reinstall started on '.$this->imageLabel($image, $this->catalog($server, 5)['images'] ?? []).'. The new root password was emailed to you and saved on the service.');
     }
 
     /**
