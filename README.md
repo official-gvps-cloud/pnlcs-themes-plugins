@@ -16,7 +16,7 @@ This repo contains the **Linode (Akamai) server module** and the **SSL Nav Visib
 
 | Path | Install target | Version |
 |---|---|---|
-| `modules/Servers/Linode/` | PNLCS `modules/Servers/Linode` | 1.12.14 (`pnlcs.json`) |
+| `modules/Servers/Linode/` | PNLCS `modules/Servers/Linode` | 1.12.15 (`pnlcs.json`) |
 | `modules/Addons/SslNavVisibility/` | PNLCS `modules/Addons/SslNavVisibility` | 1.0.0 (class `getVersion()`; no manifest) |
 | `dist/*.zip` | packaged installs, versioned per release | — |
 
@@ -31,7 +31,7 @@ This repo contains the **Linode (Akamai) server module** and the **SSL Nav Visib
 
 ### Linode server module
 
-Extract `dist/linode-server-module-1.12.14.zip` into `modules/Servers`, enable **Linode (Akamai)** under Setup → Modules, then configure a server under Setup → Servers and set up the product. Full guide: [modules/Servers/Linode/README.md](modules/Servers/Linode/README.md).
+Extract `dist/linode-server-module-1.12.15.zip` into `modules/Servers`, enable **Linode (Akamai)** under Setup → Modules, then configure a server under Setup → Servers and set up the product. Full guide: [modules/Servers/Linode/README.md](modules/Servers/Linode/README.md).
 
 ### SSL Nav Visibility addon
 

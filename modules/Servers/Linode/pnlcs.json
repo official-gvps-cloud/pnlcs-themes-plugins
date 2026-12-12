@@ -2,7 +2,7 @@
     "name": "linode",
     "type": "server",
     "class": "Modules\\Servers\\Linode\\LinodeModule",
-    "version": "1.12.14",
+    "version": "1.12.15",
     "display_name": "Linode (Akamai)",
     "description": "Sell and provision Linode compute instances through the Linode API v4.",
     "author": { "name": "GVPS" },

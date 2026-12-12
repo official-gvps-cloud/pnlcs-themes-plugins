@@ -35,6 +35,21 @@ add_hook('AdminAreaFooterOutput', 10, function () {
         ready();
     }
 })();
+
+/**
+ * The store configure page renders the Linode "Operating system" option as a
+ * plain select. This upgrades it to the OS cards in place, client-side, so
+ * the core select (and its price logic) keeps working.
+ */
+add_hook('ClientAreaHeadOutput', 10, function () {
+    if (! request()?->is('client/store/configure/*')) {
+        return '';
+    }
+
+    return view()->file(__DIR__.'/resources/views/checkout-os-cards.blade.php', [
+        'logos' => require __DIR__.'/os-logos.php',
+    ])->render();
+});
 </script>
 HTML;
 });
