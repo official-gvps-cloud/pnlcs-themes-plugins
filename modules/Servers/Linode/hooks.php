@@ -35,6 +35,9 @@ add_hook('AdminAreaFooterOutput', 10, function () {
         ready();
     }
 })();
+</script>
+HTML;
+});
 
 /**
  * The store configure page renders the Linode "Operating system" option as a
@@ -46,10 +49,9 @@ add_hook('ClientAreaHeadOutput', 10, function () {
         return '';
     }
 
+    $logos = __DIR__.'/os-logos.php';
+
     return view()->file(__DIR__.'/resources/views/checkout-os-cards.blade.php', [
-        'logos' => require __DIR__.'/os-logos.php',
+        'logos' => is_file($logos) ? require $logos : [],
     ])->render();
-});
-</script>
-HTML;
 });
