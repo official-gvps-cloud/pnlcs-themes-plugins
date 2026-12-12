@@ -2,7 +2,7 @@
 
 Sell and provision Linode compute instances from PNLCS: create, suspend, unsuspend, terminate, resize, reset the root password, power control and backup snapshots from the service pages, plus usage metrics and a client-area instance card. The module is built on the PNLCS module platform: the server form, credentials, product card, panels and usage tiles are declared by the module itself, so nothing in the PNLCS core is edited.
 
-Version 1.12.13 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1`, `panel@1`, `retry@1`) · PHP 8.4
+Version 1.12.14 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1`, `panel@1`, `retry@1`) · PHP 8.4
 
 ## Contents
 
@@ -31,7 +31,7 @@ Version 1.12.13 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@
 
 ### ZIP
 
-1. Take `dist/linode-server-module-1.12.13.zip` from the repository.
+1. Take `dist/linode-server-module-1.12.14.zip` from the repository.
 2. Extract it into the PNLCS root. The entries are prefixed `Linode/`, so the files land in `modules/Servers/Linode`.
 3. Open **Setup → Modules**: *Linode (Akamai)* appears under Servers, marked **Third-party**. Switch it on.
 
@@ -220,6 +220,10 @@ cd modules/Servers/Linode
 The suite has about 106 test methods. `phpunit.xml` bootstraps the PNLCS install's `vendor/autoload.php`, sets `APP_ENV=testing` and an in-memory SQLite database, and every HTTP call is faked, so no API token is needed.
 
 ## Version and changelog
+
+**1.12.14**
+
+- Reinstall: the OS cards are a compact grid (about five per row) instead of full-width rows, each box keeping its logo, name and version dropdown.
 
 **1.12.13**
 

@@ -220,17 +220,17 @@
     .vps-ssh .sv-code{overflow-wrap:anywhere}
     .vps-rdns-addr{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
     .vps-badge{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;background:var(--bg);border:1px solid var(--border);color:var(--muted);padding:2px 8px;border-radius:999px}
-    .vps-os-picker{display:flex;flex-direction:column;gap:8px;flex-basis:100%;margin:2px 0 4px}
-    .vps-os-card{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 12px;border:1px solid var(--border);border-radius:12px}
+    .vps-os-picker{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;flex-basis:100%;margin:2px 0 4px}
+    .vps-os-card{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 10px;border:1px solid var(--border);border-radius:12px}
     .vps-os-card[data-active="true"]{border-color:#ef4444;box-shadow:inset 0 0 0 1px #ef4444}
-    .vps-os{display:flex;align-items:center;gap:10px;flex:1 1 auto;min-width:0;padding:4px 0;border:0;background:transparent;font-weight:700;font-size:13px;color:inherit;cursor:pointer;text-align:left}
-    .vps-os-dot{width:16px;height:16px;flex:0 0 auto;border-radius:50%;border:2px solid var(--border)}
-    .vps-os[aria-pressed="true"] .vps-os-dot{border-color:#ef4444;box-shadow:inset 0 0 0 4px #ef4444}
-    .vps-os-icon{width:30px;height:30px;flex:0 0 auto;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;background:var(--bg);border:1px solid var(--border)}
-    .vps-os-icon svg{display:block}
+    .vps-os{display:flex;align-items:center;gap:8px;min-width:0;padding:0;border:0;background:transparent;font-weight:700;font-size:12.5px;color:inherit;cursor:pointer;text-align:left}
+    .vps-os-dot{width:14px;height:14px;flex:0 0 auto;border-radius:50%;border:2px solid var(--border)}
+    .vps-os[aria-pressed="true"] .vps-os-dot{border-color:#ef4444;box-shadow:inset 0 0 0 3px #ef4444}
+    .vps-os-icon{width:24px;height:24px;flex:0 0 auto;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;background:var(--bg);border:1px solid var(--border)}
+    .vps-os-icon svg{display:block;width:15px;height:15px}
     .vps-os-name{min-width:0;overflow-wrap:anywhere}
-    .vps-os-versions{max-width:220px;margin-left:auto}
-    @media (max-width: 700px){.vps-net{grid-template-columns:1fr}.vps-net-h{display:none}.vps-os-versions{flex-basis:100%;max-width:none;margin-left:0}}
+    .vps-os-versions{width:100%;max-width:none;margin:0;height:auto;padding:4px 8px;font-size:12px}
+    @media (max-width: 700px){.vps-net{grid-template-columns:1fr}.vps-net-h{display:none}}
     @media (max-width: 900px){.vps-server{height:auto}.vps-summary{grid-template-columns:1fr}}
 </style>
 
