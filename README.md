@@ -1,6 +1,6 @@
 # GVPS for PNLCS
 
-Three drop-in products for [PNLCS](https://pnlcs.com), the open-source WHMCS alternative: the **GVPS theme**, the **Linode (Akamai) server module** and the **SSL Nav Visibility addon**. Each one drops straight into a PNLCS install (see the table below for where every folder goes), and packaged ZIPs are in `dist/`. Designed by Storm Moran.
+This repo contains the **GVPS theme**, the **Linode (Akamai) server module** and the **SSL Nav Visibility addon** for [PNLCS](https://pnlcs.com), the open-source alternative to WHMCS. The theme and plugins in this repo are designed by Storm Moran. Each one drops straight into a PNLCS install (see the table below for where every folder goes), and packaged ZIPs are in `dist/`.
 
 ## Contents
 
