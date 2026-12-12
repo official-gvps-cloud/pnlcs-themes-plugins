@@ -108,6 +108,45 @@
 
         return $rdns !== '' && (str_ends_with($rdns, 'linodeusercontent.com') || str_ends_with($rdns, 'members.linode.com'));
     };
+
+    // Access & DNS: every address once, with the interface details when the
+    // synced IP list has them. The addresses recorded on the service fill
+    // the gaps, so the same IP is never listed twice.
+    $accessRows = [];
+    $seenAddresses = [];
+    $bareAddress = fn ($address): string => trim(explode('/', (string) $address)[0]);
+    $ipv6Bare = $bareAddress($data['linode_ipv6'] ?? '');
+    $collectAddress = function (string $address, array $network = []) use (&$accessRows, &$seenAddresses, $bareAddress, $ipv4, $privateIpv4, $ipv6Bare): void {
+        $bare = $bareAddress($address);
+        if ($bare === '' || isset($seenAddresses[$bare])) {
+            return;
+        }
+        $seenAddresses[$bare] = true;
+        $type = (string) ($network['type'] ?? (str_contains($bare, ':') ? 'ipv6' : 'ipv4'));
+        $label = match (true) {
+            $bare === $ipv4 => 'Primary IPv4',
+            $privateIpv4 !== '' && $bare === $privateIpv4 => 'Private IPv4',
+            $ipv6Bare !== '' && $bare === $ipv6Bare => 'IPv6',
+            $type === 'ipv6' && str_starts_with(strtolower($bare), 'fe80') => 'IPv6 link-local',
+            $type === 'ipv6' => 'IPv6',
+            ($network['public'] ?? true) === false => 'Private IPv4',
+            default => 'IPv4',
+        };
+        $accessRows[] = array_merge($network, ['address' => $bare, 'label' => $label]);
+    };
+    foreach ((array) ($data['linode_ips'] ?? []) as $ip) {
+        if (is_array($ip)) {
+            $collectAddress((string) ($ip['address'] ?? ''), $ip);
+        }
+    }
+    $collectAddress($ipv4);
+    $collectAddress((string) ($data['linode_ipv6'] ?? ''));
+    $collectAddress($privateIpv4);
+    $accessCopyLabel = fn (string $label): string => match ($label) {
+        'Primary IPv4' => 'primary IPv4',
+        'Private IPv4' => 'private IPv4',
+        default => $label,
+    };
 @endphp
 
 <style>
@@ -131,8 +170,9 @@
     .vps-block{padding:14px 20px 12px;border-top:1px solid var(--border)}
     .sv-ph + .vps-block{border-top:none}
     .vps-block-title{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px}
-    .vps-inline{display:inline-flex;align-items:center;gap:8px;justify-content:flex-end;flex-wrap:wrap;min-width:0}
     .vps-copy{padding:2px 10px;font-size:12px;line-height:1.4}
+    .vps-net-addr{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}
+    .vps-net-label{font-size:10.5px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
     .vps-net{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,.8fr) minmax(0,1fr);border:1px solid var(--border);border-radius:10px;overflow:hidden;margin:10px 0 2px}
     .vps-net>div{padding:8px 12px;border-bottom:1px solid var(--border);font-size:12.5px;font-weight:600;min-width:0;overflow-wrap:anywhere}
     .vps-net>div:nth-last-child(-n+3){border-bottom:none}
@@ -234,52 +274,21 @@
 <div class="sv-panel">
     <div class="sv-ph vps-ph"><span class="vps-chip" style="background:rgba(99,102,241,.13);color:#6366f1"><i class="ri-global-line"></i></span>Access &amp; DNS</div>
 
-    {{-- The addresses the server answers on, each copyable on its own. --}}
+    {{-- Every address once: the address itself (copyable), its prefix/mask
+         and its gateway. The synced IP list carries the interface details;
+         the addresses recorded on the service fill the gaps. --}}
     <div class="vps-block">
-        <div class="vps-block-title">Addresses</div>
-        <ul class="sv-dl">
-            <li>
-                <span class="k">Primary IPv4</span>
-                <span class="v vps-inline">
-                    <span class="sv-code">{{ $ipv4 !== '' ? $ipv4 : 'pending' }}</span>
-                    @if($ipv4 !== '')
-                    <button type="button" class="btn btn-default btn-sm vps-copy" data-copy="{{ $ipv4 }}" onclick="pnlcsCopy(this)" aria-label="Copy primary IPv4 address">Copy</button>
-                    @endif
-                </span>
-            </li>
-            @if(!empty($data['linode_ipv6']))
-            <li>
-                <span class="k">IPv6</span>
-                <span class="v vps-inline">
-                    <span class="sv-code">{{ $data['linode_ipv6'] }}</span>
-                    <button type="button" class="btn btn-default btn-sm vps-copy" data-copy="{{ $data['linode_ipv6'] }}" onclick="pnlcsCopy(this)" aria-label="Copy IPv6 address">Copy</button>
-                </span>
-            </li>
-            @endif
-            @if($privateIpv4 !== '')
-            <li>
-                <span class="k">Private IPv4</span>
-                <span class="v vps-inline">
-                    <span class="sv-code">{{ $privateIpv4 }}</span>
-                    <button type="button" class="btn btn-default btn-sm vps-copy" data-copy="{{ $privateIpv4 }}" onclick="pnlcsCopy(this)" aria-label="Copy private IPv4 address">Copy</button>
-                </span>
-            </li>
-            @endif
-        </ul>
-    </div>
-
-    {{-- What the customer needs to configure the interface, in columns so
-         the prefix, mask and gateway are not buried in muted text. --}}
-    @php($networkRows = array_values(array_filter((array) ($data['linode_ips'] ?? []), fn ($ip) => is_array($ip) && (!empty($ip['gateway']) || !empty($ip['prefix']) || !empty($ip['subnet_mask'])))))
-    @if($networkRows !== [])
-    <div class="vps-block">
-        <div class="vps-block-title">Network</div>
+        <div class="vps-block-title">Addresses &amp; network</div>
         <div class="vps-net">
             <div class="vps-net-h">Address</div>
             <div class="vps-net-h">Prefix / mask</div>
             <div class="vps-net-h">Gateway</div>
-            @foreach($networkRows as $ip)
-            <div><span class="sv-code">{{ $ip['address'] }}</span></div>
+            @foreach($accessRows as $ip)
+            <div class="vps-net-addr">
+                <span class="vps-net-label">{{ $ip['label'] }}</span>
+                <span class="sv-code">{{ $ip['address'] }}</span>
+                <button type="button" class="btn btn-default btn-sm vps-copy" data-copy="{{ $ip['address'] }}" onclick="pnlcsCopy(this)" aria-label="Copy {{ $accessCopyLabel($ip['label']) }} address">Copy</button>
+            </div>
             <div>
                 @if(!empty($ip['prefix']))
                 <span class="sv-code">/{{ (int) $ip['prefix'] }}</span>
@@ -300,9 +309,13 @@
                 @endif
             </div>
             @endforeach
+            @if($accessRows === [])
+            <div class="vps-net-addr"><span class="sv-code">pending</span></div>
+            <div><span class="text-muted">—</span></div>
+            <div><span class="text-muted">—</span></div>
+            @endif
         </div>
     </div>
-    @endif
 
     {{-- One command to get in, kept apart from the addresses. --}}
     @if($sshCommand !== '')

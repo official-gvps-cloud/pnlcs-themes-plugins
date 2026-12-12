@@ -2526,7 +2526,7 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame(3, $snapshot['swap']['used']);
     }
 
-    public function test_the_access_page_keeps_the_addresses_copyable_and_the_network_in_columns(): void
+    public function test_the_access_page_merges_addresses_and_network_into_one_card(): void
     {
         $this->withInstance(status: 'running', data: [
             'linode_ipv4' => '203.0.113.42',
@@ -2535,6 +2535,10 @@ class LinodeModuleTest extends BaseTestCase
             'linode_ips' => [
                 ['address' => '203.0.113.42', 'type' => 'ipv4', 'public' => true, 'rdns' => '',
                  'gateway' => '203.0.113.1', 'prefix' => 24, 'subnet_mask' => '255.255.255.0'],
+                ['address' => '2600:3c04::1', 'type' => 'ipv6', 'public' => true, 'rdns' => '',
+                 'gateway' => 'fe80::1', 'prefix' => 64, 'subnet_mask' => 'ffff:ffff:ffff:ffff::'],
+                ['address' => 'fe80::1', 'type' => 'ipv6', 'public' => false, 'rdns' => '',
+                 'gateway' => 'fe80::1', 'prefix' => 64, 'subnet_mask' => 'ffff:ffff:ffff:ffff::'],
             ],
         ]);
         $this->service->update(['status' => 'active']);
@@ -2546,11 +2550,18 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('aria-label="Copy private IPv4 address"', $access);
         $this->assertStringContainsString('aria-label="Copy SSH command"', $access);
 
-        // The interface details are a labelled column layout, not muted text.
-        $this->assertStringContainsString('vps-block-title">Network', $access);
+        // One card: the interface details sit beside each address.
+        $this->assertStringContainsString('vps-block-title">Addresses &amp; network', $access);
+        $this->assertStringNotContainsString('vps-block-title">Network', $access);
         $this->assertStringContainsString('vps-net-h">Prefix / mask', $access);
         $this->assertStringContainsString('gateway 203.0.113.1', $access);
         $this->assertStringContainsString('255.255.255.0', $access);
+
+        // Every address appears once: the record's IPv6 (with /128) and the
+        // synced IPv6 are the same address, and the link-local is listed.
+        $this->assertSame(1, substr_count($access, 'data-copy="203.0.113.42"'));
+        $this->assertSame(1, substr_count($access, 'data-copy="2600:3c04::1"'));
+        $this->assertStringContainsString('data-copy="fe80::1"', $access);
 
         // Reverse DNS is grouped under its own heading.
         $this->assertStringContainsString('vps-block-title">Reverse DNS', $access);
