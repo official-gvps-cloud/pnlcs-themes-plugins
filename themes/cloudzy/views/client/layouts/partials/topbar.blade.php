@@ -1,0 +1,52 @@
+{{-- Portal top bar. The mobile menu and the sidebar collapse live here; the
+     page title is the one the page itself set. --}}
+@php
+    $routeName = request()->route()?->getName() ?? 'client.home';
+    $crumb = \Illuminate\Support\Str::of($routeName)->after('client.')->replace(['.', '-', '_'], ' ')->headline();
+@endphp
+<header class="cz-topbar">
+    <button type="button" class="cz-topbar__action cz-menu-btn" data-cz-menu aria-expanded="false" aria-controls="cz-sidebar" aria-label="{{ __('client.nav.dashboard') }}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <button type="button" class="cz-topbar__action cz-collapse-btn" data-cz-collapse aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h9M4 18h16"/><path d="m17 9-3 3 3 3"/></svg>
+    </button>
+
+    <div style="min-width:0;">
+        <div class="cz-topbar__crumbs">
+            <a href="{{ route('client.home') }}">{{ __('client.my_account') }}</a>
+            <span aria-hidden="true">/</span>
+            <span>{{ $crumb }}</span>
+        </div>
+        <h1 class="cz-topbar__title">@yield('title', __('client.my_account'))</h1>
+    </div>
+
+    <div class="cz-topbar__spacer"></div>
+
+    <div class="cz-topbar__actions">
+        <a href="{{ url('/') }}" class="cz-topbar__action" title="{{ __('client.nav.home_site') }}" aria-label="{{ __('client.nav.home_site') }}">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>
+        </a>
+        @auth
+        <div class="pn-nav-item">
+            <button type="button" class="cz-topbar__action" data-cz-dropdown style="gap:8px;">
+                <span class="cz-topbar__avatar">{{ initial(auth()->user()->first_name, 'U') }}</span>
+                <span class="pn-user-name" style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ auth()->user()->first_name ?: auth()->user()->email }}</span>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="pn-dropdown">
+                <a href="{{ route('client.account.profile') }}">{{ __('client.nav.my_profile') }}</a>
+                <a href="{{ route('client.funds.index') }}">{{ __('client.nav.add_funds') }}</a>
+                <div class="sep"></div>
+                <form method="POST" action="{{ route('client.logout') }}">
+                    @csrf
+                    <button type="submit">{{ __('client.nav.sign_out') }}</button>
+                </form>
+            </div>
+        </div>
+        @else
+        <a href="{{ route('client.login') }}" class="cz-topbar__action">{{ __('common.actions.login') }}</a>
+        <a href="{{ route('client.register') }}" class="cz-topbar__action" style="background:var(--cz-primary);color:#fff;border-color:transparent;">{{ __('client.nav.get_started') }}</a>
+        @endauth
+    </div>
+</header>
