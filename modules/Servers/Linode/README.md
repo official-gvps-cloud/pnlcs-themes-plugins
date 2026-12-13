@@ -1,8 +1,9 @@
+successfully downloaded text file (SHA: b14839364290bd2df532579e1929323c1556fbc0)
 # Linode (Akamai) server module for PNLCS
 
 Sell and provision Linode compute instances from PNLCS: create, suspend, unsuspend, terminate, resize, reset the root password, power control and backup snapshots from the service pages, plus usage metrics and a client-area instance card. The module is built on the PNLCS module platform: the server form, credentials, product card, panels and usage tiles are declared by the module itself, so nothing in the PNLCS core is edited.
 
-Version 1.12.18 · Author GVPS · Requires PNLCS `>=1.36 <2` (contracts `config@1`, `panel@1`, `retry@1`) · PHP 8.4
+Version 1.12.18 · Author GVPS · Requires PNLCS 1.36-1.x · PHP 8.4
 
 ## Contents
 
