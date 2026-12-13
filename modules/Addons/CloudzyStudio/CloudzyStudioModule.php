@@ -34,7 +34,7 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function getVersion(): string
     {
-        return '1.0.0';
+        return '1.0.1';
     }
 
     public function getAuthor(): string
@@ -48,6 +48,16 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
     public function changelog(): array
     {
         return [
+            [
+                'version' => '1.0.1',
+                'date' => '2026-12-13',
+                'changes' => [
+                    'Fixed: the asset route built assets/<name>, but the files live in assets/css and assets/js - every Studio stylesheet and script was a 404, so the admin screens rendered unstyled and the page editor buttons did nothing.',
+                    'Fixed: the head hook emitted theme.css/theme.js on pages that already loaded them; it now only supplies them to the standalone sign-in, sign-up, reset and invitation pages.',
+                    'Fixed: the "Global settings readable" diagnostic could never fail (it compared an array against null).',
+                    'The page registry no longer offers structural blocks on the customer dashboard, matching the rule the test enforces.',
+                ],
+            ],
             [
                 'version' => '1.0.0',
                 'date' => '2026-12-12',

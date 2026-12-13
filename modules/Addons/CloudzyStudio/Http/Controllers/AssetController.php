@@ -7,24 +7,34 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 /**
  * Serves the addon's own CSS/JS. Whitelisted files only, and the response is a
  * plain static asset - no data is read from the database.
+ *
+ * The files live in assets/css and assets/js; the URL is flat
+ * (/cloudzy-studio/assets/admin.css), so each name is mapped to its
+ * subdirectory here. A name with no file behind it is not whitelisted at all:
+ * answering 404 for something we advertise only hides the mistake.
  */
 class AssetController
 {
+    /**
+     * File name => [Content-Type, subdirectory]. Public so a test can prove
+     * every name has a file behind it.
+     */
+    public const ASSETS = [
+        'frontend.css' => ['text/css', 'css'],
+        'admin.css' => ['text/css', 'css'],
+        'admin.js' => ['application/javascript', 'js'],
+    ];
+
     public function __invoke(string $asset): BinaryFileResponse
     {
-        $types = [
-            'frontend.css' => 'text/css',
-            'frontend.js' => 'application/javascript',
-            'admin.css' => 'text/css',
-            'admin.js' => 'application/javascript',
-        ];
-        abort_unless(isset($types[$asset]), 404);
+        abort_unless(isset(self::ASSETS[$asset]), 404);
 
-        $path = dirname(__DIR__, 2).'/assets/'.$asset;
+        [$type, $directory] = self::ASSETS[$asset];
+        $path = dirname(__DIR__, 2).'/assets/'.$directory.'/'.$asset;
         abort_unless(is_file($path), 404);
 
         return response()->file($path, [
-            'Content-Type' => $types[$asset].'; charset=UTF-8',
+            'Content-Type' => $type.'; charset=UTF-8',
             'Cache-Control' => 'public, max-age=3600',
             'X-Content-Type-Options' => 'nosniff',
         ]);

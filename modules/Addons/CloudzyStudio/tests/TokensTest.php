@@ -43,7 +43,8 @@ class TokensTest extends TestCase
         $this->assertTrue(Tokens::isValid('primary', '#0F3D5E'));
         $this->assertTrue(Tokens::isValid('primary', 'rgba(7,28,44,0.08)'));
         $this->assertTrue(Tokens::isValid('primary', 'color-mix(in srgb, #fff 20%, transparent)'));
-        $this->assertTrue(Tokens::isValid('card_shadow', '0 8px 24px rgba(7,28,44,0.08)'));
+        $this->assertTrue(Tokens::isValid('card_shadow', 'rgba(7,28,44,0.08)'));
+        $this->assertTrue(Tokens::isValid('shadow_md', '0 8px 24px rgba(7,28,44,0.08)'));
         $this->assertTrue(Tokens::isValid('font_family', "'Schibsted Grotesk', sans-serif"));
         $this->assertTrue(Tokens::isValid('container_max_width', '1280px'));
     }

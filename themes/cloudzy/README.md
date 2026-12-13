@@ -2,7 +2,7 @@
 
 A bold, highly customizable theme for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. Cloudzy replaces the customer-facing look with the **Stratosphere** design language: layered atmosphere, contour linework, altitude ticks and a palette system that can be driven from the admin panel.
 
-Version 1.0.0 · Requires PNLCS `>=1.37 <2` · Screenshot: `screenshot.svg`.
+Version 1.0.1 · Requires PNLCS `>=1.37 <2` · Screenshot: `screenshot.svg`.
 
 ## Contents
 
@@ -101,4 +101,5 @@ Bricolage Grotesque and Schibsted Grotesk are self-hosted under the SIL Open Fon
 
 | Version | Date | Changes |
 |---|---|---|
+| 1.0.1 | 2026-12-13 | `theme.js` boots once even though the head hook and the layout both print it, so the collapse button and mobile drawer no longer toggle twice per click. |
 | 1.0.0 | 2026-12-12 | First release: Stratosphere design, six Looks, client sidebar modes, public and portal styling, Cloudzy Studio integration. |

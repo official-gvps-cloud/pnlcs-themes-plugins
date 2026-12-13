@@ -146,7 +146,7 @@ class Pages
                 'label' => 'Dashboard',
                 'area' => 'client',
                 'match' => ['client.home'],
-                'blocks' => 'full',
+                'blocks' => 'promo',
                 'description' => 'The customer’s home in the portal.',
                 'preview' => 'client.home',
             ],

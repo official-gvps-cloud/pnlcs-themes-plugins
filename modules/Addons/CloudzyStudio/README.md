@@ -2,7 +2,7 @@
 
 The admin companion to the **Cloudzy** theme for [PNLCS](https://pnlcs.com): palette editing, client layout modes, per-page designs, structured page sections, saved Looks and export/import.
 
-Version 1.0.0 · Author GVPS · Runs inside PNLCS 1.37+.
+Version 1.0.1 · Author GVPS · Runs inside PNLCS 1.37+.
 
 ## Contents
 
@@ -128,4 +128,5 @@ The suite covers token validation, preset completeness, the page registry, block
 
 | Version | Date | Changes |
 |---|---|---|
+| 1.0.1 | 2026-12-13 | Fixed the asset route (files live in `assets/css` and `assets/js`, so every Studio stylesheet and script was a 404 — the admin screens rendered unstyled and the page editor's buttons did nothing). The head hook now supplies `theme.css`/`theme.js` only to the standalone sign-in, sign-up, reset and invitation pages instead of duplicating them on the portal. The "Global settings readable" diagnostic could never fail and now can. The dashboard no longer offers structural blocks. |
 | 1.0.0 | 2026-12-12 | First release: six Looks, 56-token editing, single/dual/rail sidebar, per-page design and sections, revisions, Looks library, export/import, diagnostics. |

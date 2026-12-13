@@ -6,6 +6,13 @@
 (function () {
     'use strict';
 
+    /* The addon's head hook and the theme layout both print this file, so on
+       the client portal it arrives twice. Running it twice binds every
+       listener twice - the collapse button and the mobile drawer then toggle
+       back to where they started in one click. Boot once. */
+    if (window.__cloudzyThemeBooted) { return; }
+    window.__cloudzyThemeBooted = true;
+
     var root = document.documentElement;
     var STORE = 'cloudzy.sidebar';
 

@@ -11,6 +11,28 @@ use App\Services\ThemeService;
  */
 class Head
 {
+    /**
+     * Pages that use PNLCS's own standalone views instead of the Cloudzy
+     * client layout: sign-in, sign-up, password reset, two-factor, invitation
+     * and one-time sign-in links. Their views print the theme's CSS variables
+     * but not the theme stylesheet, so the hook is the only thing that can
+     * give them Cloudzy's styling.
+     *
+     * Every other page the hook fires on - the client portal, the home page,
+     * the legal documents - prints `$activeThemeAssets` itself, so emitting
+     * the stylesheet there only downloads it twice.
+     */
+    private const STANDALONE_ROUTES = [
+        'client.login',
+        'client.register',
+        'client.password.request',
+        'client.password.reset',
+        'client.2fa.verify',
+        'client.invite.show',
+        'client.sso',
+        'client.verification.verify',
+    ];
+
     public static function client(): string
     {
         try {
@@ -47,9 +69,11 @@ class Head
         // stylesheet. On pages that already loaded it, the browser reuses the
         // cached file.
         $themeAssets = null;
-        try {
-            $themeAssets = app(\App\Services\ThemeManager::class)->getAssetUrl();
-        } catch (\Throwable) {
+        if (self::isStandalone()) {
+            try {
+                $themeAssets = app(\App\Services\ThemeManager::class)->getAssetUrl();
+            } catch (\Throwable) {
+            }
         }
         if (is_string($themeAssets) && $themeAssets !== '') {
             $html .= '<link rel="stylesheet" href="'.e($themeAssets.'/css/theme.css').'">'."\n";
@@ -65,6 +89,17 @@ class Head
             .'})();</script>'."\n";
 
         return $html;
+    }
+
+    /**
+     * Whether this request is one of PNLCS's own standalone client pages,
+     * which never use the theme's client layout.
+     */
+    private static function isStandalone(): bool
+    {
+        $route = request()->route()?->getName();
+
+        return is_string($route) && in_array($route, self::STANDALONE_ROUTES, true);
     }
 
     /**

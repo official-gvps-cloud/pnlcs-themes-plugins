@@ -389,7 +389,7 @@ class Settings
         return [
             ['label' => 'Cloudzy theme active', 'ok' => ($theme['preset'] ?? '') === 'cloudzy', 'detail' => ($theme['preset'] ?? 'unknown')],
             ['label' => 'Addon tables migrated', 'ok' => self::safe(fn () => Schema::hasTable('cloudzy_page_settings') && Schema::hasTable('cloudzy_page_revisions') && Schema::hasTable('cloudzy_looks'), false), 'detail' => 'cloudzy_page_settings, cloudzy_page_revisions, cloudzy_looks'],
-            ['label' => 'Global settings readable', 'ok' => self::safe(fn () => AddonSetting::getForAddon(self::ADDON) !== null, false), 'detail' => 'addon_settings'],
+            ['label' => 'Global settings readable', 'ok' => self::safe(fn () => is_array(AddonSetting::getForAddon(self::ADDON)), false), 'detail' => 'addon_settings'],
             ['label' => 'Target PNLCS release', 'ok' => true, 'detail' => '1.37.0 (theme declares >=1.37 <2)'],
         ];
     }
