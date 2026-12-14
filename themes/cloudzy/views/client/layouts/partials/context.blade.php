@@ -74,8 +74,16 @@
         @endif
     </div>
 
+    @if(!empty($branding['context_image']))
+        <img class="cz-context__image" src="{{ $branding['context_image'] }}" alt="" loading="lazy">
+    @endif
+
     <div class="cz-context__note">
-        <strong>{{ company_name() }}</strong>
-        {{ __('client.nav.support') }} <a href="{{ route('client.contact') }}" style="color:inherit;text-decoration:underline;">{{ __('client.nav.contact') }}</a>
+        <strong>{{ $branding['name'] ?? company_name() }}</strong>
+        @if(!empty($branding['context_note']))
+            {{ $branding['context_note'] }}
+        @else
+            {{ __('client.nav.support') }} <a href="{{ route('client.contact') }}" style="color:inherit;text-decoration:underline;">{{ __('client.nav.contact') }}</a>
+        @endif
     </div>
 </aside>

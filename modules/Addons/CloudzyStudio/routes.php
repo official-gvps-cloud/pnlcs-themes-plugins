@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use Modules\Addons\CloudzyStudio\Http\Controllers\AppearanceController;
 use Modules\Addons\CloudzyStudio\Http\Controllers\AssetController;
+use Modules\Addons\CloudzyStudio\Http\Controllers\BrandingController;
 use Modules\Addons\CloudzyStudio\Http\Controllers\LayoutsController;
 use Modules\Addons\CloudzyStudio\Http\Controllers\LooksController;
 use Modules\Addons\CloudzyStudio\Http\Controllers\OverviewController;
@@ -35,6 +36,9 @@ Route::middleware(['web', 'admin.auth', 'admin.2fa', 'admin.permission:manage_se
 
         Route::get('layouts', [LayoutsController::class, 'index'])->name('layouts');
         Route::post('layouts', [LayoutsController::class, 'update'])->name('layouts.update');
+
+        Route::get('branding', [BrandingController::class, 'index'])->name('branding');
+        Route::post('branding', [BrandingController::class, 'update'])->name('branding.update');
 
         Route::get('pages', [PagesController::class, 'index'])->name('pages');
         Route::get('pages/{page}', [PagesController::class, 'edit'])->name('pages.edit')->where('page', '[a-z0-9._-]+');

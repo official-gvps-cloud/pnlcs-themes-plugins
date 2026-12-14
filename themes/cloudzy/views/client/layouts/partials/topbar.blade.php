@@ -5,10 +5,10 @@
     $crumb = \Illuminate\Support\Str::of($routeName)->after('client.')->replace(['.', '-', '_'], ' ')->headline();
 @endphp
 <header class="cz-topbar">
-    <button type="button" class="cz-topbar__action cz-menu-btn" data-cz-menu aria-expanded="false" aria-controls="cz-sidebar" aria-label="{{ __('client.nav.dashboard') }}">
+    <button type="button" class="cz-topbar__action cz-menu-btn" data-cz-menu aria-expanded="false" aria-controls="cz-sidebar" aria-label="Open navigation" title="Open navigation">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
     </button>
-    <button type="button" class="cz-topbar__action cz-collapse-btn" data-cz-collapse aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">
+    <button type="button" class="cz-topbar__action cz-collapse-btn" data-cz-collapse aria-expanded="{{ ($cloudzySidebar ?? 'single') === 'collapsed' ? 'false' : 'true' }}" aria-label="{{ ($cloudzySidebar ?? 'single') === 'collapsed' ? 'Expand sidebar' : 'Collapse sidebar' }}" title="{{ ($cloudzySidebar ?? 'single') === 'collapsed' ? 'Expand sidebar' : 'Collapse sidebar' }}">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h9M4 18h16"/><path d="m17 9-3 3 3 3"/></svg>
     </button>
 
@@ -29,7 +29,7 @@
         </a>
         @auth
         <div class="pn-nav-item">
-            <button type="button" class="cz-topbar__action" data-cz-dropdown style="gap:8px;">
+            <button type="button" class="cz-topbar__action" data-cz-dropdown aria-haspopup="true" aria-expanded="false" style="gap:8px;">
                 <span class="cz-topbar__avatar">{{ initial(auth()->user()->first_name, 'U') }}</span>
                 <span class="pn-user-name" style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ auth()->user()->first_name ?: auth()->user()->email }}</span>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>

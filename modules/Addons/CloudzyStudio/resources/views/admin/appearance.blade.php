@@ -7,7 +7,7 @@
         <div>
             <section class="cz-card" style="margin-bottom:16px;">
                 <div class="cz-card__head">
-                    <div><h2>Look</h2><p>A preset fills all 56 tokens. Your edits become the custom layer on top.</p></div>
+                    <div><h2>Light look</h2><p>A preset fills all 56 tokens. Your edits become the custom layer on top.</p></div>
                 </div>
                 <div class="cz-card__body">
                     <div class="cza-presets">
@@ -29,6 +29,25 @@
                             </label>
                         @endforeach
                     </div>
+                </div>
+            </section>
+
+            <section class="cz-card" style="margin-bottom:16px;">
+                <div class="cz-card__head">
+                    <div><h2>Dark look</h2><p>The palette used when a visitor turns on dark mode. It is independent of the light look.</p></div>
+                </div>
+                <div class="cz-card__body">
+                    <div class="cza-field">
+                        <label for="cza-dark-preset">Night palette</label>
+                        <select id="cza-dark-preset" name="dark_preset">
+                            @foreach($presets as $key => $preset)
+                                <option value="{{ $key }}" @selected($appearance['dark_preset'] === $key)>{{ $preset['name'] }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <p class="cza-hint" style="margin:10px 0 0;">
+                        The dark toggle only changes the page when this palette differs from the light one. Pick a light look and a dark look for a visible switch.
+                    </p>
                 </div>
             </section>
 

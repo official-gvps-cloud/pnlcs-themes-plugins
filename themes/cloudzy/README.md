@@ -2,7 +2,7 @@
 
 A bold, highly customizable theme for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. Cloudzy replaces the customer-facing look with the **Stratosphere** design language: layered atmosphere, contour linework, altitude ticks and a palette system that can be driven from the admin panel.
 
-Version 1.0.1 · Requires PNLCS `>=1.37 <2` · Screenshot: `screenshot.svg`.
+Version 1.0.3 · Requires PNLCS `>=1.37 <2` · Screenshot: `screenshot.svg`.
 
 ## Contents
 
@@ -35,8 +35,9 @@ A theme runs its own views on the server, so only a full administrator should up
 
 Without the addon, Cloudzy uses the palette declared in `theme.json` and can still be edited through PNLCS's own **Color Presets** tab. With Cloudzy Studio installed:
 
-- **Appearance**: pick one of six Looks, then override any of the 56 tokens with a color picker.
+- **Appearance**: pick a light Look and a dark Look, then override any of the 56 tokens with a color picker.
 - **Layouts**: choose the client sidebar mode, density, width, sticky behavior, header/footer style and content width.
+- **Brand**: set the client brand name, mark, tagline, sidebar logo, context image and context note.
 - **Pages**: assign a Look, palette, layout and structured sections per page family, with draft/publish and revisions.
 - **Looks**: save the current combination, apply it, or export/import it between installations.
 
@@ -57,7 +58,7 @@ Every value is validated with PNLCS-equivalent rules before it reaches the page.
 
 - **Single**: one navigation column, the familiar portal shape.
 - **Dual**: global navigation plus a contextual column that follows the current section (for example Services → My services / Order a service).
-- **Rail**: a slim collapsible sidebar. The visitor's choice is remembered.
+- **Rail**: a slim collapsible sidebar. The visitor's collapsed state is remembered; **Single** and **Dual** always follow the Studio setting.
 
 Below 1180px the contextual column folds away; below 1024px the sidebar becomes a drawer.
 
@@ -101,5 +102,7 @@ Bricolage Grotesque and Schibsted Grotesk are self-hosted under the SIL Open Fon
 
 | Version | Date | Changes |
 |---|---|---|
+| 1.0.3 | 2026-12-14 | Single and dual now always follow the Studio page/global setting; the visitor cookie only remembers the collapsed rail, so an old `single`/`dual` cookie can no longer hide the dual context column. The sidebar currency and language menus open upward, cap their height and scroll instead of dropping below the viewport. |
+| 1.0.2 | 2026-12-14 | Drawer state is reset on load and back/forward, so the first menu click always opens it; the desktop shell no longer offers an unusable hamburger. Sidebar collapse is stored in a cookie the server reads, so it survives navigation. The collapsed rail expands on hover or keyboard focus, keeping the user link, language/currency and dark toggle reachable. Dark mode now has its own palette instead of inheriting the light theme tokens, and the impersonation banner no longer covers the topbar. Brand text, logo and context image come from Cloudzy Studio. |
 | 1.0.1 | 2026-12-13 | `theme.js` boots once even though the head hook and the layout both print it, so the collapse button and mobile drawer no longer toggle twice per click. |
 | 1.0.0 | 2026-12-12 | First release: Stratosphere design, six Looks, client sidebar modes, public and portal styling, Cloudzy Studio integration. |

@@ -23,10 +23,11 @@ class Settings
     public const ADDON = 'cloudzy_studio';
     public const APPEARANCE = 'appearance';
     public const LAYOUT = 'layout';
+    public const BRANDING = 'branding';
     public const SCHEMA = 1;
 
     /**
-     * @return array{preset: string, overrides: array<string, string>, tokens: array<string, string>}
+     * @return array{preset: string, overrides: array<string, string>, tokens: array<string, string>, dark_preset: string, dark_overrides: array<string, string>, dark_tokens: array<string, string>}
      */
     public static function appearance(): array
     {
@@ -35,28 +36,73 @@ class Settings
         $preset = isset($presets[$raw['preset'] ?? '']) ? (string) $raw['preset'] : 'cumulus';
         $overrides = Tokens::sanitize(is_array($raw['overrides'] ?? null) ? $raw['overrides'] : []);
 
+        // Stratos is the shipped night palette. Existing installs that saved
+        // an appearance before dark mode existed get it without a migration.
+        $darkPreset = isset($presets[$raw['dark_preset'] ?? '']) ? (string) $raw['dark_preset'] : 'stratos';
+        if (! isset($presets[$darkPreset])) {
+            $darkPreset = 'stratos';
+        }
+        $darkOverrides = Tokens::sanitize(is_array($raw['dark_overrides'] ?? null) ? $raw['dark_overrides'] : []);
+
         return [
             'preset' => $preset,
             'overrides' => $overrides,
             'tokens' => array_replace($presets[$preset]['tokens'], $overrides),
+            'dark_preset' => $darkPreset,
+            'dark_overrides' => $darkOverrides,
+            'dark_tokens' => array_replace($presets[$darkPreset]['tokens'], $darkOverrides),
         ];
     }
 
     /**
+     * Save the light look and, when supplied, its dark counterpart. Called with
+     * two arguments by older code, it keeps the existing dark choice.
+     *
      * @param array<string, mixed> $overrides
+     * @param array<string, mixed>|null $darkOverrides
      */
-    public static function saveAppearance(string $preset, array $overrides = []): void
+    public static function saveAppearance(string $preset, array $overrides = [], ?string $darkPreset = null, ?array $darkOverrides = null): void
     {
         $presets = Tokens::presets();
         if (! isset($presets[$preset])) {
             $preset = 'cumulus';
         }
 
+        $current = self::appearance();
+        $darkPreset = $darkPreset ?? $current['dark_preset'];
+        if (! isset($presets[$darkPreset])) {
+            $darkPreset = 'stratos';
+        }
+        $darkOverrides = $darkOverrides === null
+            ? $current['dark_overrides']
+            : Tokens::sanitize($darkOverrides);
+
         self::writeJson(self::APPEARANCE, [
             'schema' => self::SCHEMA,
             'preset' => $preset,
             'overrides' => Tokens::sanitize($overrides),
+            'dark_preset' => $darkPreset,
+            'dark_overrides' => $darkOverrides,
         ]);
+    }
+
+    /**
+     * Editable brand text and images. Every field is optional; the theme falls
+     * back to PNLCS's company name and custom logo when it is empty.
+     *
+     * @return array{name: string, mark: string, tagline: string, logo: string, context_image: string, context_note: string}
+     */
+    public static function branding(): array
+    {
+        return Branding::sanitize(self::readJson(self::BRANDING));
+    }
+
+    /**
+     * @param array<string, mixed> $branding
+     */
+    public static function saveBranding(array $branding): void
+    {
+        self::writeJson(self::BRANDING, ['schema' => self::SCHEMA] + Branding::sanitize($branding));
     }
 
     /**
@@ -294,6 +340,7 @@ class Settings
         return [
             'appearance' => self::appearance(),
             'layout' => self::layout(),
+            'branding' => self::branding(),
         ];
     }
 
@@ -303,14 +350,26 @@ class Settings
     public static function applyPayload(array $payload): void
     {
         if (is_array($payload['appearance'] ?? null)) {
-            $preset = $payload['appearance']['preset'] ?? 'cumulus';
+            $appearance = $payload['appearance'];
+            $preset = $appearance['preset'] ?? 'cumulus';
+            $darkPreset = array_key_exists('dark_preset', $appearance) && is_scalar($appearance['dark_preset'])
+                ? (string) $appearance['dark_preset']
+                : null;
+            $darkOverrides = array_key_exists('dark_overrides', $appearance) && is_array($appearance['dark_overrides'])
+                ? $appearance['dark_overrides']
+                : null;
             self::saveAppearance(
                 is_scalar($preset) ? (string) $preset : 'cumulus',
-                is_array($payload['appearance']['overrides'] ?? null) ? $payload['appearance']['overrides'] : []
+                is_array($appearance['overrides'] ?? null) ? $appearance['overrides'] : [],
+                $darkPreset,
+                $darkOverrides
             );
         }
         if (is_array($payload['layout'] ?? null)) {
             self::saveLayout($payload['layout']);
+        }
+        if (is_array($payload['branding'] ?? null)) {
+            self::saveBranding($payload['branding']);
         }
     }
 
@@ -325,6 +384,7 @@ class Settings
             'exported_at' => now()->toIso8601String(),
             'appearance' => self::appearance(),
             'layout' => self::layout(),
+            'branding' => self::branding(),
             'pages' => self::safe(fn () => CloudzyPageSetting::orderBy('page_key')->get()->map(fn (CloudzyPageSetting $page) => $page->only(['page_key', 'area', 'design', 'palette', 'layout', 'sections', 'seo', 'status', 'revision']))->all()),
             'looks' => self::safe(fn () => CloudzyLook::orderBy('name')->get()->map(fn (CloudzyLook $look) => ['name' => $look->name, 'payload' => $look->payload])->all()),
         ];
@@ -343,6 +403,7 @@ class Settings
         self::applyPayload([
             'appearance' => $data['appearance'],
             'layout' => is_array($data['layout'] ?? null) ? $data['layout'] : [],
+            'branding' => is_array($data['branding'] ?? null) ? $data['branding'] : [],
         ]);
 
         $pages = 0;
@@ -401,11 +462,14 @@ class Settings
      * @param array{page: array<string, mixed>, setting: ?CloudzyPageSetting}|null $page
      * @return array<string, string>
      */
-    public static function tokensFor(?array $page): array
+    public static function tokensFor(?array $page, string $mode = 'light'): array
     {
-        $tokens = self::appearance()['tokens'];
+        $appearance = self::appearance();
+        $tokens = $mode === 'dark' ? $appearance['dark_tokens'] : $appearance['tokens'];
         $setting = is_array($page) ? ($page['setting'] ?? null) : null;
-        if ($setting instanceof CloudzyPageSetting) {
+        // Page designs and palettes are light-mode decisions. Reusing them in
+        // the dark would replace the night palette with a daylight one.
+        if ($mode === 'light' && $setting instanceof CloudzyPageSetting) {
             if ($setting->design && ($preset = Tokens::preset($setting->design))) {
                 $tokens = $preset['tokens'];
             }

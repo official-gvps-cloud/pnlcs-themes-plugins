@@ -47,22 +47,33 @@ class Head
 
         $page = Settings::pageForRoute(request()->route()?->getName(), true);
         $setting = is_array($page) ? ($page['setting'] ?? null) : null;
-        $tokens = Settings::tokensFor($page);
+        $appearance = Settings::appearance();
+        $tokens = Settings::tokensFor($page, 'light');
+        $darkTokens = Settings::tokensFor($page, 'dark');
         $layout = Settings::layout();
         $pageLayout = $setting instanceof \Modules\Addons\CloudzyStudio\Models\CloudzyPageSetting && is_array($setting->layout) ? $setting->layout : [];
 
         $sidebar = in_array($pageLayout['sidebar_mode'] ?? '', ['single', 'dual', 'collapsed'], true)
             ? $pageLayout['sidebar_mode']
             : $layout['sidebar_mode'];
+        $visitorSidebar = request()->cookie('cloudzy_sidebar');
+        $initialSidebar = in_array($visitorSidebar, ['single', 'dual', 'collapsed'], true)
+            ? $visitorSidebar
+            : $sidebar;
         $density = in_array($pageLayout['density'] ?? '', ['compact', 'comfortable'], true)
             ? $pageLayout['density']
             : $layout['density'];
         $contentWidth = in_array($pageLayout['content_width'] ?? '', ['fluid', 'boxed'], true)
             ? $pageLayout['content_width']
             : $layout['content_width'];
-        $look = $setting?->design ?: Settings::appearance()['preset'];
+        $look = $setting?->design ?: $appearance['preset'];
 
-        $html = '<style id="cloudzy-vars">:root{'.Tokens::css($tokens).'}</style>'."\n";
+        // Light tokens stay on :root; the night palette lives behind the same
+        // data-theme attribute the toggle flips. Without this second block the
+        // attribute changed but every --theme-* value stayed at its daylight
+        // colour, so dark mode looked like nothing happened.
+        $html = '<style id="cloudzy-vars">:root{'.Tokens::css($tokens).'}'
+            .'html[data-theme="dark"]{'.Tokens::css($darkTokens).'}</style>'."\n";
 
         // Standalone pages (sign-in, register, password reset, invite) do not
         // use the theme's client layout, so this is where they get the theme
@@ -84,6 +95,7 @@ class Head
         $html .= '<script>(function(){var r=document.documentElement;'
             .'r.setAttribute("data-cloudzy-look",'.json_encode($look, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT).');'
             .'r.setAttribute("data-cloudzy-page-sidebar",'.json_encode($sidebar).');'
+            .'r.setAttribute("data-cloudzy-sidebar",'.json_encode($initialSidebar).');'
             .'r.setAttribute("data-cloudzy-density",'.json_encode($density).');'
             .'r.setAttribute("data-cloudzy-content-width",'.json_encode($contentWidth).');'
             .'})();</script>'."\n";

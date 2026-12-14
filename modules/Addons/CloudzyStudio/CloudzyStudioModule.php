@@ -34,7 +34,7 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function getVersion(): string
     {
-        return '1.0.1';
+        return '1.0.2';
     }
 
     public function getAuthor(): string
@@ -48,6 +48,16 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
     public function changelog(): array
     {
         return [
+            [
+                'version' => '1.0.2',
+                'date' => '2026-12-14',
+                'changes' => [
+                    'Added a Brand screen for the client brand name, mark, tagline, sidebar logo, context image and context note, with safe PNG/JPG/WebP uploads.',
+                    'Dark mode has its own palette. The head hook now prints light tokens on :root and dark tokens under html[data-theme="dark"], so flipping the toggle actually changes the page.',
+                    'The head hook and the theme layout agree on the visitor sidebar cookie, so a collapsed rail survives navigation.',
+                    'Export/import and Looks carry branding and the dark palette.',
+                ],
+            ],
             [
                 'version' => '1.0.1',
                 'date' => '2026-12-13',

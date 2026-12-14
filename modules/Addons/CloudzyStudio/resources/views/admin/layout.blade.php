@@ -15,7 +15,7 @@
         </div>
         <div class="cz-admin__meta">
             <span class="cza-chip"><i></i> PNLCS 1.37</span>
-            <span class="cza-chip">v1.0.0</span>
+            <span class="cza-chip">v1.0.2</span>
         </div>
     </header>
 
@@ -23,6 +23,7 @@
         <a class="cz-admin__tab {{ request()->routeIs('cloudzy.admin.overview') ? 'is-active' : '' }}" href="{{ route('cloudzy.admin.overview') }}">Overview</a>
         <a class="cz-admin__tab {{ request()->routeIs('cloudzy.admin.appearance*') ? 'is-active' : '' }}" href="{{ route('cloudzy.admin.appearance') }}">Appearance</a>
         <a class="cz-admin__tab {{ request()->routeIs('cloudzy.admin.layouts*') ? 'is-active' : '' }}" href="{{ route('cloudzy.admin.layouts') }}">Layouts</a>
+        <a class="cz-admin__tab {{ request()->routeIs('cloudzy.admin.branding*') ? 'is-active' : '' }}" href="{{ route('cloudzy.admin.branding') }}">Brand</a>
         <a class="cz-admin__tab {{ request()->routeIs('cloudzy.admin.pages*') ? 'is-active' : '' }}" href="{{ route('cloudzy.admin.pages') }}">Pages</a>
         <a class="cz-admin__tab {{ request()->routeIs('cloudzy.admin.looks*') ? 'is-active' : '' }}" href="{{ route('cloudzy.admin.looks') }}">Looks</a>
         <a class="cz-admin__tab {{ request()->routeIs('cloudzy.admin.tools*') ? 'is-active' : '' }}" href="{{ route('cloudzy.admin.tools') }}">Tools</a>

@@ -89,7 +89,23 @@
     --cz-context-w: 248px;
     --cz-rail-w: 84px;
     --cz-topbar-h: 64px;
+    --cz-impersonation-h: 0px;
 }
+
+html[data-cloudzy-impersonating="true"] { --cz-impersonation-h: 37px; }
+
+.cz-impersonation {
+    position: sticky;
+    top: 0;
+    z-index: 9999;
+    padding: 8px 16px;
+    background: #F59E0B;
+    color: #000;
+    text-align: center;
+    font-weight: 600;
+    font-size: 13px;
+}
+.cz-impersonation a { color: #000; text-decoration: underline; margin-left: 10px; }
 
 html[data-theme="dark"] {
     --cz-ink: var(--theme-text-color, #E6F1F7);
@@ -102,6 +118,47 @@ html[data-theme="dark"] {
     --cz-primary-soft: var(--theme-primary-light, #0C2B3D);
     --cz-primary-deep: var(--theme-primary-dark, #38BDF8);
     --cz-dark: var(--theme-nav-bg, #050B14);
+}
+
+/* Shipped dark palette. PNLCS prints the light theme colours under :root, so
+   changing the data-theme attribute alone leaves the page light. These rules
+   replace those tokens for the theme's own dark mode. Cloudzy Studio prints a
+   full dark palette of its own and marks the page with data-cloudzy-look, so
+   the shipped values step aside as soon as the addon is active. */
+html[data-theme="dark"]:not([data-cloudzy-look]) {
+    --theme-primary: #7DD3FC;
+    --theme-primary-light: #0C2B3D;
+    --theme-primary-dark: #38BDF8;
+    --theme-accent: #22D3EE;
+    --theme-accent-dark: #06B6D4;
+    --theme-nav-bg: #050B14;
+    --theme-sidebar-bg: #08131F;
+    --theme-sidebar-text: #B6CAD7;
+    --theme-body-bg: #050B14;
+    --theme-card-bg: #0B1624;
+    --theme-border-color: #1E3345;
+    --theme-text-color: #E6F1F7;
+    --theme-muted-color: #8FA6B6;
+    --theme-footer-bg: #050B14;
+    --theme-hero-bg-start: #02060C;
+    --theme-hero-bg-mid: #071A2B;
+    --theme-hero-bg-end: #0B2A40;
+    --theme-welcome-accent: #FF8A65;
+    --theme-welcome-primary: #5EEAD4;
+    --theme-welcome-secondary: #A78BFA;
+    --theme-table-header-bg: #0B2233;
+    --theme-heading-color: #F4FAFD;
+    --theme-card-shadow: rgba(0,0,0,0.4);
+    --theme-input-bg: #0D1A2A;
+    --theme-input-border: #274257;
+    --theme-input-focus-border: #22D3EE;
+    --theme-badge-bg: #0C2B3D;
+    --theme-overlay-bg: rgba(0,0,0,0.7);
+    --theme-link-color: #7DD3FC;
+    --theme-link-hover-color: #BAE6FD;
+    --theme-shadow-sm: 0 1px 2px rgba(0,0,0,0.4);
+    --theme-shadow-md: 0 12px 34px rgba(0,0,0,0.42);
+    --theme-shadow-lg: 0 30px 80px rgba(0,0,0,0.55);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -668,13 +725,18 @@ html[data-cloudzy-sidebar-position="right"][data-cloudzy-sidebar="collapsed"] .c
 .cz-main { grid-area: main; }
 html[data-cloudzy-sidebar="collapsed"] .cz-context { display: none; }
 html[data-cloudzy-sidebar="single"] .cz-context { display: none; }
-html[data-cloudzy-sidebar="dual"] .cz-nav__sub { display: none; }
-html[data-cloudzy-sidebar="dual"] .cz-nav__chev { display: none; }
+
+/* The primary rail stays global while the context column carries the section
+   links. When the context column is hidden the rail has to carry them. */
+@media (min-width: 1181px) {
+    html[data-cloudzy-sidebar="dual"] .cz-nav__sub { display: none; }
+    html[data-cloudzy-sidebar="dual"] .cz-nav__chev { display: none; }
+}
 
 .cz-sidebar {
     position: sticky;
-    top: 0;
-    height: 100vh;
+    top: var(--cz-impersonation-h);
+    height: calc(100vh - var(--cz-impersonation-h));
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -813,6 +875,12 @@ html[data-cloudzy-sidebar="dual"] .cz-nav__chev { display: none; }
     text-decoration: none;
     font-size: 12.5px;
 }
+.cz-sidebar__user-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 .cz-sidebar__avatar {
     width: 30px;
     height: 30px;
@@ -829,15 +897,25 @@ html[data-cloudzy-sidebar="dual"] .cz-nav__chev { display: none; }
 .cz-sidebar__actions .pn-dropdown {
     display: none;
     position: absolute;
-    bottom: 100%;
+    top: auto;
+    bottom: calc(100% + 6px);
     left: 0;
     min-width: 190px;
+    max-height: min(60vh, 320px);
     padding: 6px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     background: #071C2C;
     border: 1px solid rgba(125, 211, 252, .2);
     border-radius: var(--cz-radius);
     box-shadow: var(--cz-shadow-lg);
     z-index: 40;
+}
+.cz-sidebar__actions .pn-dropdown::before {
+    top: auto;
+    bottom: -16px;
+    height: 16px;
 }
 .cz-sidebar__actions .pn-nav-item.open .pn-dropdown,
 .cz-sidebar__actions .pn-nav-item:hover .pn-dropdown { display: block; }
@@ -930,6 +1008,14 @@ html[data-cloudzy-sidebar="dual"] .cz-nav__chev { display: none; }
     background: var(--cz-accent);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--cz-accent) 22%, transparent);
 }
+.cz-context__image {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--cz-line);
+    border-radius: var(--cz-radius);
+    background: var(--cz-surface);
+}
 .cz-context__note {
     margin-top: auto;
     padding: 14px;
@@ -945,7 +1031,7 @@ html[data-cloudzy-sidebar="dual"] .cz-nav__chev { display: none; }
 .cz-main { min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
 .cz-topbar {
     position: sticky;
-    top: 0;
+    top: var(--cz-impersonation-h);
     z-index: 15;
     display: flex;
     align-items: center;
@@ -957,7 +1043,7 @@ html[data-cloudzy-sidebar="dual"] .cz-nav__chev { display: none; }
     -webkit-backdrop-filter: blur(16px);
     border-bottom: 1px solid var(--cz-line);
 }
-.cz-topbar__title { font-family: var(--cz-font-display); font-size: 17px; font-weight: 700; letter-spacing: -.02em; color: var(--cz-heading); margin: 0; }
+.cz-topbar__title { font-family: var(--cz-font-display); font-size: 17px; font-weight: 700; letter-spacing: -.02em; color: var(--cz-heading); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cz-topbar__crumbs { display: flex; align-items: center; gap: 7px; font-family: var(--cz-font-mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--cz-muted); }
 .cz-topbar__crumbs a { text-decoration: none; color: var(--cz-primary); }
 .cz-topbar__spacer { flex: 1; }
@@ -979,7 +1065,7 @@ html[data-cloudzy-sidebar="dual"] .cz-nav__chev { display: none; }
     cursor: pointer;
 }
 .cz-topbar__action:hover { border-color: var(--cz-accent); color: var(--cz-primary); }
-.cz-menu-btn { display: inline-flex; }
+.cz-menu-btn { display: none; }
 .cz-collapse-btn { display: inline-flex; }
 .cz-topbar .pn-nav-item { position: relative; }
 .cz-topbar .pn-dropdown {
@@ -1077,12 +1163,68 @@ html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__brand-sub,
 html[data-cloudzy-sidebar="collapsed"] .cz-nav__label,
 html[data-cloudzy-sidebar="collapsed"] .cz-nav__chev,
 html[data-cloudzy-sidebar="collapsed"] .cz-nav__sub,
-html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__user span,
+html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__user-name,
 html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__actions select,
 html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__actions .dark-toggle { display: none; }
 html[data-cloudzy-sidebar="collapsed"] .cz-nav__link { justify-content: center; padding-inline: 0; }
 html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__user { justify-content: center; padding: 6px; }
 html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__actions { justify-content: center; }
+
+/* The rail is a resting state, not a dead end: hovering or tabbing into it
+   opens the same controls the full sidebar carries, without shifting the
+   page grid. */
+@media (min-width: 1024px) {
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar {
+        width: var(--cz-rail-w);
+        transition: width .2s ease, box-shadow .2s ease;
+    }
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:hover,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:focus-within {
+        width: var(--cz-sidebar-w);
+        box-shadow: var(--cz-shadow-lg);
+    }
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:hover .cz-sidebar__brand-text,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:focus-within .cz-sidebar__brand-text,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:hover .cz-sidebar__brand-sub,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:focus-within .cz-sidebar__brand-sub,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:hover .cz-sidebar__user-name,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:focus-within .cz-sidebar__user-name {
+        display: block;
+    }
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:hover .cz-nav__label,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:focus-within .cz-nav__label {
+        display: inline;
+    }
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:hover .cz-nav__chev,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:focus-within .cz-nav__chev {
+        display: block;
+    }
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:hover .cz-nav__sub,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:focus-within .cz-nav__sub {
+        display: flex;
+    }
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:hover .cz-sidebar__actions select,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:focus-within .cz-sidebar__actions select,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:hover .cz-sidebar__actions .dark-toggle,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:focus-within .cz-sidebar__actions .dark-toggle {
+        display: inline-flex;
+    }
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:hover .cz-nav__link,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:focus-within .cz-nav__link {
+        justify-content: flex-start;
+        padding-inline: 11px;
+    }
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:hover .cz-sidebar__brand,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:focus-within .cz-sidebar__brand {
+        justify-content: flex-start;
+        padding-inline: 8px;
+    }
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:hover .cz-sidebar__user,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar:focus-within .cz-sidebar__user {
+        justify-content: flex-start;
+        padding: 8px;
+    }
+}
 
 /* Compact density */
 html[data-cloudzy-density="compact"] { --cz-sidebar-w: 248px; --cz-context-w: 224px; --cz-topbar-h: 56px; }
@@ -1093,7 +1235,17 @@ html[data-cloudzy-density="comfortable"] .cz-content .pn-main { padding-top: 46p
 /* ───────────────────────── Responsive ───────────────────────── */
 
 @media (max-width: 1180px) {
-    html[data-cloudzy-sidebar="dual"] .cz-shell { grid-template-columns: var(--cz-sidebar-w) minmax(0, 1fr); }
+    /* The context column is gone, so the areas must have two tracks too.
+       Leaving the three-area template in place puts main in an implicit
+       auto column and pushes the page sideways. */
+    html[data-cloudzy-sidebar="dual"] .cz-shell {
+        grid-template-columns: var(--cz-sidebar-w) minmax(0, 1fr);
+        grid-template-areas: "sidebar main";
+    }
+    html[data-cloudzy-sidebar-position="right"][data-cloudzy-sidebar="dual"] .cz-shell {
+        grid-template-columns: minmax(0, 1fr) var(--cz-sidebar-w);
+        grid-template-areas: "main sidebar";
+    }
     html[data-cloudzy-sidebar="dual"] .cz-context { display: none; }
 }
 
@@ -1109,7 +1261,7 @@ html[data-cloudzy-density="comfortable"] .cz-content .pn-main { padding-top: 46p
     }
     .cz-sidebar {
         position: fixed;
-        inset: 0 auto 0 0;
+        inset: var(--cz-impersonation-h) auto 0 0;
         width: min(86vw, 300px);
         transform: translateX(-104%);
         transition: transform .24s ease;
@@ -1117,7 +1269,7 @@ html[data-cloudzy-density="comfortable"] .cz-content .pn-main { padding-top: 46p
         box-shadow: 30px 0 80px rgba(0,0,0,.45);
     }
     html[data-cloudzy-sidebar-position="right"] .cz-sidebar {
-        inset: 0 0 0 auto;
+        inset: var(--cz-impersonation-h) 0 0 auto;
         transform: translateX(104%);
         box-shadow: -30px 0 80px rgba(0,0,0,.45);
     }
@@ -1129,9 +1281,11 @@ html[data-cloudzy-density="comfortable"] .cz-content .pn-main { padding-top: 46p
     html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__brand-sub,
     html[data-cloudzy-sidebar="collapsed"] .cz-nav__label,
     html[data-cloudzy-sidebar="collapsed"] .cz-nav__chev,
-    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__user span,
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__user-name,
     html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__actions select,
     html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__actions .dark-toggle { display: initial; }
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__actions select { display: inline-block; }
+    html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__actions .dark-toggle { display: inline-flex; }
     html[data-cloudzy-sidebar="collapsed"] .cz-nav__link { justify-content: flex-start; padding-inline: 11px; }
     html[data-cloudzy-sidebar="collapsed"] .cz-sidebar__brand { justify-content: flex-start; }
     .cz-collapse-btn { display: none; }

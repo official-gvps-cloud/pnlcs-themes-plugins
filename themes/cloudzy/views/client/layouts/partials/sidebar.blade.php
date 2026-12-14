@@ -1,14 +1,24 @@
 {{-- Primary navigation. The same links PNLCS renders in its navbar, rebuilt as
-     a sidebar that can be single, dual or collapsed. --}}
-<aside class="cz-sidebar" id="cz-sidebar" aria-label="{{ __('client.nav.dashboard') }}">
+     a sidebar that can be single, dual or collapsed. Branding comes from
+     Cloudzy Studio when it is active, with PNLCS's own logo as the fallback. --}}
+@php
+    $branding = $branding ?? [];
+    $brandName = $branding['name'] ?? company_name();
+    $brandMark = $branding['mark'] ?? mb_substr(company_name(), 0, 1);
+    $brandTagline = $branding['tagline'] ?? 'Stratosphere';
+    $brandLogo = $branding['logo'] ?? ($customLogo ?? '');
+@endphp
+<aside class="cz-sidebar" id="cz-sidebar" aria-label="{{ $brandName }}">
     <a href="{{ route('client.home') }}" class="cz-sidebar__brand">
-        @if(!empty($customLogo))
-            <img src="{{ $customLogo }}" alt="{{ company_name() }}">
+        @if($brandLogo)
+            <img src="{{ $brandLogo }}" alt="{{ $brandName }}">
         @else
-            <span class="cz-sidebar__mark" aria-hidden="true">{{ mb_substr(company_name(), 0, 1) }}</span>
+            <span class="cz-sidebar__mark" aria-hidden="true">{{ $brandMark }}</span>
             <span class="cz-sidebar__brand-text">
-                {{ company_name() }}
-                <span class="cz-sidebar__brand-sub">Stratosphere</span>
+                {{ $brandName }}
+                @if($brandTagline !== '')
+                    <span class="cz-sidebar__brand-sub">{{ $brandTagline }}</span>
+                @endif
             </span>
         @endif
     </a>
@@ -102,18 +112,19 @@
 
     <div class="cz-sidebar__foot">
         @auth
-        <a href="{{ route('client.account.profile') }}" class="cz-sidebar__user">
+        @php $userName = auth()->user()->first_name ?: auth()->user()->email; @endphp
+        <a href="{{ route('client.account.profile') }}" class="cz-sidebar__user" title="{{ $userName }}" aria-label="{{ $userName }}">
             <span class="cz-sidebar__avatar">{{ initial(auth()->user()->first_name, 'U') }}</span>
-            <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ auth()->user()->first_name ?: auth()->user()->email }}</span>
+            <span class="cz-sidebar__user-name">{{ $userName }}</span>
         </a>
         @endauth
         <div class="cz-sidebar__actions">
             @include('client.layouts.partials.language-selector')
             @include('client.layouts.partials.currency-selector')
             @if($darkModeEnabled ?? false)
-            <button type="button" onclick="toggleDarkMode()" class="dark-toggle" title="{{ __('client.toggle_dark_mode') }}" style="background:none;border:1px solid var(--border);border-radius:8px;padding:6px 10px;cursor:pointer;color:var(--muted);font-size:16px;transition:all .15s;">
-                <i class="ri-sun-line" id="lightIcon" style="display:none;"></i>
-                <i class="ri-moon-line" id="darkIcon"></i>
+            <button type="button" data-cz-dark class="dark-toggle" aria-pressed="false" title="{{ __('client.toggle_dark_mode') }}" aria-label="{{ __('client.toggle_dark_mode') }}" style="background:none;border:1px solid var(--border);border-radius:8px;padding:6px 10px;cursor:pointer;color:var(--muted);font-size:16px;transition:all .15s;">
+                <i class="ri-sun-line" data-cz-dark-icon="light" style="display:none;" aria-hidden="true"></i>
+                <i class="ri-moon-line" data-cz-dark-icon="dark" aria-hidden="true"></i>
             </button>
             @endif
         </div>

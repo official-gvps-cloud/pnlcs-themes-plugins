@@ -1,7 +1,7 @@
 /*
  * Cloudzy - Stratosphere interactions.
  * Small, dependency-free enhancements: the sidebar modes, the mobile drawer,
- * dropdowns and a guarded reveal. The pages work without this file.
+ * dropdowns, dark mode and a guarded reveal. The pages work without this file.
  */
 (function () {
     'use strict';
@@ -15,83 +15,201 @@
 
     var root = document.documentElement;
     var STORE = 'cloudzy.sidebar';
+    var COOKIE = 'cloudzy_sidebar';
+    var PREV_STORE = 'cloudzy.sidebar.previous';
+    var PREV_COOKIE = 'cloudzy_sidebar_previous';
+    var MODES = ['single', 'dual', 'collapsed'];
 
-    function read(key) {
+    function readStore(key) {
         try { return window.localStorage.getItem(key); } catch (e) { return null; }
     }
-    function write(key, value) {
+    function writeStore(key, value) {
         try { window.localStorage.setItem(key, value); } catch (e) { /* private mode */ }
     }
-
-    /* Sidebar: expand, collapse, restore. The server-rendered mode is the
-       default; a visitor's own choice wins after that. */
-    var modes = ['single', 'dual', 'collapsed'];
-    var pageMode = root.getAttribute('data-cloudzy-page-sidebar');
-    var saved = pageMode ? null : read(STORE);
-    if (saved && modes.indexOf(saved) !== -1) {
-        root.setAttribute('data-cloudzy-sidebar', saved);
+    function readCookie(name) {
+        var match = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/([.*+?^${}()|[\]\\])/g, '\\$1') + '=([^;]*)'));
+        return match ? decodeURIComponent(match[1]) : null;
     }
+    function writeCookie(name, value) {
+        document.cookie = name + '=' + encodeURIComponent(value) + ';path=/;max-age=31536000;SameSite=Lax';
+    }
+    function clearCookie(name) {
+        document.cookie = name + '=;path=/;max-age=0;SameSite=Lax';
+    }
+    function removeStore(key) {
+        try { window.localStorage.removeItem(key); } catch (e) { /* private mode */ }
+    }
+    function normalize(value) {
+        return MODES.indexOf(value) === -1 ? null : value;
+    }
+
+    /* Sidebar: expand, collapse, restore. The server renders the page or
+       Studio default; the visitor only chooses whether that default is
+       collapsed, and the cookie carries that choice into the next request. */
+    var currentMode = function () {
+        return normalize(root.getAttribute('data-cloudzy-sidebar')) || 'single';
+    };
+    var defaultMode = function () {
+        return normalize(root.getAttribute('data-cloudzy-page-sidebar')) || 'single';
+    };
+
+    function applyMode(mode) {
+        root.setAttribute('data-cloudzy-sidebar', mode);
+        var collapsed = mode === 'collapsed';
+        document.querySelectorAll('[data-cz-collapse]').forEach(function (button) {
+            button.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+            button.setAttribute('title', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+            button.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+        });
+    }
+
+    /* The cookie only carries the rail: single and dual belong to Studio.
+       Older versions stored any mode, so ignore and clear those values. */
+    var saved = normalize(readCookie(COOKIE));
+    var legacy = normalize(readStore(STORE));
+    var collapsed = saved === 'collapsed' || (!saved && legacy === 'collapsed');
+
+    applyMode(collapsed ? 'collapsed' : defaultMode());
+
+    if (collapsed) {
+        if (saved !== 'collapsed') { writeCookie(COOKIE, 'collapsed'); }
+    } else if (saved) {
+        clearCookie(COOKIE);
+    }
+    if (legacy && legacy !== 'collapsed') { removeStore(STORE); }
+    clearCookie(PREV_COOKIE);
+    removeStore(PREV_STORE);
 
     document.querySelectorAll('[data-cz-collapse]').forEach(function (button) {
         button.addEventListener('click', function () {
-            var current = root.getAttribute('data-cloudzy-sidebar') || 'single';
-            var next;
-            if (current === 'collapsed') {
-                next = read('cloudzy.sidebar.previous') || button.getAttribute('data-cz-restore') || 'single';
-            } else {
-                next = 'collapsed';
-                write('cloudzy.sidebar.previous', current);
+            if (currentMode() === 'collapsed') {
+                var next = defaultMode();
+                if (next === 'collapsed') { next = 'single'; }
+                clearCookie(COOKIE);
+                removeStore(STORE);
+                applyMode(next);
+                return;
             }
-            root.setAttribute('data-cloudzy-sidebar', next);
-            write(STORE, next);
-            button.setAttribute('aria-expanded', next === 'collapsed' ? 'false' : 'true');
+
+            writeCookie(COOKIE, 'collapsed');
+            writeStore(STORE, 'collapsed');
+            applyMode('collapsed');
         });
     });
 
-    /* Mobile drawer */
+    /* Mobile drawer. The open state lives only in the attribute so a cached
+       page can never arrive with the drawer open and the first click doing
+       nothing. */
     var drawerOpen = false;
-    function setDrawer(open) {
-        drawerOpen = open;
-        root.setAttribute('data-cloudzy-drawer', open ? 'open' : 'closed');
-        document.querySelectorAll('[data-cz-menu]').forEach(function (button) {
-            button.setAttribute('aria-expanded', open ? 'true' : 'false');
+    var sidebar = document.querySelector('.cz-sidebar');
+    var menuButtons = document.querySelectorAll('[data-cz-menu]');
+    var mobileQuery = window.matchMedia('(max-width: 1023px)');
+
+    function syncDrawerA11y() {
+        if (!sidebar) { return; }
+        if (mobileQuery.matches) {
+            sidebar.setAttribute('aria-hidden', drawerOpen ? 'false' : 'true');
+            if ('inert' in sidebar) { sidebar.inert = !drawerOpen; }
+        } else {
+            sidebar.removeAttribute('aria-hidden');
+            if ('inert' in sidebar) { sidebar.inert = false; }
+        }
+    }
+
+    function setDrawer(open, moveFocus) {
+        drawerOpen = !!open;
+        root.setAttribute('data-cloudzy-drawer', drawerOpen ? 'open' : 'closed');
+        menuButtons.forEach(function (button) {
+            button.setAttribute('aria-expanded', drawerOpen ? 'true' : 'false');
         });
-        var sidebar = document.querySelector('.cz-sidebar');
-        if (sidebar) { sidebar.setAttribute('aria-hidden', open ? 'false' : 'true'); }
-        if (open) {
-            var first = document.querySelector('.cz-sidebar a, .cz-sidebar button');
+        syncDrawerA11y();
+        if (drawerOpen && moveFocus && sidebar) {
+            var first = sidebar.querySelector('a, button');
             if (first) { first.focus({ preventScroll: true }); }
         }
     }
-    document.querySelectorAll('[data-cz-menu]').forEach(function (button) {
-        button.addEventListener('click', function () { setDrawer(!drawerOpen); });
+
+    menuButtons.forEach(function (button) {
+        button.addEventListener('click', function () { setDrawer(!drawerOpen, true); });
     });
     document.querySelectorAll('[data-cz-drawer-close], .cz-overlay').forEach(function (el) {
-        el.addEventListener('click', function () { setDrawer(false); });
+        el.addEventListener('click', function () { setDrawer(false, false); });
     });
+    if (sidebar) {
+        sidebar.addEventListener('click', function (event) {
+            if (mobileQuery.matches && event.target.closest('a')) { setDrawer(false, false); }
+        });
+    }
     document.addEventListener('keydown', function (event) {
         if (event.key === 'Escape') {
-            if (drawerOpen) { setDrawer(false); }
-            document.querySelectorAll('.pn-nav-item.open').forEach(function (el) { el.classList.remove('open'); });
+            if (drawerOpen) {
+                setDrawer(false, false);
+                var firstMenu = menuButtons[0];
+                if (firstMenu) { firstMenu.focus({ preventScroll: true }); }
+            }
+            closeDropdowns();
         }
     });
+    window.addEventListener('pageshow', function () { setDrawer(false, false); });
+    window.addEventListener('resize', function () {
+        if (!mobileQuery.matches) { setDrawer(false, false); }
+        else { syncDrawerA11y(); }
+    });
+    mobileQuery.addEventListener('change', function () { setDrawer(false, false); });
+    setDrawer(false, false);
+
+    /* Dark mode. The server renders data-theme from the cookie; this keeps the
+       icon, aria state and cookie in step with every toggle. */
+    function darkIsActive() { return root.getAttribute('data-theme') === 'dark'; }
+    function syncDark() {
+        var dark = darkIsActive();
+        var label = dark ? 'Switch to light mode' : 'Switch to dark mode';
+        document.querySelectorAll('[data-cz-dark]').forEach(function (button) {
+            button.setAttribute('aria-pressed', dark ? 'true' : 'false');
+            button.setAttribute('aria-label', label);
+            button.setAttribute('title', label);
+            var sun = button.querySelector('[data-cz-dark-icon="light"]');
+            var moon = button.querySelector('[data-cz-dark-icon="dark"]');
+            if (sun) { sun.style.display = dark ? '' : 'none'; }
+            if (moon) { moon.style.display = dark ? 'none' : ''; }
+        });
+    }
+    document.querySelectorAll('[data-cz-dark]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            var next = darkIsActive() ? 'light' : 'dark';
+            root.setAttribute('data-theme', next);
+            writeCookie('pnlcs_theme', next);
+            syncDark();
+        });
+    });
+    syncDark();
 
     /* Dropdowns: click/tap toggles, click outside closes. Hover still works. */
+    function closeDropdowns(except) {
+        document.querySelectorAll('.pn-nav-item.open').forEach(function (item) {
+            if (item === except) { return; }
+            item.classList.remove('open');
+            item.querySelectorAll('[data-cz-dropdown]').forEach(function (trigger) {
+                trigger.setAttribute('aria-expanded', 'false');
+            });
+        });
+    }
     document.querySelectorAll('.pn-nav-item > .pn-nav-link, .pn-nav-item > button.pn-nav-link, [data-cz-dropdown]').forEach(function (trigger) {
         trigger.addEventListener('click', function (event) {
             var item = this.closest('.pn-nav-item');
             if (!item || !item.querySelector('.pn-dropdown')) { return; }
             event.preventDefault();
-            document.querySelectorAll('.pn-nav-item.open').forEach(function (other) {
-                if (other !== item) { other.classList.remove('open'); }
+            var wasOpen = item.classList.contains('open');
+            closeDropdowns(item);
+            item.classList.toggle('open', !wasOpen);
+            var expanded = item.classList.contains('open') ? 'true' : 'false';
+            item.querySelectorAll('[data-cz-dropdown]').forEach(function (button) {
+                button.setAttribute('aria-expanded', expanded);
             });
-            item.classList.toggle('open');
         });
     });
     document.addEventListener('click', function (event) {
-        if (!event.target.closest('.pn-nav-item')) {
-            document.querySelectorAll('.pn-nav-item.open').forEach(function (el) { el.classList.remove('open'); });
-        }
+        if (!event.target.closest('.pn-nav-item')) { closeDropdowns(); }
     });
 
     /* Accordion groups in the sidebar: one open at a time, like a section tree. */
@@ -103,6 +221,18 @@
             });
         });
     });
+
+    /* The impersonation banner is sticky above the shell. Measure it so the
+       sticky topbar and sidebar can sit below it instead of underneath. */
+    var banner = document.querySelector('.cz-impersonation');
+    if (banner) {
+        var measureBanner = function () {
+            root.style.setProperty('--cz-impersonation-h', Math.round(banner.getBoundingClientRect().height) + 'px');
+        };
+        measureBanner();
+        window.addEventListener('resize', measureBanner);
+        if ('ResizeObserver' in window) { new ResizeObserver(measureBanner).observe(banner); }
+    }
 
     /* Guarded reveal: the class is added here, so a page without JS never
        hides its content. */
@@ -123,14 +253,23 @@
         });
     }
 
+    /* One submit guard for every form instead of a duplicate script in the
+       layout and in each page. The button is restored after five seconds, so
+       a validation bounce never leaves it dead. */
+    document.addEventListener('submit', function (event) {
+        var form = event.target;
+        if (!form || form.tagName !== 'FORM') { return; }
+        var button = form.querySelector('button[type="submit"], input[type="submit"]');
+        if (!button || button.disabled) { return; }
+        button.disabled = true;
+        button.classList.add('submitting');
+        window.setTimeout(function () {
+            button.disabled = false;
+            button.classList.remove('submitting');
+        }, 5000);
+    }, true);
+
     /* Mark the current page for page-level styling and the editor preview. */
     var path = window.location.pathname.replace(/\/+$/, '') || '/';
     root.setAttribute('data-cloudzy-path', path);
-
-    /* On a phone the sidebar starts off-canvas, so keep it out of the tab
-       order until the drawer is opened. */
-    if (window.matchMedia('(max-width: 1023px)').matches) {
-        var sidebar = document.querySelector('.cz-sidebar');
-        if (sidebar) { sidebar.setAttribute('aria-hidden', 'true'); }
-    }
 })();

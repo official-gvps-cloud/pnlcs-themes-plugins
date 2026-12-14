@@ -196,24 +196,39 @@ final class SslNav
             $path = '/client/ssl';
         }
 
+        return self::stylesheet($path, self::mode());
+    }
+
+    /**
+     * The stylesheet for a given SSL path. Kept separate from headHtml() so
+     * the selectors can be checked without booting the application.
+     */
+    public static function stylesheet(string $path, string $mode): string
+    {
         $path = '/'.ltrim($path, '/');
         // The path is app-generated; strip what would end the CSS string.
         $path = str_replace(['"', '\\', "\n", "\r"], '', $path);
 
+        $mode = preg_replace('/[^a-z_]/', '', $mode) ?: self::MODE_AUTO;
         $href = 'a[href$="'.$path.'"]';
 
         return '<style id="ssl-nav-visibility">'
-            .'/* SSL nav hidden by the SSL Nav Visibility addon ('.self::mode().'). */'
+            .'/* SSL nav hidden by the SSL Nav Visibility addon ('.$mode.'). */'
+            // PNLCS's built-in client navigation.
             .'.pn-nav '.$href.','
             .'.pn-navbar '.$href.','
             .'.pn-mobile-menu '.$href.','
             .'.pn-dropdown '.$href.','
             .'.main-nav__menu '.$href.','
-            .'.main-nav__mobile-menu '.$href
+            .'.main-nav__mobile-menu '.$href.','
+            // Cloudzy theme: the sidebar is its own .cz-nav.
+            .'#cz-sidebar .cz-nav '.$href.','
+            .'#cz-sidebar .cz-nav__sub '.$href
             .'{display:none !important}'
             // Collapse the empty wrapper too, where :has() is supported.
             .'.pn-nav-item:has(> '.$href.'),'
-            .'.main-nav__item:has(> '.$href.')'
+            .'.main-nav__item:has(> '.$href.'),'
+            .'#cz-sidebar .cz-nav__group:has(> '.$href.')'
             .'{display:none !important}'
             .'</style>';
     }

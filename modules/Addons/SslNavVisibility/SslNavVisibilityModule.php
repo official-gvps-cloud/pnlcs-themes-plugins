@@ -33,7 +33,7 @@ class SslNavVisibilityModule implements AddonModuleInterface
 
     public function getVersion(): string
     {
-        return '1.0.0';
+        return '1.0.1';
     }
 
     public function getAuthor(): string
@@ -47,6 +47,14 @@ class SslNavVisibilityModule implements AddonModuleInterface
     public function changelog(): array
     {
         return [
+            [
+                'version' => '1.0.1',
+                'date' => '2026-12-14',
+                'changes' => [
+                    'Works with the Cloudzy theme sidebar (.cz-nav) as well as the core client navigation.',
+                    'Collapses an empty Cloudzy nav group when the SSL entry is the only child.',
+                ],
+            ],
             [
                 'version' => '1.0.0',
                 'date' => '2026-12-10',

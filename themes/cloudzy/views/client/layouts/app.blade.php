@@ -10,7 +10,7 @@
         $cloudzyLayout = json_decode((string) ($cloudzySaved['layout'] ?? '{}'), true) ?: [];
     } catch (\Throwable) {
     }
-    $cloudzySidebar = in_array(($cloudzyLayout['sidebar_mode'] ?? 'single'), ['single', 'dual', 'collapsed'], true) ? $cloudzyLayout['sidebar_mode'] : 'single';
+    $cloudzyGlobalSidebar = in_array(($cloudzyLayout['sidebar_mode'] ?? 'single'), ['single', 'dual', 'collapsed'], true) ? $cloudzyLayout['sidebar_mode'] : 'single';
     $cloudzyDensity = in_array(($cloudzyLayout['density'] ?? 'comfortable'), ['compact', 'comfortable'], true) ? $cloudzyLayout['density'] : 'comfortable';
     $cloudzySidebarPosition = ($cloudzyLayout['position'] ?? 'left') === 'right' ? 'right' : 'left';
     $cloudzySidebarWidth = max(220, min(360, (int) ($cloudzyLayout['sidebar_width'] ?? 272)));
@@ -18,6 +18,62 @@
     $cloudzyHeader = ($cloudzyLayout['header'] ?? 'standard') === 'minimal' ? 'minimal' : 'standard';
     $cloudzyFooter = ($cloudzyLayout['footer'] ?? 'standard') === 'minimal' ? 'minimal' : 'standard';
     $cloudzyContentWidth = ($cloudzyLayout['content_width'] ?? 'fluid') === 'boxed' ? 'boxed' : 'fluid';
+
+    // A page may override the sidebar mode. That is the default for the page;
+    // a visitor's own choice, saved as a cookie, outlives it across pages.
+    $cloudzyPageSidebar = null;
+    if (class_exists(\Modules\Addons\CloudzyStudio\Support\Settings::class)) {
+        try {
+            $cloudzyEntry = \Modules\Addons\CloudzyStudio\Support\Pages::forRoute(request()->route()?->getName());
+            if ($cloudzyEntry) {
+                $cloudzyPageSetting = \Modules\Addons\CloudzyStudio\Support\Settings::pageSetting($cloudzyEntry['key']);
+                $cloudzyPageLayout = $cloudzyPageSetting && is_array($cloudzyPageSetting->layout) ? $cloudzyPageSetting->layout : [];
+                if (in_array($cloudzyPageLayout['sidebar_mode'] ?? '', ['single', 'dual', 'collapsed'], true)) {
+                    $cloudzyPageSidebar = $cloudzyPageLayout['sidebar_mode'];
+                }
+            }
+        } catch (\Throwable) {
+        }
+    }
+    $cloudzyDefaultSidebar = $cloudzyPageSidebar ?: $cloudzyGlobalSidebar;
+
+    // Only the rail is a visitor choice. Single and dual come from Studio, so
+    // a stale cookie from an older layout must not override the admin setting.
+    $cloudzyVisitorSidebar = request()->cookie('cloudzy_sidebar');
+    $cloudzySidebar = $cloudzyVisitorSidebar === 'collapsed'
+        ? 'collapsed'
+        : $cloudzyDefaultSidebar;
+
+    // Branding from Cloudzy Studio. The theme works without the addon, so
+    // every value falls back to PNLCS's own company name and custom logo.
+    $cloudzyBranding = [
+        'name' => company_name(),
+        'mark' => mb_substr(company_name(), 0, 1),
+        'tagline' => 'Stratosphere',
+        'logo' => $customLogo ?? '',
+        'context_image' => '',
+        'context_note' => '',
+    ];
+    if (class_exists(\Modules\Addons\CloudzyStudio\Support\Settings::class)) {
+        try {
+            $cloudzySavedBranding = \Modules\Addons\CloudzyStudio\Support\Settings::branding();
+            if (is_array($cloudzySavedBranding)) {
+                $cloudzyBrandName = trim((string) ($cloudzySavedBranding['name'] ?? ''));
+                $cloudzyBrandMark = trim((string) ($cloudzySavedBranding['mark'] ?? ''));
+                $cloudzyLogo = trim((string) ($cloudzySavedBranding['logo'] ?? ''));
+                $cloudzyContextImage = trim((string) ($cloudzySavedBranding['context_image'] ?? ''));
+                $cloudzyBranding = [
+                    'name' => $cloudzyBrandName !== '' ? $cloudzyBrandName : company_name(),
+                    'mark' => $cloudzyBrandMark !== '' ? $cloudzyBrandMark : mb_substr($cloudzyBrandName !== '' ? $cloudzyBrandName : company_name(), 0, 1),
+                    'tagline' => trim((string) ($cloudzySavedBranding['tagline'] ?? '')),
+                    'logo' => $cloudzyLogo !== '' ? (preg_match('#^https?://#i', $cloudzyLogo) ? $cloudzyLogo : asset($cloudzyLogo)) : ($customLogo ?? ''),
+                    'context_image' => $cloudzyContextImage !== '' ? (preg_match('#^https?://#i', $cloudzyContextImage) ? $cloudzyContextImage : asset($cloudzyContextImage)) : '',
+                    'context_note' => trim((string) ($cloudzySavedBranding['context_note'] ?? '')),
+                ];
+            }
+        } catch (\Throwable) {
+        }
+    }
 
     // Page SEO from Cloudzy Studio, when the addon is active. A page's own
     // title wins: it may carry an invoice number or a ticket subject.
@@ -40,7 +96,7 @@
     @section('meta_description', $cloudzySeo['description'])
 @endif
 <!DOCTYPE html>
-<html lang="{{ $currentLocale ?? 'en' }}" dir="{{ $textDirection ?? 'ltr' }}" data-theme="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'dark' : 'light' }}" data-cloudzy-sidebar="{{ $cloudzySidebar }}" data-cloudzy-sidebar-position="{{ $cloudzySidebarPosition }}" data-cloudzy-sidebar-sticky="{{ $cloudzySticky ? 'true' : 'false' }}" data-cloudzy-density="{{ $cloudzyDensity }}" data-cloudzy-header="{{ $cloudzyHeader }}" data-cloudzy-footer="{{ $cloudzyFooter }}" data-cloudzy-content-width="{{ $cloudzyContentWidth }}" data-cloudzy-page="{{ request()->route()?->getName() ?? 'client.home' }}" style="--cz-sidebar-w: {{ $cloudzySidebarWidth }}px">
+<html lang="{{ $currentLocale ?? 'en' }}" dir="{{ $textDirection ?? 'ltr' }}" data-theme="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'dark' : 'light' }}" data-cloudzy-sidebar="{{ $cloudzySidebar }}" data-cloudzy-page-sidebar="{{ $cloudzyDefaultSidebar }}" data-cloudzy-drawer="closed" data-cloudzy-sidebar-position="{{ $cloudzySidebarPosition }}" data-cloudzy-sidebar-sticky="{{ $cloudzySticky ? 'true' : 'false' }}" data-cloudzy-density="{{ $cloudzyDensity }}" data-cloudzy-header="{{ $cloudzyHeader }}" data-cloudzy-footer="{{ $cloudzyFooter }}" data-cloudzy-content-width="{{ $cloudzyContentWidth }}" data-cloudzy-page="{{ request()->route()?->getName() ?? 'client.home' }}" @if(session('impersonating_admin_id')) data-cloudzy-impersonating="true" @endif style="--cz-sidebar-w: {{ $cloudzySidebarWidth }}px">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -356,42 +412,36 @@
         .w-full{width:100%}
         code{font-family:monospace}
     
-        /* ===== DARK MODE ===== */
+        /* ===== DARK MODE =====
+           The active palette is printed by PNLCS and Cloudzy Studio under
+           --theme-* plus the theme's own --cz-* layer. These aliases only
+           teach PNLCS's legacy --bg/--card variables to follow that palette;
+           fixed !important slate colours used to win over every look. */
         :root[data-theme="dark"] {
-            --bg:#0f172a; --card:#1e293b; --border:#334155;
-            --text:#e2e8f0; --muted:#94a3b8;
+            --bg: var(--theme-body-bg, #050B14);
+            --card: var(--theme-card-bg, #0B1624);
+            --border: var(--theme-border-color, #1E3345);
+            --text: var(--theme-text-color, #E6F1F7);
+            --muted: var(--theme-muted-color, #8FA6B6);
+            --primary: var(--theme-primary, #7DD3FC);
+            --primary-light: var(--theme-primary-light, #0C2B3D);
+            --primary-dark: var(--theme-primary-dark, #38BDF8);
+            --accent: var(--theme-accent, #22D3EE);
+            --shadow: 0 1px 3px rgba(0,0,0,.4), 0 1px 2px rgba(0,0,0,.3);
+            --shadow-md: 0 12px 34px rgba(0,0,0,.42);
         }
-        :root[data-theme="dark"] body { background:var(--bg) !important; color:var(--text) !important; }
-        :root[data-theme="dark"] .pn-navbar { background:#1e293b !important; border-color:var(--border) !important; }
-        :root[data-theme="dark"] .pn-card { background:#1e293b !important; border-color:var(--border) !important; }
-        :root[data-theme="dark"] .pn-table th { background:#1e293b !important; }
-        :root[data-theme="dark"] .pn-table td { border-color:var(--border) !important; }
-        :root[data-theme="dark"] .pn-table tbody tr:hover td { background:#334155 !important; }
-        :root[data-theme="dark"] .form-control, :root[data-theme="dark"] .pn-input { background:#1e293b !important; border-color:#475569 !important; color:#e2e8f0 !important; }
-        :root[data-theme="dark"] .pn-footer { background:#1e293b !important; border-color:var(--border) !important; color:var(--muted) !important; }
-        :root[data-theme="dark"] .pn-dropdown { background:#1e293b !important; border-color:var(--border) !important; }
-        :root[data-theme="dark"] .pn-dropdown a { color:#e2e8f0 !important; }
-        :root[data-theme="dark"] .pn-dropdown a:hover { background:#334155 !important; }
-        :root[data-theme="dark"] .pn-card-title { color:#e2e8f0 !important; }
-        :root[data-theme="dark"] .pn-page-title { color:#e2e8f0 !important; }
-        :root[data-theme="dark"] .pn-stat-val { color:#e2e8f0 !important; }
-        :root[data-theme="dark"] .pn-detail-list .val { color:#e2e8f0 !important; }
-        :root[data-theme="dark"] .pn-detail-list li { border-color:var(--border) !important; }
-        :root[data-theme="dark"] .pn-msg { background:#1e293b !important; border-color:var(--border) !important; }
-        :root[data-theme="dark"] .pn-msg-head { background:#0f172a !important; }
-        :root[data-theme="dark"] .pn-msg-body { color:#cbd5e1 !important; }
-        :root[data-theme="dark"] .pn-alert-info { background:#1e3a5f !important; border-color:#2563eb !important; color:#bfdbfe !important; }
-        :root[data-theme="dark"] .pn-alert-success { background:#14532d !important; border-color:#16a34a !important; color:#86efac !important; }
-        :root[data-theme="dark"] .pn-alert-warning { background:#451a03 !important; border-color:#d97706 !important; color:#fde68a !important; }
-        :root[data-theme="dark"] .pn-alert-error, :root[data-theme="dark"] .pn-alert-danger { background:#450a0a !important; border-color:#dc2626 !important; color:#fca5a5 !important; }
-        /* Badges carry fixed light pastels; in the dark they turned into pale
-           chips with unreadable text. Deep tones, same meaning. */
-        :root[data-theme="dark"] .badge-active, :root[data-theme="dark"] .badge-paid { background:#14532d !important; color:#86efac !important; }
-        :root[data-theme="dark"] .badge-pending { background:#422006 !important; color:#fde047 !important; }
-        :root[data-theme="dark"] .badge-unpaid { background:#431407 !important; color:#fdba74 !important; }
-        :root[data-theme="dark"] .badge-overdue { background:#450a0a !important; color:#fca5a5 !important; }
+        /* Badges and alerts carry fixed light pastels. In the dark they need
+           deep tones with the same meaning. */
+        :root[data-theme="dark"] .pn-alert-info { background:#1e3a5f; border-color:#2563eb; color:#bfdbfe; }
+        :root[data-theme="dark"] .pn-alert-success { background:#14532d; border-color:#16a34a; color:#86efac; }
+        :root[data-theme="dark"] .pn-alert-warning { background:#451a03; border-color:#d97706; color:#fde68a; }
+        :root[data-theme="dark"] .pn-alert-error, :root[data-theme="dark"] .pn-alert-danger { background:#450a0a; border-color:#dc2626; color:#fca5a5; }
+        :root[data-theme="dark"] .badge-active, :root[data-theme="dark"] .badge-paid { background:#14532d; color:#86efac; }
+        :root[data-theme="dark"] .badge-pending { background:#422006; color:#fde047; }
+        :root[data-theme="dark"] .badge-unpaid { background:#431407; color:#fdba74; }
+        :root[data-theme="dark"] .badge-overdue { background:#450a0a; color:#fca5a5; }
         :root[data-theme="dark"] .badge-suspended, :root[data-theme="dark"] .badge-terminated,
-        :root[data-theme="dark"] .badge-cancelled, :root[data-theme="dark"] .badge-closed { background:#1e293b !important; color:var(--muted) !important; }
+        :root[data-theme="dark"] .badge-cancelled, :root[data-theme="dark"] .badge-closed { background:var(--bg); color:var(--muted); }
     </style>
     @yield("styles")
 
@@ -401,7 +451,6 @@
     {!! hook_output('ClientAreaHeadOutput', ['user' => auth()->user()]) !!}
     @include('partials.dialog-boot')
     @include('partials.locale-alternates')
-    <script>(function(){var r=document.documentElement,p=r.getAttribute('data-cloudzy-page-sidebar');if(p==='single'||p==='dual'||p==='collapsed'){r.setAttribute('data-cloudzy-sidebar',p);return;}try{var m=localStorage.getItem('cloudzy.sidebar');if(m==='single'||m==='dual'||m==='collapsed'){r.setAttribute('data-cloudzy-sidebar',m);}}catch(e){}})();</script>
     @if(!empty($activeThemeAssets))
     <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css">
     <script src="{{ $activeThemeAssets }}/js/theme.js" defer></script>
@@ -409,17 +458,17 @@
 </head>
 <body class="cz-client">
 @if(session('impersonating_admin_id'))
-<div style="background:#f59e0b;color:#000;padding:8px 16px;text-align:center;font-weight:600;font-size:13px;position:sticky;top:0;z-index:9999;">
+<div class="cz-impersonation">
     {{ __("client.impersonation.viewing_as") }} {{ auth()->user()->full_name ?? auth()->user()->email }}.
-    <a href="{{ route('admin.clients.stop-impersonation') }}" style="color:#000;text-decoration:underline;margin-left:10px;">
+    <a href="{{ route('admin.clients.stop-impersonation') }}">
         &larr; {{ __("client.impersonation.return_to_admin") }}
     </a>
 </div>
 @endif
 
 <div class="cz-shell">
-    @include('client.layouts.partials.sidebar')
-    @include('client.layouts.partials.context')
+    @include('client.layouts.partials.sidebar', ['branding' => $cloudzyBranding])
+    @include('client.layouts.partials.context', ['branding' => $cloudzyBranding])
     <div class="cz-main">
         @include('client.layouts.partials.topbar')
         <div class="cz-content">
@@ -516,57 +565,8 @@
 @yield("scripts")
 {{-- A page may push instead of yielding; without this the block is silently discarded. --}}
 @stack('scripts')
-<script>
-// Fold the bar into the menu button when it does not fit the window.
-(function () {
-    var bar = document.querySelector(".pn-navbar"), inner = bar && bar.querySelector(".pn-navbar-inner");
-    if (!inner) return;
-    function fit() {
-        bar.classList.remove("pn-compact");
-        if (inner.scrollWidth > inner.clientWidth + 1) bar.classList.add("pn-compact");
-    }
-    fit();
-    window.addEventListener("resize", fit);
-    window.addEventListener("load", fit);
-})();
-// Dropdown click toggle for mobile/touch
-document.querySelectorAll(".pn-nav-item > .pn-nav-link, .pn-nav-item > button.pn-nav-link").forEach(function(link) {
-    link.addEventListener("click", function(e) {
-        var item = this.closest(".pn-nav-item");
-        if (item.querySelector(".pn-dropdown")) {
-            e.preventDefault();
-            // Close others
-            document.querySelectorAll(".pn-nav-item.open").forEach(function(el) {
-                if (el !== item) el.classList.remove("open");
-            });
-            item.classList.toggle("open");
-        }
-    });
-});
-// Close dropdowns when clicking outside
-document.addEventListener("click", function(e) {
-    if (!e.target.closest(".pn-nav-item")) {
-        document.querySelectorAll(".pn-nav-item.open").forEach(function(el) { el.classList.remove("open"); });
-    }
-});
-</script>
 
     <link href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css" rel="stylesheet">
-    <script>
-    function toggleDarkMode(){var d=document.documentElement.getAttribute('data-theme')==='dark';var n=d?'light':'dark';document.documentElement.setAttribute('data-theme',n);document.cookie='pnlcs_theme='+n+';path=/;max-age=31536000;SameSite=Lax';var li=document.getElementById('lightIcon'),di=document.getElementById('darkIcon');if(li&&di){li.style.display=d?'':'none';di.style.display=d?'none':'';}}
-    (function(){var m=document.cookie.match(/pnlcs_theme=(\w+)/);if(m&&m[1]==='dark'){document.documentElement.setAttribute('data-theme','dark');var li=document.getElementById('lightIcon'),di=document.getElementById('darkIcon');if(li)li.style.display='';if(di)di.style.display='none';}})();
-    </script>
     {!! hook_output('ClientAreaFooterOutput', ['user' => auth()->user()]) !!}
 </body>
 </html>
-<script>
-document.addEventListener('DOMContentLoaded',function(){
-    document.querySelectorAll('form').forEach(function(f){
-        f.addEventListener('submit',function(){
-            var btn=f.querySelector('button[type=submit],input[type=submit]');
-            if(btn&&!btn.disabled){btn.disabled=true;btn.classList.add('submitting');
-            setTimeout(function(){btn.disabled=false;btn.classList.remove('submitting');},5000);}
-        });
-    });
-});
-</script>
