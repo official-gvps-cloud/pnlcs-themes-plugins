@@ -2,7 +2,7 @@
 
 The admin half of the **Cloudzy** theme for [PNLCS](https://pnlcs.com): a Style Builder that generates the whole design from brand inputs, a homepage builder, brand identity fields and a style library — modeled on the workflow of [Lagom's Style Builder](https://lagom.rsstudio.net/style-builder/).
 
-Version 1.0.0 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for previewing (editing works regardless).
+Version 1.0.1 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for previewing (editing works regardless).
 
 ## Requirements
 
@@ -60,6 +60,11 @@ tests/                   23 unit tests over the engine, registry and branding
 - The theme works without the addon, and the addon works without the theme being active (preview disabled, editing enabled).
 
 ## Changelog
+
+### 1.0.1 — 2026-12-15
+
+- Make the asset-controller test portable on the official Alpine/musl runtime image, where PHP does not define the `GLOB_BRACE` constant; application routes and behaviour are unchanged.
+- Align the asset cache-busting version and module version with the 1.0.1 release. Pairs with the Cloudzy theme 1.0.1 client-area fixes.
 
 ### 1.0.0 — 2026-12-14
 - Initial 1.0.0 release: complete rebuild around the style engine and the Lagom-style workflow — Style Builder generating all 56 tokens for light and dark, live preview, Website tab, Brand screen, and Library with saved styles and export/import.

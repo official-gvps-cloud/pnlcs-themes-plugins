@@ -49,7 +49,16 @@ class AssetControllerTest extends TestCase
         $root = dirname(__DIR__).'/assets';
 
         foreach (array_keys(AssetController::ASSETS) as $name) {
-            $found = glob($root.'/{css,js}/'.$name, GLOB_BRACE) ?: [];
+            // The pinned runtime image is Alpine/musl, where PHP's GLOB_BRACE
+            // constant is not defined. Scan the css/ and js/ asset directories
+            // portably instead of a brace glob so the suite is green on the
+            // shipped runtime as well as on glibc/Debian.
+            $found = [];
+            foreach (['css', 'js'] as $directory) {
+                if (is_file($root.'/'.$directory.'/'.$name)) {
+                    $found[] = $directory.'/'.$name;
+                }
+            }
             $this->assertNotEmpty($found, "{$name} is whitelisted but no file matches.");
         }
     }

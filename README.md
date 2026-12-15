@@ -35,8 +35,8 @@ Two packages for the PNLCS back office and two for its front end, all drop-in: e
 |---|---|:---:|---|
 | **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.0.0 |
 | **SSL Nav Visibility addon** | `modules/Addons/SslNavVisibility/` | `modules/Addons/SslNavVisibility` | 1.0.0 |
-| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.0.0 |
-| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.0.0 |
+| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.0.1 |
+| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.0.1 |
 | **Packaged installs** | `dist/*.zip` | - | per release |
 
 ## Requirements
@@ -78,7 +78,7 @@ Details: [`modules/Addons/SslNavVisibility/README.md`](modules/Addons/SslNavVisi
 ### Cloudzy theme
 
 ```text
-dist/cloudzy-theme-1.0.0.zip  ->  themes/
+dist/cloudzy-theme-1.0.1.zip  ->  themes/
 ```
 
 The archive contains the top-level `cloudzy/` folder. **Replacing an older Cloudzy build: delete the old `themes/cloudzy` folder first** (after a backup) — the rebuild removes many files, and stale leftovers break nothing but bloat. Then extract, or upload the ZIP on **Setup → Appearance → Themes**, and activate **Cloudzy**. The theme works on its own with its shipped Clearwater palette.
@@ -88,7 +88,7 @@ Full guide: [`themes/cloudzy/README.md`](themes/cloudzy/README.md)
 ### Cloudzy Studio addon
 
 ```text
-dist/cloudzy-studio-1.0.0.zip  ->  modules/Addons/
+dist/cloudzy-studio-1.0.1.zip  ->  modules/Addons/
 ```
 
 The archive contains the top-level `CloudzyStudio/` folder. Activate **Cloudzy Studio** under Extensions; it adds the Style Builder, homepage editor, brand fields and style library at `/admin/cloudzy`.

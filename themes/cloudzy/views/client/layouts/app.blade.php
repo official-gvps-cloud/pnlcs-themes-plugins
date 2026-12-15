@@ -67,8 +67,16 @@
     <style id="theme-vars">{!! $themeCssVars !!}</style>
     @endif
     @if(!empty($activeThemeAssets))
-    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.0.0">
-    <script src="{{ $activeThemeAssets }}/js/theme.js?v=1.0.0" defer></script>
+    {{-- PNLCS 1.37 ships the legacy client component layer (stat grid,
+         welcome banner, 2-col layout, empty states, actions, ...) as an
+         inline <style> in its OWN client layout. This replacement layout
+         does not carry that block, so the version-matched base is vendored
+         at assets/css/pnlcs-base.css and loaded FIRST. theme.css's
+         .cz-client rules have higher specificity and re-skin it with the
+         Cloudzy tokens; the base only supplies structure + fallbacks. --}}
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/pnlcs-base.css?v=1.0.1">
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.0.1">
+    <script src="{{ $activeThemeAssets }}/js/theme.js?v=1.0.1" defer></script>
     @endif
     @yield("styles")
     @if(($textDirection ?? 'ltr') === 'rtl')

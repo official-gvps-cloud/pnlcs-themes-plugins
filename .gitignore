@@ -5,3 +5,5 @@
 .qoder-user-skill-runtime
 .zcode/
 .commandcode/
+.claude/
+dist/.mimosa/

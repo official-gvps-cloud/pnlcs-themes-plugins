@@ -43,7 +43,12 @@
     } catch (\Throwable) {
         $czAssets = null;
     }
-    $czAssetVersion = '1.0.0';
+    $czAssetVersion = '1.0.1';
+
+    // The shared topbar would otherwise derive its crumb from the admin
+    // preview route name ("Cloudzy Admin Style Preview"). Give it a clean
+    // preview-only label; real pages leave this unset and use their route.
+    $czPreviewCrumb = 'Style Preview';
 @endphp
 <!DOCTYPE html>
 <html lang="en" data-theme="light"
@@ -67,8 +72,14 @@
     <style id="cloudzy-vars">{!! $czVarsCss !!}</style>
     @if($czAssets)
     <link rel="stylesheet" href="{{ $czAssets }}/css/theme.css?v={{ $czAssetVersion }}">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css">
     <script src="{{ $czAssets }}/js/theme.js?v={{ $czAssetVersion }}" defer></script>
     @endif
+    <style>
+        /* The off-canvas mobile drawer is translated off-screen; clip its
+           overflow so the preview iframe never gains a horizontal scrollbar. */
+        html, body { overflow-x: clip; }
+    </style>
     <script>
     // Live edits from the builder: override the saved tokens, flip the
     // scheme, and apply layout changes. Scoped to same-origin messages only.

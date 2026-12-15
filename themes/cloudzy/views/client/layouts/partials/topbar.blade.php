@@ -4,7 +4,25 @@
      breadcrumbs and title. --}}
 @php
     $routeName = request()->route()?->getName() ?? 'client.home';
-    $crumb = \Illuminate\Support\Str::of($routeName)->after('client.')->replace(['.', '-', '_'], ' ')->headline();
+    // The Style Builder preview renders on an admin route; the preview shell
+    // passes a clean label so the crumb never reads "Cloudzy Admin Style
+    // Preview".
+    $routeCrumb = \Illuminate\Support\Str::of($routeName)->after('client.')->replace(['.', '-', '_'], ' ')->headline();
+    // On real pages prefer the translated page title the H1 and <title> use,
+    // so client.ssl.index reads "SSL Certificates" rather than "Ssl Index",
+    // and client.services.index reads "My Products & Services" instead of
+    // "Services Index". yieldContent() is exactly what @yield compiles to;
+    // the child view's title section is already rendered by this layout's
+    // <title> and H1, so it is available here and safe to yield again.
+    // The title section is stored already HTML-escaped (startSection runs
+    // e() on an inline @section), so yieldContent() can contain entities such
+    // as &amp;. Decode entities and strip tags to get the visible plain text;
+    // the {{ $crumb }} output below then escapes exactly once. Without this,
+    // an "&" in a page title rendered as the literal text "&amp;" in the crumb.
+    $pageTitle = trim(strip_tags(html_entity_decode(
+        (string) $__env->yieldContent('title'), ENT_QUOTES, 'UTF-8'
+    )));
+    $crumb = $czPreviewCrumb ?? ($pageTitle !== '' ? $pageTitle : $routeCrumb);
     $isSidebarLayout = ($czLayout['navigation'] ?? 'sidebar') === 'sidebar';
 @endphp
 <header class="cz-topbar">

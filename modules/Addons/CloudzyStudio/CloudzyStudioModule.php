@@ -23,7 +23,7 @@ use Modules\Addons\CloudzyStudio\Support\Style;
 class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 {
     /** Cache-busting version for the asset route. Keep in step with getVersion(). */
-    public const VERSION = '1.0.0';
+    public const VERSION = '1.0.1';
 
     public function getName(): string
     {
@@ -42,7 +42,7 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function getVersion(): string
     {
-        return '1.0.0';
+        return '1.0.1';
     }
 
     public function getAuthor(): string
@@ -56,6 +56,14 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
     public function changelog(): array
     {
         return [
+            [
+                'version' => '1.0.1',
+                'date' => '2026-12-15',
+                'changes' => [
+                    'Make the asset-controller test portable on the official Alpine/musl runtime image, where PHP does not define the GLOB_BRACE constant; application routes and behaviour are unchanged.',
+                    'Align the asset cache-busting version and module version with the 1.0.1 release. Pairs with the Cloudzy theme 1.0.1 client-area fixes.',
+                ],
+            ],
             [
                 'version' => '1.0.0',
                 'date' => '2026-12-14',

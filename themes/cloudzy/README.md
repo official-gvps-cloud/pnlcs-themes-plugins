@@ -2,7 +2,7 @@
 
 A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. One navigation layout, one design-token system, light and dark — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.0.0 · Requires PNLCS `>=1.37 <2`.
+Version 1.0.1 · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
@@ -70,6 +70,12 @@ views/cloudzy-preview/*        the Style Builder's preview pages
 - **Dark mode looks off** — with the Studio active, dark tokens come from the Style Builder's dark scheme; without it, the theme ships a fallback dark palette.
 
 ## Changelog
+
+### 1.0.1 — 2026-12-15
+
+- Restore the PNLCS 1.37 client component layer (`.pn-stat-grid`, `.pn-welcome`, two-column panels, empty states, quick actions) that the rebuilt shell layout no longer prints inline. It now ships as `assets/css/pnlcs-base.css`, loaded before `theme.css`, so every core client page keeps its structure and the Cloudzy tokens re-skin it. Fixes overlapping dashboard stat cards and a clipped welcome banner.
+- Breadcrumbs use the translated page title instead of the raw route name (`Ssl Index` → `SSL Certificates`, `Services Index` → `My Products & Services`), and no longer double-encode an ampersand.
+- Style Builder preview: a clean preview-only breadcrumb and no horizontal scrollbar in the preview iframe.
 
 ### 1.0.0 — 2026-12-14
 - Initial 1.0.0 release: clean Lagom-style client area with one navigation layout (sidebar or topbar, left/right, collapsible rail, comfortable/compact density, condensed rhythm, standard/minimal footer, boxed content), light and dark schemes.
