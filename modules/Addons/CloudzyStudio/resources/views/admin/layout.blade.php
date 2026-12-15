@@ -1,34 +1,50 @@
 @extends('admin.layouts.app')
 
-@section('title', $title ?? 'Cloudzy Studio')
+@section('title', 'Cloudzy Studio')
+
+@php
+    $version = '1.0.0';
+    // Cache-busting version for the asset route (max-age=3600 answers).
+    $assetVersion = \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION;
+@endphp
 
 @section('content')
-<link rel="stylesheet" href="{{ url('cloudzy-studio/assets/admin.css') }}">
-<div class="cz-admin">
-    <header class="cz-admin__head">
-        <div class="cz-admin__brand">
-            <span class="cz-admin__mark" aria-hidden="true">C</span>
+{{-- The core admin layout has no styles stack: the link prints here, in
+     the body, exactly as the 1.0 layout did. The ?v= busts browser caches
+     after a deploy — the asset route answers with max-age=3600. --}}
+<link rel="stylesheet" href="{{ route('cloudzy.asset', ['asset' => 'admin.css']) }}?v={{ $assetVersion }}">
+<div class="cza">
+    <div class="cza-header">
+        <div class="cza-brand">
+            <span class="cza-brand__mark">C</span>
             <div>
-                <h1>{{ $heading ?? 'Cloudzy Studio' }}</h1>
-                <p>{{ $subheading ?? 'Palette, layout and page control for the Cloudzy theme.' }}</p>
+                <h1 class="cza-brand__title">Cloudzy Studio</h1>
+                <div class="cza-brand__sub">Style, homepage and brand for the Cloudzy theme · v{{ $version }}</div>
             </div>
         </div>
-        <div class="cz-admin__meta">
-            <span class="cza-chip"><i></i> PNLCS 1.37</span>
-            <span class="cza-chip">v1.0.2</span>
+        <div>
+            @if(($themeActive ?? true) === false)
+                <span class="cza-pill cza-pill--warn">Cloudzy theme not active</span>
+            @else
+                <span class="cza-pill cza-pill--ok">Cloudzy theme active</span>
+            @endif
         </div>
-    </header>
+    </div>
 
-    <nav class="cz-admin__tabs" aria-label="Cloudzy Studio">
-        <a class="cz-admin__tab {{ request()->routeIs('cloudzy.admin.overview') ? 'is-active' : '' }}" href="{{ route('cloudzy.admin.overview') }}">Overview</a>
-        <a class="cz-admin__tab {{ request()->routeIs('cloudzy.admin.appearance*') ? 'is-active' : '' }}" href="{{ route('cloudzy.admin.appearance') }}">Appearance</a>
-        <a class="cz-admin__tab {{ request()->routeIs('cloudzy.admin.layouts*') ? 'is-active' : '' }}" href="{{ route('cloudzy.admin.layouts') }}">Layouts</a>
-        <a class="cz-admin__tab {{ request()->routeIs('cloudzy.admin.branding*') ? 'is-active' : '' }}" href="{{ route('cloudzy.admin.branding') }}">Brand</a>
-        <a class="cz-admin__tab {{ request()->routeIs('cloudzy.admin.pages*') ? 'is-active' : '' }}" href="{{ route('cloudzy.admin.pages') }}">Pages</a>
-        <a class="cz-admin__tab {{ request()->routeIs('cloudzy.admin.looks*') ? 'is-active' : '' }}" href="{{ route('cloudzy.admin.looks') }}">Looks</a>
-        <a class="cz-admin__tab {{ request()->routeIs('cloudzy.admin.tools*') ? 'is-active' : '' }}" href="{{ route('cloudzy.admin.tools') }}">Tools</a>
+    @if(session('success'))
+        <div class="cza-flash">{{ session('success') }}</div>
+    @endif
+    @if(session('error'))
+        <div class="cza-flash cza-flash--error">{{ session('error') }}</div>
+    @endif
+
+    <nav class="cza-tabs" aria-label="Cloudzy Studio">
+        <a href="{{ route('cloudzy.admin.overview') }}" @if(($activeTab ?? '') === 'style') class="is-active" @endif>Style</a>
+        <a href="{{ route('cloudzy.admin.website') }}" @if(($activeTab ?? '') === 'website') class="is-active" @endif>Website</a>
+        <a href="{{ route('cloudzy.admin.brand') }}" @if(($activeTab ?? '') === 'brand') class="is-active" @endif>Brand</a>
+        <a href="{{ route('cloudzy.admin.library') }}" @if(($activeTab ?? '') === 'library') class="is-active" @endif>Library</a>
     </nav>
 
-    @yield('cloudzy')
+    @yield('studio')
 </div>
 @endsection

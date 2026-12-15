@@ -2,7 +2,7 @@
 
 Hides the **SSL** entry in the client-area navigation while SSL cannot be sold, and shows it again once you have a configured SSL module and a sellable SSL product. No core file is edited.
 
-Version 1.0.1 · Author GVPS · Updated 2026-12-14. There is no manifest: the addon registers itself through its class (`SslNavVisibilityModule`).
+Version 1.0.0 · Author GVPS · Updated 2026-12-14. There is no manifest: the addon registers itself through its class (`SslNavVisibilityModule`).
 
 ## Contents
 
@@ -27,7 +27,7 @@ Runs inside a PNLCS install and uses the platform classes `AddonSetting`, `Produ
 
 ## Install
 
-Extract `dist/ssl-nav-visibility-addon-1.0.1.zip` into `modules/Addons` — the archive already contains the top-level `SslNavVisibility/` folder. Then activate **SSL Nav Visibility** under **Extensions** (or Setup → Modules → Addons) and open its page to see the current state and change the mode.
+Extract `dist/ssl-nav-visibility-addon-1.0.0.zip` into `modules/Addons` — the archive already contains the top-level `SslNavVisibility/` folder. Then activate **SSL Nav Visibility** under **Extensions** (or Setup → Modules → Addons) and open its page to see the current state and change the mode.
 
 The addon has no tables and no dependencies; activation is just a switch.
 
@@ -43,7 +43,7 @@ In **Automatic** mode the link is hidden when any enabled requirement fails. Wit
 
 ## How it hides the link
 
-The addon registers a callback on `ClientAreaHeadOutput` (in `hooks.php`) and returns a small `<style>` block only when the decision is "hide". The selectors are scoped to navigation containers and built from the real route path (`/client/ssl`), so links elsewhere on the page — for example a certificate's own page links — are not affected. Core navbars (`.pn-nav`, `.pn-navbar`, `.main-nav__*`) and the Cloudzy sidebar (`#cz-sidebar .cz-nav`) are covered. The `.pn-nav-item:has(...)` and `.cz-nav__group:has(...)` rules also collapse the empty wrapper on browsers that support `:has()`; older browsers still hide the link itself.
+The addon registers a callback on `ClientAreaHeadOutput` (in `hooks.php`) and returns a small `<style>` block only when the decision is "hide". The selectors are scoped to navigation containers and built from the real route path (`/client/ssl`), so links elsewhere on the page — for example a certificate's own page links — are not affected. Core navbars (`.pn-nav`, `.pn-navbar`, `.main-nav__*`) and the Cloudzy sidebar (`.cz-nav`) and topbar (`.cz-navbar`) are covered. The `.pn-nav-item:has(...)`, `.cz-nav__group:has(...)` and `.cz-navbar__item:has(...)` rules also collapse the empty wrapper on browsers that support `:has()`; older browsers still hide the link itself.
 
 The SSL page and routes remain reachable by URL, which is what you want for customers who already own certificates; only the navigation entry is hidden.
 
@@ -79,5 +79,4 @@ Works with the core client layout and the Cloudzy theme sidebar. Themes that dro
 
 | Version | Date | Changes |
 |---|---|---|
-| 1.0.1 | 2026-12-14 | Cloudzy theme support: hides the SSL entry in the `.cz-nav` sidebar and collapses an empty group wrapper. |
-| 1.0.0 | 2026-12-10 | Initial release: automatic SSL nav hiding based on module readiness and sellable products; admin modes automatic, always show, always hide. |
+| 1.0.0 | 2026-12-14 | Initial 1.0.0 release: automatic SSL nav hiding based on module readiness and sellable products; admin modes automatic, always show, always hide; works with the core client navigation and the Cloudzy theme sidebar and topbar, collapsing an empty nav group when the SSL entry is the only child. |

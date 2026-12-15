@@ -1,23 +1,28 @@
-{{-- Primary navigation. The same links PNLCS renders in its navbar, rebuilt as
-     a sidebar that can be single, dual or collapsed. Branding comes from
-     Cloudzy Studio when it is active, with PNLCS's own logo as the fallback. --}}
+{{-- The primary navigation column (sidebar layout). One column, no second
+     "context" column: every section lives here as an expandable group.
+     Class names (cz-sidebar, cz-nav, cz-nav__group, cz-nav__sub) are part
+     of the theme's contract with the SSL Nav Visibility addon. --}}
 @php
-    $branding = $branding ?? [];
-    $brandName = $branding['name'] ?? company_name();
-    $brandMark = $branding['mark'] ?? mb_substr(company_name(), 0, 1);
-    $brandTagline = $branding['tagline'] ?? 'Stratosphere';
-    $brandLogo = $branding['logo'] ?? ($customLogo ?? '');
+    // Self-sufficient: the client layout and the Style Builder preview both
+    // hand a complete array over, but a render without one still works.
+    $branding = $czBranding ?? [
+        'name' => company_name(),
+        'mark' => mb_substr(company_name(), 0, 1),
+        'tagline' => '',
+        'logo' => $customLogo ?? '',
+        'logo_url' => $customLogo ?? '',
+    ];
 @endphp
-<aside class="cz-sidebar" id="cz-sidebar" aria-label="{{ $brandName }}">
+<aside class="cz-sidebar" id="cz-sidebar" aria-label="{{ $branding['name'] ?? company_name() }}">
     <a href="{{ route('client.home') }}" class="cz-sidebar__brand">
-        @if($brandLogo)
-            <img src="{{ $brandLogo }}" alt="{{ $brandName }}">
+        @if(! empty($branding['logo_url']))
+            <img src="{{ $branding['logo_url'] }}" alt="{{ $branding['name'] }}">
         @else
-            <span class="cz-sidebar__mark" aria-hidden="true">{{ $brandMark }}</span>
+            <span class="cz-sidebar__mark" aria-hidden="true">{{ $branding['mark'] }}</span>
             <span class="cz-sidebar__brand-text">
-                {{ $brandName }}
-                @if($brandTagline !== '')
-                    <span class="cz-sidebar__brand-sub">{{ $brandTagline }}</span>
+                {{ $branding['name'] }}
+                @if(! empty($branding['tagline']))
+                    <span class="cz-sidebar__brand-sub">{{ $branding['tagline'] }}</span>
                 @endif
             </span>
         @endif
@@ -48,7 +53,7 @@
                 <svg class="cz-nav__chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </summary>
             <div class="cz-nav__sub">
-                <a href="{{ route('client.domains.index') }}" class="{{ request()->routeIs('client.domains.*') ? 'is-active' : '' }}">{{ __('client.nav.my_domains') }}</a>
+                <a href="{{ route('client.domains.index') }}" class="{{ request()->routeIs('client.domains.index') ? 'is-active' : '' }}">{{ __('client.nav.my_domains') }}</a>
                 <a href="{{ route('client.domain.search') }}" class="{{ request()->routeIs('client.domain.search') ? 'is-active' : '' }}">{{ __('client.nav.register_domain') }}</a>
                 <a href="{{ route('client.domain.pricing') }}" class="{{ request()->routeIs('client.domain.pricing') ? 'is-active' : '' }}">{{ __('client.nav.domain_pricing') }}</a>
             </div>
@@ -122,7 +127,7 @@
             @include('client.layouts.partials.language-selector')
             @include('client.layouts.partials.currency-selector')
             @if($darkModeEnabled ?? false)
-            <button type="button" data-cz-dark class="dark-toggle" aria-pressed="false" title="{{ __('client.toggle_dark_mode') }}" aria-label="{{ __('client.toggle_dark_mode') }}" style="background:none;border:1px solid var(--border);border-radius:8px;padding:6px 10px;cursor:pointer;color:var(--muted);font-size:16px;transition:all .15s;">
+            <button type="button" data-cz-dark class="dark-toggle" aria-pressed="false" title="{{ __('client.toggle_dark_mode') }}" aria-label="{{ __('client.toggle_dark_mode') }}" style="background:none;border:1px solid var(--cz-border);border-radius:var(--cz-radius-sm);padding:6px 10px;cursor:pointer;color:var(--cz-muted);font-size:16px;">
                 <i class="ri-sun-line" data-cz-dark-icon="light" style="display:none;" aria-hidden="true"></i>
                 <i class="ri-moon-line" data-cz-dark-icon="dark" aria-hidden="true"></i>
             </button>

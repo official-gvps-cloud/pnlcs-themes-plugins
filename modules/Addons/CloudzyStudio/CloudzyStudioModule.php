@@ -6,17 +6,25 @@ use App\Contracts\AddonModuleInterface;
 use App\Contracts\AdminMenuProvider;
 use Illuminate\Http\Request;
 use Modules\Addons\CloudzyStudio\Support\Settings;
+use Modules\Addons\CloudzyStudio\Support\Style;
 
 /**
  * Cloudzy Studio.
  *
- * The admin half of the Cloudzy theme: saved Looks, per-token palette editing,
- * client layout modes, per-page design overrides and a structured page editor.
- * The theme renders; this addon decides what to render, and both ship
- * separately so a PNLCS install can run the theme without the addon.
+ * The admin half of the Cloudzy theme: a Style Builder that generates the
+ * whole design from a handful of brand inputs, a Website tab for the public
+ * homepage, brand identity fields and a style library. The theme renders;
+ * this addon decides what to render — and both ship separately, so a PNLCS
+ * install can run the theme without the addon.
+ *
+ * Everything is stored in PNLCS's own addon_settings table; the addon owns
+ * no database tables.
  */
 class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 {
+    /** Cache-busting version for the asset route. Keep in step with getVersion(). */
+    public const VERSION = '1.0.0';
+
     public function getName(): string
     {
         return 'cloudzy_studio';
@@ -29,12 +37,12 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function getDescription(): string
     {
-        return 'Palette, layout and page customization for the Cloudzy theme.';
+        return 'Style Builder, layout and homepage builder for the Cloudzy theme.';
     }
 
     public function getVersion(): string
     {
-        return '1.0.2';
+        return '1.0.0';
     }
 
     public function getAuthor(): string
@@ -49,34 +57,15 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
     {
         return [
             [
-                'version' => '1.0.2',
+                'version' => '1.0.0',
                 'date' => '2026-12-14',
                 'changes' => [
-                    'Added a Brand screen for the client brand name, mark, tagline, sidebar logo, context image and context note, with safe PNG/JPG/WebP uploads.',
-                    'Dark mode has its own palette. The head hook now prints light tokens on :root and dark tokens under html[data-theme="dark"], so flipping the toggle actually changes the page.',
-                    'The head hook and the theme layout agree on the visitor sidebar cookie, so a collapsed rail survives navigation.',
-                    'Export/import and Looks carry branding and the dark palette.',
-                ],
-            ],
-            [
-                'version' => '1.0.1',
-                'date' => '2026-12-13',
-                'changes' => [
-                    'Fixed: the asset route built assets/<name>, but the files live in assets/css and assets/js - every Studio stylesheet and script was a 404, so the admin screens rendered unstyled and the page editor buttons did nothing.',
-                    'Fixed: the head hook emitted theme.css/theme.js on pages that already loaded them; it now only supplies them to the standalone sign-in, sign-up, reset and invitation pages.',
-                    'Fixed: the "Global settings readable" diagnostic could never fail (it compared an array against null).',
-                    'The page registry no longer offers structural blocks on the customer dashboard, matching the rule the test enforces.',
-                ],
-            ],
-            [
-                'version' => '1.0.0',
-                'date' => '2026-12-12',
-                'changes' => [
-                    'Six complete Cloudzy Looks with per-token color editing.',
-                    'Single, dual and collapsible client sidebar modes.',
-                    'Per-page design, palette, layout and structured section overrides.',
-                    'Structured page editor with draft/publish, revisions and SEO fields.',
-                    'Export/import, diagnostics and a one-step reset.',
+                    'Initial 1.0.0 release. The Style Builder generates all 56 PNLCS tokens — light and dark — from a handful of brand inputs (colours, fonts, radius, shadows), with manual per-token overrides on top.',
+                    'Live preview panel: representative client pages rendered with the theme\'s own classes, desktop/mobile and light/dark toggles.',
+                    'One client layout setting: Sidebar or Topbar, left or right, collapsible rail, comfortable/compact density, condensed rhythm.',
+                    'Website tab: build the public homepage from PNLCS\'s own homepage sections, with four new Cloudzy section types.',
+                    'Brand screen (name, mark, tagline, logo) and Library (saved styles, export/import, diagnostics, reset).',
+                    'All settings live in PNLCS\'s addon_settings table; no addon-owned database tables. An install from an earlier build keeps its brand and saved Looks through the bundled migration.',
                 ],
             ],
         ];
@@ -97,19 +86,31 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
         return ['success' => true, 'message' => 'Cloudzy Studio upgraded from '.$fromVersion.'.'];
     }
 
+    /**
+     * The small card on the generic addon page: a status line and the way
+     * into the studio.
+     */
     public function output(Request $request): string
     {
-        $appearance = Settings::appearance();
-        $layout = Settings::layout();
+        $style = Settings::style();
+        $presets = Style::presets();
+        $presetName = $presets[$style['preset']]['name'] ?? $style['preset'];
+        $modified = count($style['overrides']['light']) + count($style['overrides']['dark']);
 
-        return view('cloudzy::admin.embed', [
-            'appearance' => $appearance,
-            'layout' => $layout,
-            'pages' => Settings::pageCount(),
-        ])->render();
+        return '<div style="display:flex;flex-direction:column;gap:10px;">'
+            .'<div style="font-size:13.5px;">Active style: <strong>'.e($presetName).'</strong>'
+            .($modified > 0 ? ' · '.$modified.' token override'.($modified === 1 ? '' : 's') : '')
+            .'</div>'
+            .'<div><a href="'.e(route('cloudzy.admin.overview')).'" style="display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:8px;background:var(--primary,#2062c4);color:#fff;text-decoration:none;font-size:13px;font-weight:600;">Open Cloudzy Studio</a></div>'
+            .'</div>';
     }
 
     /**
+     * Legacy Extensions-screen entry. Required by the contract even though
+     * adminMenu() supersedes it for navigation: PNLCS 1.37 declares
+     * sidebar() abstract on AddonModuleInterface, so omitting it is a
+     * fatal class-compile error.
+     *
      * @return array<int, array<string, mixed>>
      */
     public function sidebar(): array

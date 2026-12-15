@@ -16,6 +16,14 @@ class SslNavStylesheetTest extends TestCase
         $this->assertStringContainsString('display:none !important', $css);
     }
 
+    public function test_cloudzy_topbar_layout_ssl_link_is_hidden(): void
+    {
+        $css = SslNav::stylesheet('/client/ssl', SslNav::MODE_AUTO);
+
+        $this->assertStringContainsString('.cz-navbar a[href$="/client/ssl"]', $css);
+        $this->assertStringContainsString('.cz-navbar__item:has(> a[href$="/client/ssl"])', $css);
+    }
+
     public function test_core_navigation_selectors_are_preserved(): void
     {
         $css = SslNav::stylesheet('/client/ssl', SslNav::MODE_AUTO);

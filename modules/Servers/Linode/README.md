@@ -1,9 +1,8 @@
-successfully downloaded text file (SHA: b14839364290bd2df532579e1929323c1556fbc0)
 # Linode (Akamai) server module for PNLCS
 
 Sell and provision Linode compute instances from PNLCS: create, suspend, unsuspend, terminate, resize, reset the root password, power control and backup snapshots from the service pages, plus usage metrics and a client-area instance card. The module is built on the PNLCS module platform: the server form, credentials, product card, panels and usage tiles are declared by the module itself, so nothing in the PNLCS core is edited.
 
-Version 1.12.18 · Author GVPS · Requires PNLCS 1.36-1.x · PHP 8.4
+Version 1.0.0 · Author GVPS · Requires PNLCS 1.36-1.x · PHP 8.4
 
 ## Contents
 
@@ -32,7 +31,7 @@ Version 1.12.18 · Author GVPS · Requires PNLCS 1.36-1.x · PHP 8.4
 
 ### ZIP
 
-1. Take `dist/linode-server-module-1.12.18.zip` from the repository.
+1. Take `dist/linode-server-module-1.0.0.zip` from the repository.
 2. Extract it into the PNLCS root. The entries are prefixed `Linode/`, so the files land in `modules/Servers/Linode`.
 3. Open **Setup → Modules**: *Linode (Akamai)* appears under Servers, marked **Third-party**. Switch it on.
 
@@ -226,67 +225,9 @@ The suite has about 106 test methods. `phpunit.xml` bootstraps the PNLCS install
 
 ## Version and changelog
 
-**1.12.18**
+**1.0.0**
 
-- Fix: the checkout order-field descriptions were added while the page was still in the head, before the fields existed. They are now added on DOM ready, next to the OS-cards upgrade.
-
-**1.12.17**
-
-- The OS cards show `openSUSE` instead of `openSUSE Leap` (the logo follows the short name).
-- The checkout "About your order" card prints each Linode order question's stored description under its field.
-- New **Store URL** field on the Linode product card: it edits the product slug used by `/client/store/configure/<slug>`, sanitized and kept unique with a numeric suffix so two plans can never collide.
-
-**1.12.16**
-
-- Fix: the checkout OS-cards hook was registered inside the admin footer's HTML string, so it never ran on the store configure page. It is now a real hook and the Operating system option renders as OS cards.
-
-**1.12.15**
-
-- Checkout: the Operating system configurable option on the store configure page renders as the same OS cards (logo + version dropdown) as the service panel, upgraded in place by a client-area hook so the original select keeps posting the value and driving the price.
-
-**1.12.14**
-
-- Reinstall: the OS cards are a compact grid (about five per row) instead of full-width rows, each box keeping its logo, name and version dropdown.
-
-**1.12.13**
-
-- Customers are never offered the account's own images. Only public `linode/` distributions are deployable: private images are filtered out of the reinstall picker (even from a stale catalog) and the checkout image choices, and the reinstall validation rejects their ids and tokens, so one customer can never see another customer's or the operator's image.
-
-**1.12.12**
-
-- Reinstall: the OS picker is a list of OS cards - each row shows the distro's real logo, the family name and its version dropdown inline, newest version first. Only the selected card's dropdown is enabled, so one image is submitted.
-
-**1.12.11**
-
-- Reinstall: the flat image dropdown is now an OS-type cloud (one tile per family) with a version dropdown for the chosen family. Versions are grouped and sorted newest first, the installed image's family is preselected, and only one image select is enabled so the posted value stays unambiguous.
-
-**1.12.10**
-
-- Customer page reworked: **Manage** is a full-width action bar at the top, the server and usage cards follow, and PNLCS's Monthly transfer metric and stat counters are folded into a summary row inside the panel (guarded - they stay in place if the core ids change).
-
-**1.12.9**
-
-- Access & DNS: the address list and the network table are one card. Each address appears once, with its copy button, prefix/mask and gateway; the record's own addresses fill gaps the synced IP list does not cover.
-
-**1.12.8**
-
-- **Refresh status** now also renews the stored usage rows, so the staff page's resource card updates immediately instead of waiting for the hourly poll (it reads stored rows, not the live snapshot the client page uses).
-- A reinstall's success banner names the operating system (`Ubuntu 24.04`) instead of the provider's image id (`linode/ubuntu24.04`) - the same friendly label the reinstall email already used.
-
-**1.12.7**
-
-- Disk I/O and Swap I/O report the API's block rate in blocks per minute, with the unit in the tile label (`Disk I/O (blocks/min)`, `Swap I/O (blocks/min)`): PNLCS stores usage as whole numbers, so the raw blocks/s average (often below 1 - the docs example is 0.19) truncated to 0 and the tiles showed no information.
-
-**1.12.6**
-
-- Fixed the activity and snapshot caches never refreshing: `Cache::remember` now drops the key first when a refresh is asked for, and power, snapshot, restore, reinstall, resize, suspend and unsuspend forget both keys so the next page view is current.
-- Restored the hourly bookkeeping the platform skips for a module with a usage provider: `snapshot()` now syncs the record, warms the activity/snapshot/catalog caches and bills transfer overage once an hour per service.
-- Disk I/O and Swap I/O: a missing `io` series is logged, idle swap reads as `0` (not blank), and both keys are always returned so the tiles stay put.
-- Access & DNS rebuilt as labelled blocks: copy buttons per address, a Network table for prefix/mask/gateway, and grouped reverse DNS.
-
-**1.12.2**
-
-- Live tiles now parse the real `/stats` body (shape-tolerant parsing).
-- Disk I/O and Swap counters replace the disk capacity tile.
-- Themed sub-page cards with proper spacing.
-- Stale disk metric rows are cleaned on the poll.
+- Initial 1.0.0 release: Linode (Akamai) server module on the PNLCS module platform — create, suspend, unsuspend, terminate, resize, password reset, power control, snapshots/restore/reinstall, reverse DNS and recent activity.
+- Live catalog drop-downs, whitelabel customer card and emails, idempotent provisioning with retry classification, and encrypted API token storage.
+- Usage tiles for CPU, network in/out, Disk I/O and Swap I/O (blocks/min) and monthly transfer, with transfer-overage billing.
+- Checkout order form integration: region and OS configurable options as OS cards, hostname/root password/SSH keys/cloud-init questions, backups and private IPv4 controls, and Store URL editing.

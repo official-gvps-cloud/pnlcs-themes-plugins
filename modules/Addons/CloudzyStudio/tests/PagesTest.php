@@ -5,41 +5,47 @@ namespace Modules\Addons\CloudzyStudio\Tests;
 use Modules\Addons\CloudzyStudio\Support\Pages;
 use PHPUnit\Framework\TestCase;
 
-class PagesTest extends TestCase
+final class PagesTest extends TestCase
 {
-    public function test_every_entry_is_complete(): void
+    public function test_every_entry_has_the_full_shape(): void
     {
-        foreach (Pages::all() as $key => $entry) {
-            $this->assertSame($key, $entry['key']);
-            $this->assertNotSame('', $entry['label'], $key);
-            $this->assertContains($entry['area'], ['public', 'auth', 'client'], $key);
-            $this->assertContains($entry['blocks'], ['full', 'promo', 'none'], $key);
-            $this->assertNotEmpty($entry['match'], $key);
+        foreach (Pages::all() as $entry) {
+            $this->assertArrayHasKey('key', $entry);
+            $this->assertArrayHasKey('label', $entry);
+            $this->assertArrayHasKey('area', $entry);
+            $this->assertArrayHasKey('pattern', $entry);
+            $this->assertContains($entry['area'], ['public', 'auth', 'client']);
         }
     }
 
-    public function test_route_families_resolve_to_the_expected_page(): void
+    public function test_keys_are_unique(): void
     {
-        $this->assertSame('client.services', Pages::forRoute('client.services.show')['key']);
-        $this->assertSame('client.billing', Pages::forRoute('client.invoices.index')['key']);
-        $this->assertSame('public.knowledgebase', Pages::forRoute('client.kb.show')['key']);
-        $this->assertSame('public.store', Pages::forRoute('client.store')['key']);
-        $this->assertSame('auth.login', Pages::forRoute('client.login')['key']);
+        $keys = array_map(fn ($entry) => $entry['key'], Pages::all());
+        $this->assertSame($keys, array_unique($keys));
+    }
+
+    public function test_route_families_resolve(): void
+    {
+        $this->assertSame('home', Pages::forRoute('home')['key']);
+        $this->assertSame('services', Pages::forRoute('client.services.show')['key']);
+        $this->assertSame('store', Pages::forRoute('client.store')['key']);
+        $this->assertSame('billing', Pages::forRoute('client.invoices.show')['key']);
+        $this->assertSame('support', Pages::forRoute('client.tickets.create')['key']);
+        $this->assertSame('dashboard', Pages::forRoute('client.home')['key']);
         $this->assertNull(Pages::forRoute('admin.dashboard'));
         $this->assertNull(Pages::forRoute(null));
     }
 
-    public function test_auth_pages_are_design_only(): void
+    public function test_specific_families_match_before_broad_ones(): void
     {
-        foreach (Pages::grouped()['auth'] as $entry) {
-            $this->assertSame('none', $entry['blocks'], $entry['key']);
-        }
+        // domain pricing is its own family even though domain search is close
+        $this->assertSame('domain-pricing', Pages::forRoute('client.domain.pricing')['key']);
+        $this->assertSame('domain-search', Pages::forRoute('client.domain.search')['key']);
     }
 
-    public function test_client_transaction_pages_never_get_structural_blocks(): void
+    public function test_find_looks_up_by_key(): void
     {
-        foreach (Pages::grouped()['client'] as $entry) {
-            $this->assertNotSame('full', $entry['blocks'], $entry['key']);
-        }
+        $this->assertSame('Account', Pages::find('account')['label']);
+        $this->assertNull(Pages::find('nope'));
     }
 }

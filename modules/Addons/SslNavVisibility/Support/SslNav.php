@@ -93,6 +93,7 @@ final class SslNav
                     }
 
                     if ($configured) {
+                        $moduleConfigured = true;
                         break;
                     }
                 } catch (\Throwable) {
@@ -221,14 +222,17 @@ final class SslNav
             .'.pn-dropdown '.$href.','
             .'.main-nav__menu '.$href.','
             .'.main-nav__mobile-menu '.$href.','
-            // Cloudzy theme: the sidebar is its own .cz-nav.
+            // Cloudzy theme: the sidebar is its own .cz-nav, and the topbar
+            // layout uses .cz-navbar.
             .'#cz-sidebar .cz-nav '.$href.','
-            .'#cz-sidebar .cz-nav__sub '.$href
+            .'#cz-sidebar .cz-nav__sub '.$href.','
+            .'.cz-navbar '.$href
             .'{display:none !important}'
             // Collapse the empty wrapper too, where :has() is supported.
             .'.pn-nav-item:has(> '.$href.'),'
             .'.main-nav__item:has(> '.$href.'),'
-            .'#cz-sidebar .cz-nav__group:has(> '.$href.')'
+            .'#cz-sidebar .cz-nav__group:has(> '.$href.'),'
+            .'.cz-navbar__item:has(> '.$href.')'
             .'{display:none !important}'
             .'</style>';
     }

@@ -33,10 +33,10 @@ Two packages for the PNLCS back office and two for its front end, all drop-in: e
 
 | Package | Source | Installs to | Version |
 |---|---|:---:|---|
-| **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.12.18 |
-| **SSL Nav Visibility addon** | `modules/Addons/SslNavVisibility/` | `modules/Addons/SslNavVisibility` | 1.0.1 |
-| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.0.2 |
-| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.0.3 |
+| **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.0.0 |
+| **SSL Nav Visibility addon** | `modules/Addons/SslNavVisibility/` | `modules/Addons/SslNavVisibility` | 1.0.0 |
+| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.0.0 |
+| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.0.0 |
 | **Packaged installs** | `dist/*.zip` | - | per release |
 
 ## Requirements
@@ -55,7 +55,7 @@ Nothing else. The Linode module uses platform features PNLCS already ships (sett
 ### Linode server module
 
 ```text
-dist/linode-server-module-1.12.18.zip  ->  modules/Servers/
+dist/linode-server-module-1.0.0.zip  ->  modules/Servers/
 ```
 
 1. Extract the ZIP into the PNLCS root.
@@ -68,7 +68,7 @@ Full guide: [`modules/Servers/Linode/README.md`](modules/Servers/Linode/README.m
 ### SSL Nav Visibility addon
 
 ```text
-dist/ssl-nav-visibility-addon-1.0.1.zip  ->  modules/Addons/
+dist/ssl-nav-visibility-addon-1.0.0.zip  ->  modules/Addons/
 ```
 
 The archive already contains the top-level `SslNavVisibility/` folder. Activate **SSL Nav Visibility** under Extensions (or **Setup → Modules → Addons**).
@@ -78,20 +78,20 @@ Details: [`modules/Addons/SslNavVisibility/README.md`](modules/Addons/SslNavVisi
 ### Cloudzy theme
 
 ```text
-dist/cloudzy-theme-1.0.3.zip  ->  themes/
+dist/cloudzy-theme-1.0.0.zip  ->  themes/
 ```
 
-The archive contains the top-level `cloudzy/` folder. Extract it, or upload the ZIP on **Setup → Appearance → Themes**, then activate **Cloudzy**. The theme works on its own with its Cumulus palette.
+The archive contains the top-level `cloudzy/` folder. **Replacing an older Cloudzy build: delete the old `themes/cloudzy` folder first** (after a backup) — the rebuild removes many files, and stale leftovers break nothing but bloat. Then extract, or upload the ZIP on **Setup → Appearance → Themes**, and activate **Cloudzy**. The theme works on its own with its shipped Clearwater palette.
 
 Full guide: [`themes/cloudzy/README.md`](themes/cloudzy/README.md)
 
 ### Cloudzy Studio addon
 
 ```text
-dist/cloudzy-studio-1.0.2.zip  ->  modules/Addons/
+dist/cloudzy-studio-1.0.0.zip  ->  modules/Addons/
 ```
 
-The archive contains the top-level `CloudzyStudio/` folder. Activate **Cloudzy Studio** under Extensions; it adds the palette, layout and page editor at `/admin/cloudzy`.
+The archive contains the top-level `CloudzyStudio/` folder. Activate **Cloudzy Studio** under Extensions; it adds the Style Builder, homepage editor, brand fields and style library at `/admin/cloudzy`.
 
 Full guide: [`modules/Addons/CloudzyStudio/README.md`](modules/Addons/CloudzyStudio/README.md)
 
@@ -116,18 +116,18 @@ Full documentation: [`modules/Servers/Linode/README.md`](modules/Servers/Linode/
 - Always show / always hide override the automatic decision.
 - The admin page shows each condition, the effective decision and the reason.
 
-It hides the navigation entry in both the core client navbar and the Cloudzy theme sidebar (the SSL page stays reachable by URL) and never touches core files or the admin area.
+It hides the navigation entry in both the core client navbar and the Cloudzy theme navigation (sidebar and topbar; the SSL page stays reachable by URL) and never touches core files or the admin area.
 
 Full documentation: [`modules/Addons/SslNavVisibility/README.md`](modules/Addons/SslNavVisibility/README.md)
 
 ## The Cloudzy theme and Cloudzy Studio
 
-> Stratosphere: an admin-customizable PNLCS 1.37+ theme with a studio behind it.
+> A clean, Lagom-style PNLCS 1.37+ theme with a Style Builder behind it.
 
-- Bold theme with the Stratosphere design language, six complete Looks, and a client shell with single, dual (primary + contextual) or collapsible sidebar modes.
-- Cloudzy Studio adds the admin screens: per-token color pickers with separate light and dark palettes, brand text/logo/context image editing, layout controls, per-page design and layout overrides, structured sections, draft/publish, revisions, SEO fields, saved Looks and JSON export/import.
-- Public marketing pages get the full section library; transactional client pages get promo/help blocks only; sign-in, checkout and legal pages are design-only so PNLCS keeps owning their forms.
-- Everything is stored through PNLCS settings and the three tables owned by the addon. No core file is edited, and the theme keeps working if the addon is deactivated.
+- One client navigation layout (sidebar or topbar, left/right, collapsible rail, comfortable/compact density, condensed rhythm, standard/minimal footer, boxed content) and one design-token system: every colour, font, radius and shadow is generated from your brand.
+- The public homepage, legal and auth pages are restyled through the 56 theme tokens plus `website.css`, including the homepage sections PNLCS's own builder manages; Cloudzy adds four section types (features, media+text, steps, rich text).
+- Cloudzy Studio adds the admin screens: **Style** (Style Builder with live preview), **Website** (homepage sections), **Brand** (name, mark, tagline, logo) and **Library** (saved styles, export/import, diagnostics, reset).
+- Everything is stored in PNLCS's `addon_settings` table; the addon owns no database tables. No core file is edited, and the theme keeps working if the addon is deactivated.
 
 ## Repository layout
 

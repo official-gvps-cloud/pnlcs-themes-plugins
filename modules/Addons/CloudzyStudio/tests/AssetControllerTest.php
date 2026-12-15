@@ -33,9 +33,9 @@ class AssetControllerTest extends TestCase
 
     public function test_the_names_the_views_request_are_whitelisted(): void
     {
-        // The URLs the addon's own views print, and the two the theme's head
-        // hook prints.
-        $requested = ['frontend.css', 'admin.css', 'admin.js'];
+        // The URLs the addon's own views print (admin shell, Style Builder,
+        // Website tab, Library).
+        $requested = ['admin.css', 'builder.js'];
 
         foreach ($requested as $name) {
             $this->assertArrayHasKey($name, AssetController::ASSETS, "{$name} is requested but not served.");

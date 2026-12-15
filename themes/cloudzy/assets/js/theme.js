@@ -1,31 +1,22 @@
 /*
- * Cloudzy - Stratosphere interactions.
- * Small, dependency-free enhancements: the sidebar modes, the mobile drawer,
- * dropdowns, dark mode and a guarded reveal. The pages work without this file.
+ * Cloudzy 1.0 — client-area behaviour.
+ * Rail collapse (with cookie persistence applied pre-paint by the layout),
+ * the mobile drawer, the topbar-layout mobile panel, dropdowns, the dark
+ * toggle, the impersonation height and one submit guard. The pages work
+ * without this file.
  */
 (function () {
     'use strict';
 
-    /* The addon's head hook and the theme layout both print this file, so on
-       the client portal it arrives twice. Running it twice binds every
-       listener twice - the collapse button and the mobile drawer then toggle
-       back to where they started in one click. Boot once. */
+    /* The layout prints this file once (the studio hook only adds it on the
+       standalone auth pages, which never load the client layout); keep the
+       guard anyway so a double print can never double-bind. */
     if (window.__cloudzyThemeBooted) { return; }
     window.__cloudzyThemeBooted = true;
 
     var root = document.documentElement;
-    var STORE = 'cloudzy.sidebar';
     var COOKIE = 'cloudzy_sidebar';
-    var PREV_STORE = 'cloudzy.sidebar.previous';
-    var PREV_COOKIE = 'cloudzy_sidebar_previous';
-    var MODES = ['single', 'dual', 'collapsed'];
 
-    function readStore(key) {
-        try { return window.localStorage.getItem(key); } catch (e) { return null; }
-    }
-    function writeStore(key, value) {
-        try { window.localStorage.setItem(key, value); } catch (e) { /* private mode */ }
-    }
     function readCookie(name) {
         var match = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/([.*+?^${}()|[\]\\])/g, '\\$1') + '=([^;]*)'));
         return match ? decodeURIComponent(match[1]) : null;
@@ -36,70 +27,31 @@
     function clearCookie(name) {
         document.cookie = name + '=;path=/;max-age=0;SameSite=Lax';
     }
-    function removeStore(key) {
-        try { window.localStorage.removeItem(key); } catch (e) { /* private mode */ }
-    }
-    function normalize(value) {
-        return MODES.indexOf(value) === -1 ? null : value;
-    }
 
-    /* Sidebar: expand, collapse, restore. The server renders the page or
-       Studio default; the visitor only chooses whether that default is
-       collapsed, and the cookie carries that choice into the next request. */
-    var currentMode = function () {
-        return normalize(root.getAttribute('data-cloudzy-sidebar')) || 'single';
-    };
-    var defaultMode = function () {
-        return normalize(root.getAttribute('data-cloudzy-page-sidebar')) || 'single';
-    };
+    /* ── Rail collapse (sidebar layout) ─────────────────────────────────── */
 
-    function applyMode(mode) {
-        root.setAttribute('data-cloudzy-sidebar', mode);
-        var collapsed = mode === 'collapsed';
+    var collapsed = root.getAttribute('data-cz-rail-state') === 'collapsed';
+
+    function syncRailButtons() {
         document.querySelectorAll('[data-cz-collapse]').forEach(function (button) {
             button.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
             button.setAttribute('title', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
-            button.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+            button.setAttribute('aria-label', button.getAttribute('title'));
         });
     }
-
-    /* The cookie only carries the rail: single and dual belong to Studio.
-       Older versions stored any mode, so ignore and clear those values. */
-    var saved = normalize(readCookie(COOKIE));
-    var legacy = normalize(readStore(STORE));
-    var collapsed = saved === 'collapsed' || (!saved && legacy === 'collapsed');
-
-    applyMode(collapsed ? 'collapsed' : defaultMode());
-
-    if (collapsed) {
-        if (saved !== 'collapsed') { writeCookie(COOKIE, 'collapsed'); }
-    } else if (saved) {
-        clearCookie(COOKIE);
-    }
-    if (legacy && legacy !== 'collapsed') { removeStore(STORE); }
-    clearCookie(PREV_COOKIE);
-    removeStore(PREV_STORE);
 
     document.querySelectorAll('[data-cz-collapse]').forEach(function (button) {
         button.addEventListener('click', function () {
-            if (currentMode() === 'collapsed') {
-                var next = defaultMode();
-                if (next === 'collapsed') { next = 'single'; }
-                clearCookie(COOKIE);
-                removeStore(STORE);
-                applyMode(next);
-                return;
-            }
-
-            writeCookie(COOKIE, 'collapsed');
-            writeStore(STORE, 'collapsed');
-            applyMode('collapsed');
+            collapsed = !collapsed;
+            root.setAttribute('data-cz-rail-state', collapsed ? 'collapsed' : 'expanded');
+            if (collapsed) { writeCookie(COOKIE, 'collapsed'); } else { clearCookie(COOKIE); }
+            syncRailButtons();
         });
     });
+    syncRailButtons();
 
-    /* Mobile drawer. The open state lives only in the attribute so a cached
-       page can never arrive with the drawer open and the first click doing
-       nothing. */
+    /* ── Mobile drawer (sidebar layout) ─────────────────────────────────── */
+
     var drawerOpen = false;
     var sidebar = document.querySelector('.cz-sidebar');
     var menuButtons = document.querySelectorAll('[data-cz-menu]');
@@ -118,7 +70,7 @@
 
     function setDrawer(open, moveFocus) {
         drawerOpen = !!open;
-        root.setAttribute('data-cloudzy-drawer', drawerOpen ? 'open' : 'closed');
+        root.setAttribute('data-cz-drawer', drawerOpen ? 'open' : 'closed');
         menuButtons.forEach(function (button) {
             button.setAttribute('aria-expanded', drawerOpen ? 'true' : 'false');
         });
@@ -140,16 +92,6 @@
             if (mobileQuery.matches && event.target.closest('a')) { setDrawer(false, false); }
         });
     }
-    document.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape') {
-            if (drawerOpen) {
-                setDrawer(false, false);
-                var firstMenu = menuButtons[0];
-                if (firstMenu) { firstMenu.focus({ preventScroll: true }); }
-            }
-            closeDropdowns();
-        }
-    });
     window.addEventListener('pageshow', function () { setDrawer(false, false); });
     window.addEventListener('resize', function () {
         if (!mobileQuery.matches) { setDrawer(false, false); }
@@ -158,11 +100,71 @@
     mobileQuery.addEventListener('change', function () { setDrawer(false, false); });
     setDrawer(false, false);
 
-    /* Dark mode. The server renders data-theme from the cookie; this keeps the
-       icon, aria state and cookie in step with every toggle. */
-    function darkIsActive() { return root.getAttribute('data-theme') === 'dark'; }
+    /* ── Mobile panel (topbar layout) ───────────────────────────────────── */
+
+    var navDrawerButton = document.querySelector('[data-cz-navdrawer]');
+    var navDrawerOpen = false;
+
+    function setNavDrawer(open) {
+        navDrawerOpen = !!open;
+        root.setAttribute('data-cz-navdrawer', navDrawerOpen ? 'open' : 'closed');
+        if (navDrawerButton) { navDrawerButton.setAttribute('aria-expanded', navDrawerOpen ? 'true' : 'false'); }
+    }
+    if (navDrawerButton) {
+        navDrawerButton.addEventListener('click', function () { setNavDrawer(!navDrawerOpen); });
+        document.addEventListener('click', function (event) {
+            if (navDrawerOpen && !event.target.closest('.cz-navbar')) { setNavDrawer(false); }
+        });
+    }
+
+    /* ── Dropdowns ──────────────────────────────────────────────────────── */
+
+    function closeAllDropdowns(except) {
+        document.querySelectorAll('.pn-nav-item.open').forEach(function (item) {
+            if (item === except) { return; }
+            item.classList.remove('open');
+            var trigger = item.querySelector('[data-cz-dropdown]');
+            if (trigger) { trigger.setAttribute('aria-expanded', 'false'); }
+        });
+        document.querySelectorAll('.cz-navbar__item.open').forEach(function (item) {
+            if (item === except) { return; }
+            item.classList.remove('open');
+            var trigger = item.querySelector('[data-cz-navdrop]');
+            if (trigger) { trigger.setAttribute('aria-expanded', 'false'); }
+        });
+    }
+
+    document.querySelectorAll('[data-cz-dropdown]').forEach(function (trigger) {
+        trigger.addEventListener('click', function (event) {
+            event.preventDefault();
+            var item = trigger.closest('.pn-nav-item');
+            var wasOpen = item.classList.contains('open');
+            closeAllDropdowns();
+            item.classList.toggle('open', !wasOpen);
+            trigger.setAttribute('aria-expanded', wasOpen ? 'false' : 'true');
+        });
+    });
+    document.querySelectorAll('[data-cz-navdrop]').forEach(function (trigger) {
+        trigger.addEventListener('click', function (event) {
+            event.preventDefault();
+            var item = trigger.closest('.cz-navbar__item');
+            var wasOpen = item.classList.contains('open');
+            closeAllDropdowns();
+            item.classList.toggle('open', !wasOpen);
+            trigger.setAttribute('aria-expanded', wasOpen ? 'false' : 'true');
+        });
+    });
+    document.addEventListener('click', function (event) {
+        if (!event.target.closest('.pn-nav-item') && !event.target.closest('.cz-navbar__item')) {
+            closeAllDropdowns();
+        }
+    });
+
+    /* ── Dark mode: server renders data-theme from the cookie; this keeps
+          icon, aria state and cookie in step with every toggle. ────────── */
+
     function syncDark() {
-        var dark = darkIsActive();
+        var dark = root.getAttribute('data-theme') === 'dark';
         var label = dark ? 'Switch to light mode' : 'Switch to dark mode';
         document.querySelectorAll('[data-cz-dark]').forEach(function (button) {
             button.setAttribute('aria-pressed', dark ? 'true' : 'false');
@@ -176,7 +178,7 @@
     }
     document.querySelectorAll('[data-cz-dark]').forEach(function (button) {
         button.addEventListener('click', function () {
-            var next = darkIsActive() ? 'light' : 'dark';
+            var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
             root.setAttribute('data-theme', next);
             writeCookie('pnlcs_theme', next);
             syncDark();
@@ -184,35 +186,8 @@
     });
     syncDark();
 
-    /* Dropdowns: click/tap toggles, click outside closes. Hover still works. */
-    function closeDropdowns(except) {
-        document.querySelectorAll('.pn-nav-item.open').forEach(function (item) {
-            if (item === except) { return; }
-            item.classList.remove('open');
-            item.querySelectorAll('[data-cz-dropdown]').forEach(function (trigger) {
-                trigger.setAttribute('aria-expanded', 'false');
-            });
-        });
-    }
-    document.querySelectorAll('.pn-nav-item > .pn-nav-link, .pn-nav-item > button.pn-nav-link, [data-cz-dropdown]').forEach(function (trigger) {
-        trigger.addEventListener('click', function (event) {
-            var item = this.closest('.pn-nav-item');
-            if (!item || !item.querySelector('.pn-dropdown')) { return; }
-            event.preventDefault();
-            var wasOpen = item.classList.contains('open');
-            closeDropdowns(item);
-            item.classList.toggle('open', !wasOpen);
-            var expanded = item.classList.contains('open') ? 'true' : 'false';
-            item.querySelectorAll('[data-cz-dropdown]').forEach(function (button) {
-                button.setAttribute('aria-expanded', expanded);
-            });
-        });
-    });
-    document.addEventListener('click', function (event) {
-        if (!event.target.closest('.pn-nav-item')) { closeDropdowns(); }
-    });
+    /* ── Sidebar accordions: one open group at a time ───────────────────── */
 
-    /* Accordion groups in the sidebar: one open at a time, like a section tree. */
     document.querySelectorAll('.cz-nav__group').forEach(function (group) {
         group.addEventListener('toggle', function () {
             if (!group.open) { return; }
@@ -222,8 +197,8 @@
         });
     });
 
-    /* The impersonation banner is sticky above the shell. Measure it so the
-       sticky topbar and sidebar can sit below it instead of underneath. */
+    /* ── Impersonation banner: measure so the sticky bars can sit below it ─ */
+
     var banner = document.querySelector('.cz-impersonation');
     if (banner) {
         var measureBanner = function () {
@@ -234,28 +209,9 @@
         if ('ResizeObserver' in window) { new ResizeObserver(measureBanner).observe(banner); }
     }
 
-    /* Guarded reveal: the class is added here, so a page without JS never
-       hides its content. */
-    if ('IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        var observer = new IntersectionObserver(function (entries) {
-            entries.forEach(function (entry) {
-                if (entry.isIntersecting) {
-                    entry.target.classList.add('is-visible');
-                    observer.unobserve(entry.target);
-                }
-            });
-        }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+    /* ── One submit guard for every form; restored after five seconds so a
+          validation bounce never leaves the button dead. ───────────────── */
 
-        document.querySelectorAll('.section-title, .section-subtitle, .plan-card, .vps-card, .testimonial-card, .infra-card, .promo-card, .stats__item, .faq__item').forEach(function (el, index) {
-            el.classList.add('cz-reveal');
-            el.style.animationDelay = Math.min(index % 6, 5) * 55 + 'ms';
-            observer.observe(el);
-        });
-    }
-
-    /* One submit guard for every form instead of a duplicate script in the
-       layout and in each page. The button is restored after five seconds, so
-       a validation bounce never leaves it dead. */
     document.addEventListener('submit', function (event) {
         var form = event.target;
         if (!form || form.tagName !== 'FORM') { return; }
@@ -269,7 +225,12 @@
         }, 5000);
     }, true);
 
-    /* Mark the current page for page-level styling and the editor preview. */
-    var path = window.location.pathname.replace(/\/+$/, '') || '/';
-    root.setAttribute('data-cloudzy-path', path);
+    /* ── Escape closes overlays ─────────────────────────────────────────── */
+
+    document.addEventListener('keydown', function (event) {
+        if (event.key !== 'Escape') { return; }
+        if (drawerOpen) { setDrawer(false, false); }
+        if (navDrawerOpen) { setNavDrawer(false); }
+        closeAllDropdowns();
+    });
 })();

@@ -1,16 +1,21 @@
-{{-- Portal top bar. The mobile menu and the sidebar collapse live here; the
-     page title is the one the page itself set. --}}
+{{-- Page header row: mobile menu button (sidebar layout), the sidebar
+     collapse button, breadcrumbs and the page title. In the topbar layout
+     the navbar already carries navigation and actions, so this row is just
+     breadcrumbs and title. --}}
 @php
     $routeName = request()->route()?->getName() ?? 'client.home';
     $crumb = \Illuminate\Support\Str::of($routeName)->after('client.')->replace(['.', '-', '_'], ' ')->headline();
+    $isSidebarLayout = ($czLayout['navigation'] ?? 'sidebar') === 'sidebar';
 @endphp
 <header class="cz-topbar">
+    @if($isSidebarLayout)
     <button type="button" class="cz-topbar__action cz-menu-btn" data-cz-menu aria-expanded="false" aria-controls="cz-sidebar" aria-label="Open navigation" title="Open navigation">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
     </button>
-    <button type="button" class="cz-topbar__action cz-collapse-btn" data-cz-collapse aria-expanded="{{ ($cloudzySidebar ?? 'single') === 'collapsed' ? 'false' : 'true' }}" aria-label="{{ ($cloudzySidebar ?? 'single') === 'collapsed' ? 'Expand sidebar' : 'Collapse sidebar' }}" title="{{ ($cloudzySidebar ?? 'single') === 'collapsed' ? 'Expand sidebar' : 'Collapse sidebar' }}">
+    <button type="button" class="cz-topbar__action cz-collapse-btn" data-cz-collapse aria-expanded="{{ request()->cookie('cloudzy_sidebar') === 'collapsed' ? 'false' : 'true' }}" aria-label="Collapse sidebar" title="Collapse sidebar">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h9M4 18h16"/><path d="m17 9-3 3 3 3"/></svg>
     </button>
+    @endif
 
     <div style="min-width:0;">
         <div class="cz-topbar__crumbs">
@@ -27,6 +32,7 @@
         <a href="{{ url('/') }}" class="cz-topbar__action" title="{{ __('client.nav.home_site') }}" aria-label="{{ __('client.nav.home_site') }}">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>
         </a>
+        @if(! $isSidebarLayout)
         @auth
         <div class="pn-nav-item">
             <button type="button" class="cz-topbar__action" data-cz-dropdown aria-haspopup="true" aria-expanded="false" style="gap:8px;">
@@ -48,5 +54,6 @@
         <a href="{{ route('client.login') }}" class="cz-topbar__action">{{ __('common.actions.login') }}</a>
         <a href="{{ route('client.register') }}" class="cz-topbar__action" style="background:var(--cz-primary);color:#fff;border-color:transparent;">{{ __('client.nav.get_started') }}</a>
         @endauth
+        @endif
     </div>
 </header>

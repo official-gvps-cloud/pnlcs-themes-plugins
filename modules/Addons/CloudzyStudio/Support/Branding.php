@@ -3,81 +3,85 @@
 namespace Modules\Addons\CloudzyStudio\Support;
 
 /**
- * Sanitises the editable brand text and image paths. It has no framework
- * dependency, so the values can be validated in a unit test and in a request.
+ * Branding sanitiser: four fields an admin may fill, everything else falls
+ * back to PNLCS's own company name and logo in the theme. Logo values are
+ * either an https URL or a path under the branding upload folder.
  */
-class Branding
+final class Branding
 {
-    public const DIR = 'branding/cloudzy';
+    /** Where the Brand controller stores uploaded logos. */
+    public const UPLOAD_DIR = 'branding/cloudzy';
+
+    public const DIR = self::UPLOAD_DIR;
 
     /**
-     * @return array{name: string, mark: string, tagline: string, logo: string, context_image: string, context_note: string}
+     * Keep only the four known fields, clean text, and accept logo values
+     * that are either an https URL or a path inside the upload folder.
+     *
+     * @param  array<string, mixed>  $raw
+     * @return array{name: string, mark: string, tagline: string, logo: string}
+     */
+    public static function sanitize(array $raw): array
+    {
+        $text = function ($value, int $max): string {
+            if (! is_scalar($value)) {
+                return '';
+            }
+            $value = trim(preg_replace('/\s+/u', ' ', (string) $value) ?? '');
+
+            return mb_substr($value, 0, $max);
+        };
+
+        $name = $text($raw['name'] ?? '', 80);
+        $mark = $text($raw['mark'] ?? '', 2);
+        $tagline = $text($raw['tagline'] ?? '', 120);
+        $logo = trim((string) ($raw['logo'] ?? ''));
+        if (preg_match('#^https?://#i', $logo) !== 1) {
+            // Store upload paths normalised (no leading slash), or nothing.
+            $logo = self::safeStoredPath($logo);
+        }
+
+        return ['name' => $name, 'mark' => $mark, 'tagline' => $tagline, 'logo' => $logo];
+    }
+
+    /**
+     * @return array{name: string, mark: string, tagline: string, logo: string}
      */
     public static function defaults(): array
     {
-        return [
-            'name' => '',
-            'mark' => '',
-            'tagline' => 'Stratosphere',
-            'logo' => '',
-            'context_image' => '',
-            'context_note' => '',
-        ];
+        return ['name' => '', 'mark' => '', 'tagline' => '', 'logo' => ''];
     }
 
     /**
-     * @param array<string, mixed> $data
-     * @return array{name: string, mark: string, tagline: string, logo: string, context_image: string, context_note: string}
+     * A stored logo path is only honoured inside the upload folder, so a
+     * tampered settings row cannot point at arbitrary files.
      */
-    public static function sanitize(array $data): array
+    public static function safeStoredPath(string $path): string
     {
-        $defaults = self::defaults();
-
-        return [
-            'name' => self::text($data['name'] ?? '', 80),
-            'mark' => self::text($data['mark'] ?? '', 2),
-            'tagline' => array_key_exists('tagline', $data)
-                ? self::text($data['tagline'], 120)
-                : $defaults['tagline'],
-            'logo' => self::assetPath($data['logo'] ?? ''),
-            'context_image' => self::assetPath($data['context_image'] ?? ''),
-            'context_note' => self::text($data['context_note'] ?? '', 200),
-        ];
-    }
-
-    public static function text(mixed $value, int $max): string
-    {
-        if (! is_scalar($value)) {
+        $path = ltrim(str_replace('\\', '/', $path), '/');
+        $segments = explode('/', $path);
+        if (in_array('.', $segments, true) || in_array('..', $segments, true)) {
             return '';
         }
-        $value = trim((string) $value);
-        $value = preg_replace('/\s+/u', ' ', $value) ?? '';
 
-        return mb_substr($value, 0, $max);
+        return str_starts_with($path, self::UPLOAD_DIR.'/') ? $path : '';
     }
 
     /**
-     * Only a URL or a file under the addon's own upload directory. Refuses
-     * traversal, other public paths and protocol-relative hosts.
+     * Public URL for a stored logo value: https passes through, a safe
+     * stored path becomes an asset URL, anything else is empty.
      */
-    public static function assetPath(mixed $value): string
+    public static function assetUrl(string $value): string
     {
-        if (! is_scalar($value)) {
+        $value = trim($value);
+        if ($value === '') {
             return '';
         }
-        $value = trim((string) $value);
-        if ($value === '' || mb_strlen($value) > 500) {
-            return '';
-        }
-        if (preg_match('#^https?://#i', $value)) {
+        if (preg_match('#^https?://#i', $value) === 1) {
             return $value;
         }
+        $path = self::safeStoredPath($value);
 
-        $value = ltrim(str_replace('\\', '/', $value), '/');
-        if (str_contains($value, '..') || ! preg_match('#^branding/cloudzy/[A-Za-z0-9._-]+$#', $value)) {
-            return '';
-        }
-
-        return $value;
+        return $path !== '' ? asset($path) : '';
     }
 }

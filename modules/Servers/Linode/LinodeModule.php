@@ -988,6 +988,16 @@ final class LinodeModule extends AbstractServerModule implements
                 // Status, label, addresses, specs and the disk limit: one
                 // place writes what Linode says about the instance.
                 $this->syncInstance($service, (array) $instance['data']);
+
+                // The disk tile used to be a bytes capacity metric; services
+                // polled before that change keep its row, and the staff strip
+                // would show a stale tile forever. usageUpdate() cleaned this
+                // up on the legacy poll path; the 1.37 poller reads
+                // snapshot(), so the cleanup rides along here.
+                ServiceUsageMetric::query()
+                    ->where('service_id', $service->id)
+                    ->where('metric_key', 'disk')
+                    ->delete();
             }
 
             $this->recentActivity($service, $server, true);

@@ -20,9 +20,8 @@ class AssetController
      * every name has a file behind it.
      */
     public const ASSETS = [
-        'frontend.css' => ['text/css', 'css'],
         'admin.css' => ['text/css', 'css'],
-        'admin.js' => ['application/javascript', 'js'],
+        'builder.js' => ['application/javascript', 'js'],
     ];
 
     public function __invoke(string $asset): BinaryFileResponse

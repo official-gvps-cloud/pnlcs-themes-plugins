@@ -2,9 +2,10 @@
     Cloudzy override of PNLCS's partials.seo-meta.
 
     Identical to the 1.37 core partial except that a per-page social image
-    saved in Cloudzy Studio ($cloudzySeo['image']) replaces the shop-wide one.
-    The title and description arrive as sections set by the Cloudzy layout.
-    Re-check this copy when PNLCS updates the core partial.
+    saved in Cloudzy Studio ($czSeo['image'], delivered by the layout's
+    view model) replaces the shop-wide one. The title and description
+    arrive as sections set by the Cloudzy layout. Re-check this copy when
+    PNLCS updates the core partial.
 --}}
 @unless($__env->hasSection('seo_own'))
 @php
@@ -12,7 +13,7 @@
     $description ??= trim($__env->yieldContent('meta_description')) ?: null;
     $type ??= trim($__env->yieldContent('og_type')) ?: 'website';
     $seoDescription = \App\Support\Seo::description($description ?? null);
-    $seoImage = trim((string) ($cloudzySeo['image'] ?? '')) ?: \App\Support\Seo::image();
+    $seoImage = trim((string) ($czSeo['image'] ?? '')) ?: \App\Support\Seo::image();
     $seoTwitter = \App\Support\Seo::twitter();
     $seoTitle = trim(html_entity_decode((string) ($title ?? company_name()), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 @endphp

@@ -5,45 +5,44 @@ namespace Modules\Addons\CloudzyStudio\Tests;
 use Modules\Addons\CloudzyStudio\Support\Branding;
 use PHPUnit\Framework\TestCase;
 
-class BrandingTest extends TestCase
+final class BrandingTest extends TestCase
 {
-    public function test_defaults_keep_the_shipped_tagline(): void
-    {
-        $branding = Branding::sanitize([]);
-
-        $this->assertSame('', $branding['name']);
-        $this->assertSame('', $branding['mark']);
-        $this->assertSame('Stratosphere', $branding['tagline']);
-        $this->assertSame('', $branding['logo']);
-    }
-
-    public function test_text_is_trimmed_limited_and_whitespace_is_collapsed(): void
+    public function test_sanitize_keeps_only_the_four_fields(): void
     {
         $branding = Branding::sanitize([
             'name' => '  North   Star  Hosting  ',
             'mark' => 'NST',
-            'tagline' => "  Built\nfor   speed  ",
+            'tagline' => '  Built for speed  ',
+            'logo' => 'branding/cloudzy/logo.png',
             'context_note' => str_repeat('x', 250),
         ]);
 
+        $this->assertSame(['name', 'mark', 'tagline', 'logo'], array_keys($branding));
         $this->assertSame('North Star Hosting', $branding['name']);
         $this->assertSame('NS', $branding['mark']);
         $this->assertSame('Built for speed', $branding['tagline']);
-        $this->assertSame(200, mb_strlen($branding['context_note']));
+        $this->assertSame('branding/cloudzy/logo.png', $branding['logo']);
     }
 
-    public function test_an_explicitly_empty_tagline_stays_empty(): void
+    public function test_empty_input_yields_empty_fields(): void
     {
-        $this->assertSame('', Branding::sanitize(['tagline' => ''])['tagline']);
+        $this->assertSame(['name' => '', 'mark' => '', 'tagline' => '', 'logo' => ''], Branding::sanitize([]));
     }
 
-    public function test_only_own_upload_paths_or_http_urls_are_kept(): void
+    public function test_logo_accepts_only_https_or_upload_paths(): void
     {
-        $this->assertSame('branding/cloudzy/logo.png', Branding::assetPath('branding/cloudzy/logo.png'));
-        $this->assertSame('https://cdn.example.com/logo.png', Branding::assetPath('https://cdn.example.com/logo.png'));
-        $this->assertSame('', Branding::assetPath('../../.env'));
-        $this->assertSame('', Branding::assetPath('branding/other/logo.png'));
-        $this->assertSame('branding/cloudzy/logo.png', Branding::assetPath('/branding/cloudzy/logo.png'));
-        $this->assertSame('', Branding::assetPath('javascript:alert(1)'));
+        $this->assertSame('https://cdn.example.com/logo.png', Branding::sanitize(['logo' => 'https://cdn.example.com/logo.png'])['logo']);
+        $this->assertSame('', Branding::sanitize(['logo' => '../../.env'])['logo']);
+        $this->assertSame('', Branding::sanitize(['logo' => 'branding/other/logo.png'])['logo']);
+        $this->assertSame('branding/cloudzy/logo.png', Branding::sanitize(['logo' => '/branding/cloudzy/logo.png'])['logo']);
+        $this->assertSame('', Branding::sanitize(['logo' => 'javascript:alert(1)'])['logo']);
+    }
+
+    public function test_safe_stored_path_rejects_traversal_and_foreign_folders(): void
+    {
+        $this->assertSame('branding/cloudzy/a.png', Branding::safeStoredPath('/branding/cloudzy/a.png'));
+        $this->assertSame('branding/cloudzy/a.png', Branding::safeStoredPath('branding\\cloudzy\\a.png'));
+        $this->assertSame('', Branding::safeStoredPath('branding/cloudzy/../../.env'));
+        $this->assertSame('', Branding::safeStoredPath('themes/cloudzy/theme.json'));
     }
 }

@@ -4,376 +4,348 @@ namespace Modules\Addons\CloudzyStudio\Support;
 
 use App\Models\AddonSetting;
 use App\Services\ThemeService;
-use Illuminate\Support\Facades\Schema;
-use Modules\Addons\CloudzyStudio\Models\CloudzyLook;
-use Modules\Addons\CloudzyStudio\Models\CloudzyPageRevision;
-use Modules\Addons\CloudzyStudio\Models\CloudzyPageSetting;
 
 /**
- * Reads and writes everything Cloudzy Studio owns. Global appearance and
- * layout live in the platform's encrypted addon settings; page overrides,
- * revisions and saved Looks live in the addon's own tables.
+ * Everything Cloudzy Studio persists, in core's encrypted addon_settings
+ * table. No addon-owned database tables: the style, saved styles, layout,
+ * branding and per-page SEO are JSON rows that travel with the addon and
+ * need no migration to exist.
  *
- * Every read is defensive: the theme and the addon are separate packages, and
- * a page must never break because the addon is inactive or a migration has not
- * run yet.
+ * Schema 2 (the current rebuild):
+ *   style    {schema, preset, inputs, overrides{light,dark}}
+ *   styles   {name: {inputs, overrides{light,dark}, saved_at}}
+ *   layout   {navigation, side, rail, density, condensed, sticky, footer, boxed}
+ *   branding {name, mark, tagline, logo}
+ *   seo      {pageKey: {title, description, image}}
+ *
+ * A schema-1 install (an earlier addon build) kept appearance/layout/branding in
+ * different shapes plus three database tables. The first read after the
+ * upgrade converts the old JSON in place (migrateLegacy) — the current
+ * brand survives, `dual` collapses to the sidebar layout, and token edits
+ * that still differ from the new generator are kept as overrides.
  */
-class Settings
+final class Settings
 {
     public const ADDON = 'cloudzy_studio';
-    public const APPEARANCE = 'appearance';
-    public const LAYOUT = 'layout';
-    public const BRANDING = 'branding';
-    public const SCHEMA = 1;
+
+    public const SCHEMA = 2;
+
+    private const KEY_STYLE = 'style';
+
+    private const KEY_STYLES = 'styles';
+
+    private const KEY_LAYOUT = 'layout';
+
+    private const KEY_BRANDING = 'branding';
+
+    private const KEY_SEO = 'seo';
+
+    private const KEY_LEGACY = 'legacy_v1_migrated';
+
+    /** The one layout model. One navigation layout, chosen once. */
+    public const LAYOUT_DEFAULTS = [
+        'navigation' => 'sidebar',   // sidebar | topbar
+        'side' => 'left',            // left | right (sidebar layout)
+        'rail' => true,              // sidebar can collapse to a rail
+        'density' => 'comfortable',  // comfortable | compact
+        'condensed' => false,        // tighter vertical rhythm
+        'sticky' => true,            // sidebar stays in view while scrolling
+        'footer' => 'standard',      // standard | minimal
+        'boxed' => false,            // cap the content column width
+    ];
+
+    public const BRANDING_DEFAULTS = [
+        'name' => '',
+        'mark' => '',
+        'tagline' => '',
+        'logo' => '',
+    ];
 
     /**
-     * @return array{preset: string, overrides: array<string, string>, tokens: array<string, string>, dark_preset: string, dark_overrides: array<string, string>, dark_tokens: array<string, string>}
+     * The resolved style: chosen preset, sanitized inputs, per-scheme
+     * overrides, and the fully resolved 56-token sets for both schemes.
+     *
+     * @return array{schema: int, preset: string, inputs: array<string, mixed>, overrides: array{light: array<string, string>, dark: array<string, string>}, tokens: array{light: array<string, string>, dark: array<string, string>}}
      */
-    public static function appearance(): array
+    public static function style(): array
     {
-        $raw = self::readJson(self::APPEARANCE);
-        $presets = Tokens::presets();
-        $preset = isset($presets[$raw['preset'] ?? '']) ? (string) $raw['preset'] : 'cumulus';
-        $overrides = Tokens::sanitize(is_array($raw['overrides'] ?? null) ? $raw['overrides'] : []);
-
-        // Stratos is the shipped night palette. Existing installs that saved
-        // an appearance before dark mode existed get it without a migration.
-        $darkPreset = isset($presets[$raw['dark_preset'] ?? '']) ? (string) $raw['dark_preset'] : 'stratos';
-        if (! isset($presets[$darkPreset])) {
-            $darkPreset = 'stratos';
+        $raw = self::readJson(self::KEY_STYLE);
+        if (($raw['schema'] ?? null) !== self::SCHEMA) {
+            $raw = self::migrateLegacy()['style'];
         }
-        $darkOverrides = Tokens::sanitize(is_array($raw['dark_overrides'] ?? null) ? $raw['dark_overrides'] : []);
 
-        return [
-            'preset' => $preset,
-            'overrides' => $overrides,
-            'tokens' => array_replace($presets[$preset]['tokens'], $overrides),
-            'dark_preset' => $darkPreset,
-            'dark_overrides' => $darkOverrides,
-            'dark_tokens' => array_replace($presets[$darkPreset]['tokens'], $darkOverrides),
-        ];
+        return self::resolveStyle($raw);
     }
 
     /**
-     * Save the light look and, when supplied, its dark counterpart. Called with
-     * two arguments by older code, it keeps the existing dark choice.
-     *
-     * @param array<string, mixed> $overrides
-     * @param array<string, mixed>|null $darkOverrides
+     * @param  array<string, mixed>  $inputs
+     * @param  array<string, string>  $overridesLight
+     * @param  array<string, string>  $overridesDark
      */
-    public static function saveAppearance(string $preset, array $overrides = [], ?string $darkPreset = null, ?array $darkOverrides = null): void
+    public static function saveStyle(string $preset, array $inputs, array $overridesLight, array $overridesDark): void
     {
-        $presets = Tokens::presets();
-        if (! isset($presets[$preset])) {
-            $preset = 'cumulus';
-        }
-
-        $current = self::appearance();
-        $darkPreset = $darkPreset ?? $current['dark_preset'];
-        if (! isset($presets[$darkPreset])) {
-            $darkPreset = 'stratos';
-        }
-        $darkOverrides = $darkOverrides === null
-            ? $current['dark_overrides']
-            : Tokens::sanitize($darkOverrides);
-
-        self::writeJson(self::APPEARANCE, [
+        $presets = Style::presets();
+        $preset = isset($presets[$preset]) ? $preset : 'clearwater';
+        self::writeJson(self::KEY_STYLE, [
             'schema' => self::SCHEMA,
             'preset' => $preset,
-            'overrides' => Tokens::sanitize($overrides),
-            'dark_preset' => $darkPreset,
-            'dark_overrides' => $darkOverrides,
+            'inputs' => Style::sanitizeInputs(array_replace(Style::presetInputs($preset), $inputs)),
+            'overrides' => [
+                'light' => self::sanitizeOverrides($overridesLight),
+                'dark' => self::sanitizeOverrides($overridesDark),
+            ],
         ]);
     }
 
     /**
-     * Editable brand text and images. Every field is optional; the theme falls
-     * back to PNLCS's company name and custom logo when it is empty.
+     * Saved styles from the Library. Each is an inputs+overrides snapshot —
+     * NOT a copy of resolved tokens — so applying one re-derives from the
+     * engine and never carries stale generated values.
      *
-     * @return array{name: string, mark: string, tagline: string, logo: string, context_image: string, context_note: string}
-     */
-    public static function branding(): array
-    {
-        return Branding::sanitize(self::readJson(self::BRANDING));
-    }
-
-    /**
-     * @param array<string, mixed> $branding
-     */
-    public static function saveBranding(array $branding): void
-    {
-        self::writeJson(self::BRANDING, ['schema' => self::SCHEMA] + Branding::sanitize($branding));
-    }
-
-    /**
-     * @return array{sidebar_mode: string, density: string, position: string, sidebar_width: int, sticky: bool, header: string, footer: string, content_width: string}
-     */
-    public static function layout(): array
-    {
-        $defaults = [
-            'sidebar_mode' => 'single',
-            'density' => 'comfortable',
-            'position' => 'left',
-            'sidebar_width' => 272,
-            'sticky' => true,
-            'header' => 'standard',
-            'footer' => 'standard',
-            'content_width' => 'fluid',
-        ];
-
-        $raw = self::readJson(self::LAYOUT);
-
-        return [
-            'sidebar_mode' => in_array($raw['sidebar_mode'] ?? '', ['single', 'dual', 'collapsed'], true) ? $raw['sidebar_mode'] : $defaults['sidebar_mode'],
-            'density' => in_array($raw['density'] ?? '', ['compact', 'comfortable'], true) ? $raw['density'] : $defaults['density'],
-            'position' => in_array($raw['position'] ?? '', ['left', 'right'], true) ? $raw['position'] : $defaults['position'],
-            'sidebar_width' => max(220, min(360, (int) ($raw['sidebar_width'] ?? $defaults['sidebar_width']))),
-            'sticky' => array_key_exists('sticky', $raw) ? (bool) $raw['sticky'] : $defaults['sticky'],
-            'header' => in_array($raw['header'] ?? '', ['standard', 'minimal'], true) ? $raw['header'] : $defaults['header'],
-            'footer' => in_array($raw['footer'] ?? '', ['standard', 'minimal'], true) ? $raw['footer'] : $defaults['footer'],
-            'content_width' => in_array($raw['content_width'] ?? '', ['fluid', 'boxed'], true) ? $raw['content_width'] : $defaults['content_width'],
-        ];
-    }
-
-    /**
-     * @param array<string, mixed> $layout
-     */
-    public static function saveLayout(array $layout): void
-    {
-        self::writeJson(self::LAYOUT, ['schema' => self::SCHEMA] + self::layoutFrom($layout));
-    }
-
-    /**
-     * @param array<string, mixed> $layout
-     * @return array<string, mixed>
-     */
-    private static function layoutFrom(array $layout): array
-    {
-        // Saving goes through the same whitelist as reading by writing first
-        // and reading back is not possible before the write, so normalise here.
-        $defaults = [
-            'sidebar_mode' => 'single', 'density' => 'comfortable', 'position' => 'left',
-            'sidebar_width' => 272, 'sticky' => true, 'header' => 'standard',
-            'footer' => 'standard', 'content_width' => 'fluid',
-        ];
-        $clean = [];
-        $clean['sidebar_mode'] = in_array($layout['sidebar_mode'] ?? '', ['single', 'dual', 'collapsed'], true) ? $layout['sidebar_mode'] : $defaults['sidebar_mode'];
-        $clean['density'] = in_array($layout['density'] ?? '', ['compact', 'comfortable'], true) ? $layout['density'] : $defaults['density'];
-        $clean['position'] = in_array($layout['position'] ?? '', ['left', 'right'], true) ? $layout['position'] : $defaults['position'];
-        $clean['sidebar_width'] = max(220, min(360, (int) ($layout['sidebar_width'] ?? $defaults['sidebar_width'])));
-        $clean['sticky'] = ! empty($layout['sticky']);
-        $clean['header'] = in_array($layout['header'] ?? '', ['standard', 'minimal'], true) ? $layout['header'] : $defaults['header'];
-        $clean['footer'] = in_array($layout['footer'] ?? '', ['standard', 'minimal'], true) ? $layout['footer'] : $defaults['footer'];
-        $clean['content_width'] = in_array($layout['content_width'] ?? '', ['fluid', 'boxed'], true) ? $layout['content_width'] : $defaults['content_width'];
-
-        return $clean;
-    }
-
-    /**
-     * @return array{page: array<string, mixed>, setting: ?CloudzyPageSetting}|null
-     */
-    public static function pageForRoute(?string $routeName, bool $publishedOnly = true): ?array
-    {
-        $entry = Pages::forRoute($routeName);
-        if (! $entry) {
-            return null;
-        }
-
-        return ['page' => $entry, 'setting' => self::pageSetting($entry['key'], $publishedOnly)];
-    }
-
-    public static function pageSetting(string $key, bool $publishedOnly = true): ?CloudzyPageSetting
-    {
-        try {
-            $query = CloudzyPageSetting::where('page_key', $key);
-            if ($publishedOnly) {
-                $query->where('status', 'published');
-            }
-
-            return $query->first();
-        } catch (\Throwable) {
-            return null;
-        }
-    }
-
-    /**
-     * Save a page, keep the previous payload as a revision, and prune old
-     * revisions. Anything invalid falls back to a safe value instead of being
-     * stored.
+     * Styles parked here by the schema-2 migration (rows of the dropped
+     * cloudzy_looks table) are converted on first read through the new
+     * engine, then the parking row is removed.
      *
-     * @param array<string, mixed> $data
+     * @return array<string, array{inputs: array<string, mixed>, overrides: array{light: array<string, string>, dark: array<string, string>}, saved_at: string}>
      */
-    public static function savePage(string $key, array $data): CloudzyPageSetting
+    public static function styles(): array
     {
-        $entry = Pages::find($key);
-        if (! $entry) {
-            throw new \InvalidArgumentException('Unknown page key.');
-        }
+        $raw = self::readJson(self::KEY_STYLES);
+        $styles = is_array($raw['styles'] ?? null) ? $raw['styles'] : [];
 
-        $presets = Tokens::presets();
-        $designKey = is_string($data['design'] ?? null) ? $data['design'] : '';
-        $paletteKey = is_string($data['palette'] ?? null) ? $data['palette'] : '';
-        $design = isset($presets[$designKey]) ? $designKey : '';
-        $palette = isset($presets[$paletteKey]) ? $paletteKey : '';
-
-        $layout = [];
-        if (is_array($data['layout'] ?? null)) {
-            $allowed = [
-                'sidebar_mode' => ['single', 'dual', 'collapsed'],
-                'density' => ['compact', 'comfortable'],
-                'content_width' => ['fluid', 'boxed'],
-            ];
-            foreach ($allowed as $field => $values) {
-                $value = $data['layout'][$field] ?? null;
-                if (is_scalar($value) && in_array((string) $value, $values, true)) {
-                    $layout[$field] = (string) $value;
+        $parked = self::readJson('legacy_looks');
+        $pending = is_array($parked['legacy'] ?? null) ? $parked['legacy'] : [];
+        if ($pending !== []) {
+            foreach ($pending as $item) {
+                $converted = self::convertLegacyLook(is_array($item) ? $item : []);
+                if ($converted !== null) {
+                    $styles[$converted['name']] = $converted['style'];
                 }
             }
+            self::writeJson(self::KEY_STYLES, ['schema' => self::SCHEMA, 'styles' => $styles]);
+            // An empty value deletes the row (AddonSetting::setSetting).
+            AddonSetting::setSetting(self::ADDON, 'legacy_looks', null);
         }
 
-        $sections = Blocks::normalize(is_array($data['sections'] ?? null) ? $data['sections'] : [], $entry['blocks']);
-
-        $seo = [];
-        foreach (['title' => 160, 'description' => 300, 'image' => 500] as $field => $max) {
-            $raw = $data['seo'][$field] ?? '';
-            $value = is_scalar($raw) ? trim((string) $raw) : '';
-            if ($value !== '') {
-                $seo[$field] = mb_substr($value, 0, $max);
-            }
-        }
-
-        $status = ($data['status'] ?? 'draft') === 'published' ? 'published' : 'draft';
-        $existing = self::pageSetting($key, false);
-
-        $payload = [
-            'page_key' => $key,
-            'area' => $entry['area'],
-            'design' => $design,
-            'palette' => $palette,
-            'layout' => $layout,
-            'sections' => $sections,
-            'seo' => $seo,
-            'status' => $status,
-            'updated_by' => auth('admin')->id(),
-        ];
-
-        if ($existing) {
-            CloudzyPageRevision::create([
-                'page_key' => $key,
-                'revision' => $existing->revision,
-                'payload' => [
-                    'design' => $existing->design,
-                    'palette' => $existing->palette,
-                    'layout' => $existing->layout,
-                    'sections' => $existing->sections,
-                    'seo' => $existing->seo,
-                    'status' => $existing->status,
-                ],
-                'created_by' => $existing->updated_by,
-                'created_at' => now(),
-            ]);
-            $payload['revision'] = $existing->revision + 1;
-            $existing->update($payload);
-            $setting = $existing;
-            CloudzyPageRevision::where('page_key', $key)
-                ->orderByDesc('revision')
-                ->skip(20)
-                ->take(1000)
-                ->pluck('id')
-                ->each(fn ($id) => CloudzyPageRevision::whereKey($id)->delete());
-        } else {
-            $payload['revision'] = 1;
-            $setting = CloudzyPageSetting::create($payload);
-        }
-
-        return $setting;
+        return $styles;
     }
 
-    public static function resetPage(string $key): void
+    public static function saveStyleToLibrary(string $name): bool
     {
-        CloudzyPageSetting::where('page_key', $key)->delete();
-        CloudzyPageRevision::where('page_key', $key)->delete();
-    }
-
-    public static function restoreRevision(string $key, int $revisionId): bool
-    {
-        $revision = CloudzyPageRevision::where('page_key', $key)->whereKey($revisionId)->first();
-        if (! $revision) {
+        $name = mb_substr(trim($name), 0, 60);
+        if ($name === '') {
             return false;
         }
+        $current = self::style();
+        $styles = self::styles();
+        $styles[$name] = [
+            'inputs' => $current['inputs'],
+            'overrides' => $current['overrides'],
+            'saved_at' => date('c'),
+        ];
+        self::writeJson(self::KEY_STYLES, ['schema' => self::SCHEMA, 'styles' => $styles]);
 
-        $payload = is_array($revision->payload) ? $revision->payload : [];
-        $payload['status'] = 'draft';
-        self::savePage($key, $payload);
+        return true;
+    }
+
+    public static function applyStyleFromLibrary(string $name): bool
+    {
+        $styles = self::styles();
+        if (! isset($styles[$name]['inputs'])) {
+            return false;
+        }
+        $saved = $styles[$name];
+        $presets = Style::presets();
+        // A saved style keeps whichever preset its inputs came from; the
+        // first preset whose inputs match wins as the label.
+        $preset = 'clearwater';
+        foreach ($presets as $key => $presetDef) {
+            $same = true;
+            foreach ($presetDef['inputs'] as $inputKey => $inputValue) {
+                if (($saved['inputs'][$inputKey] ?? null) !== $inputValue) {
+                    $same = false;
+                    break;
+                }
+            }
+            if ($same) {
+                $preset = $key;
+                break;
+            }
+        }
+        self::saveStyle(
+            $preset,
+            is_array($saved['inputs'] ?? null) ? $saved['inputs'] : [],
+            $saved['overrides']['light'] ?? [],
+            $saved['overrides']['dark'] ?? []
+        );
+
+        return true;
+    }
+
+    public static function deleteStyleFromLibrary(string $name): bool
+    {
+        $styles = self::styles();
+        if (! isset($styles[$name])) {
+            return false;
+        }
+        unset($styles[$name]);
+        self::writeJson(self::KEY_STYLES, ['schema' => self::SCHEMA, 'styles' => $styles]);
 
         return true;
     }
 
     /**
-     * @return \Illuminate\Database\Eloquent\Collection<int, CloudzyLook>
+     * @return array{inputs: array<string, mixed>, overrides: array{light: array<string, string>, dark: array<string, string>}}|null
      */
-    public static function looks()
+    public static function exportStyle(string $name): ?array
     {
-        try {
-            return CloudzyLook::orderBy('name')->get();
-        } catch (\Throwable) {
-            return CloudzyLook::make()->newCollection();
+        $styles = self::styles();
+        if (! isset($styles[$name])) {
+            return null;
         }
-    }
 
-    /**
-     * @param array<string, mixed> $payload
-     */
-    public static function saveLook(string $name, array $payload): CloudzyLook
-    {
-        return CloudzyLook::updateOrCreate(
-            ['name' => mb_substr(trim($name), 0, 80)],
-            ['payload' => $payload, 'created_by' => auth('admin')->id()]
-        );
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    public static function currentPayload(): array
-    {
         return [
-            'appearance' => self::appearance(),
-            'layout' => self::layout(),
-            'branding' => self::branding(),
+            'addon' => self::ADDON,
+            'kind' => 'cloudzy-style',
+            'name' => $name,
+            'inputs' => $styles[$name]['inputs'],
+            'overrides' => $styles[$name]['overrides'],
         ];
     }
 
     /**
-     * @param array<string, mixed> $payload
+     * @param  array<string, mixed>  $payload
      */
-    public static function applyPayload(array $payload): void
+    public static function importStyle(string $name, array $payload): bool
     {
-        if (is_array($payload['appearance'] ?? null)) {
-            $appearance = $payload['appearance'];
-            $preset = $appearance['preset'] ?? 'cumulus';
-            $darkPreset = array_key_exists('dark_preset', $appearance) && is_scalar($appearance['dark_preset'])
-                ? (string) $appearance['dark_preset']
-                : null;
-            $darkOverrides = array_key_exists('dark_overrides', $appearance) && is_array($appearance['dark_overrides'])
-                ? $appearance['dark_overrides']
-                : null;
-            self::saveAppearance(
-                is_scalar($preset) ? (string) $preset : 'cumulus',
-                is_array($appearance['overrides'] ?? null) ? $appearance['overrides'] : [],
-                $darkPreset,
-                $darkOverrides
-            );
+        if (($payload['addon'] ?? null) !== self::ADDON || ($payload['kind'] ?? null) !== 'cloudzy-style'
+            || ! is_array($payload['inputs'] ?? null)) {
+            return false;
         }
-        if (is_array($payload['layout'] ?? null)) {
-            self::saveLayout($payload['layout']);
+        $name = mb_substr(trim($name !== '' ? $name : (string) ($payload['name'] ?? '')), 0, 60);
+        if ($name === '') {
+            return false;
         }
-        if (is_array($payload['branding'] ?? null)) {
-            self::saveBranding($payload['branding']);
-        }
+        $styles = self::styles();
+        $styles[$name] = [
+            'inputs' => Style::sanitizeInputs($payload['inputs']),
+            'overrides' => [
+                'light' => self::sanitizeOverrides(is_array($payload['overrides']['light'] ?? null) ? $payload['overrides']['light'] : []),
+                'dark' => self::sanitizeOverrides(is_array($payload['overrides']['dark'] ?? null) ? $payload['overrides']['dark'] : []),
+            ],
+            'saved_at' => date('c'),
+        ];
+        self::writeJson(self::KEY_STYLES, ['schema' => self::SCHEMA, 'styles' => $styles]);
+
+        return true;
     }
 
     /**
+     * The global layout. One whitelist, used for both reading and writing.
+     *
+     * @return array{navigation: string, side: string, rail: bool, density: string, condensed: bool, sticky: bool, footer: string, boxed: bool}
+     */
+    public static function layout(): array
+    {
+        $raw = self::readJson(self::KEY_LAYOUT);
+        if (($raw['schema'] ?? null) !== self::SCHEMA) {
+            self::migrateLegacy();
+            $raw = self::readJson(self::KEY_LAYOUT);
+        }
+
+        return self::resolveLayout($raw);
+    }
+
+    /**
+     * @param  array<string, mixed>  $layout
+     */
+    public static function saveLayout(array $layout): void
+    {
+        self::writeJson(self::KEY_LAYOUT, ['schema' => self::SCHEMA] + self::resolveLayout($layout));
+    }
+
+    /**
+     * @return array{name: string, mark: string, tagline: string, logo: string, logo_url: string}
+     */
+    public static function branding(): array
+    {
+        $raw = self::readJson(self::KEY_BRANDING);
+        if (($raw['schema'] ?? null) !== self::SCHEMA) {
+            self::migrateLegacy();
+            $raw = self::readJson(self::KEY_BRANDING);
+        }
+
+        return self::resolveBranding($raw);
+    }
+
+    /**
+     * @param  array<string, mixed>  $branding
+     */
+    public static function saveBranding(array $branding): void
+    {
+        self::writeJson(self::KEY_BRANDING, ['schema' => self::SCHEMA] + self::resolveBranding($branding));
+    }
+
+    /**
+     * Per-page SEO overrides, keyed by page-family key.
+     *
+     * @return array<string, array{title: string, description: string, image: string}>
+     */
+    public static function seoAll(): array
+    {
+        $raw = self::readJson(self::KEY_SEO);
+        $seo = is_array($raw['seo'] ?? null) ? $raw['seo'] : [];
+        $clean = [];
+        foreach ($seo as $key => $fields) {
+            if (! is_string($key) || $key === '' || ! is_array($fields)) {
+                continue;
+            }
+            $entry = self::sanitizeSeoFields($fields);
+            if ($entry !== []) {
+                $clean[$key] = $entry;
+            }
+        }
+
+        return $clean;
+    }
+
+    /**
+     * @return array{title: string, description: string, image: string}|null
+     */
+    public static function seoForRoute(?string $routeName): ?array
+    {
+        $entry = Pages::forRoute($routeName);
+        if ($entry === null) {
+            return null;
+        }
+        $seo = self::seoAll()[$entry['key']] ?? null;
+
+        return $seo ?? null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $fields
+     */
+    public static function saveSeo(string $pageKey, array $fields): bool
+    {
+        if (Pages::find($pageKey) === null) {
+            return false;
+        }
+        $seo = self::seoAll();
+        $entry = self::sanitizeSeoFields($fields);
+        if ($entry === []) {
+            unset($seo[$pageKey]);
+        } else {
+            $seo[$pageKey] = $entry;
+        }
+        self::writeJson(self::KEY_SEO, ['schema' => self::SCHEMA, 'seo' => $seo]);
+
+        return true;
+    }
+
+    /**
+     * Everything an export needs, in one document.
+     *
      * @return array<string, mixed>
      */
     public static function exportAll(): array
@@ -381,104 +353,363 @@ class Settings
         return [
             'schema' => self::SCHEMA,
             'addon' => self::ADDON,
-            'exported_at' => now()->toIso8601String(),
-            'appearance' => self::appearance(),
-            'layout' => self::layout(),
-            'branding' => self::branding(),
-            'pages' => self::safe(fn () => CloudzyPageSetting::orderBy('page_key')->get()->map(fn (CloudzyPageSetting $page) => $page->only(['page_key', 'area', 'design', 'palette', 'layout', 'sections', 'seo', 'status', 'revision']))->all()),
-            'looks' => self::safe(fn () => CloudzyLook::orderBy('name')->get()->map(fn (CloudzyLook $look) => ['name' => $look->name, 'payload' => $look->payload])->all()),
+            'exported_at' => date('c'),
+            'style' => self::readJson(self::KEY_STYLE),
+            'styles' => self::readJson(self::KEY_STYLES),
+            'layout' => self::readJson(self::KEY_LAYOUT),
+            'branding' => self::readJson(self::KEY_BRANDING),
+            'seo' => self::readJson(self::KEY_SEO),
         ];
     }
 
     /**
-     * @param array<string, mixed> $data
-     * @return array{pages: int, looks: int}
+     * Replace everything from an export document. Rows that fail validation
+     * fall back to their defaults instead of aborting the import.
+     *
+     * @param  array<string, mixed>  $data
      */
-    public static function importAll(array $data): array
+    public static function importAll(array $data): bool
     {
-        if (($data['addon'] ?? self::ADDON) !== self::ADDON || ! is_array($data['appearance'] ?? null)) {
-            throw new \InvalidArgumentException('This is not a Cloudzy Studio export.');
+        if (($data['addon'] ?? null) !== self::ADDON) {
+            return false;
         }
-
-        self::applyPayload([
-            'appearance' => $data['appearance'],
-            'layout' => is_array($data['layout'] ?? null) ? $data['layout'] : [],
-            'branding' => is_array($data['branding'] ?? null) ? $data['branding'] : [],
-        ]);
-
-        $pages = 0;
-        foreach (is_array($data['pages'] ?? null) ? $data['pages'] : [] as $page) {
-            if (! is_array($page) || ! isset($page['page_key']) || ! Pages::find((string) $page['page_key'])) {
+        $style = is_array($data['style'] ?? null) ? $data['style'] : [];
+        self::saveStyle(
+            (string) ($style['preset'] ?? 'clearwater'),
+            is_array($style['inputs'] ?? null) ? $style['inputs'] : [],
+            is_array($style['overrides']['light'] ?? null) ? $style['overrides']['light'] : [],
+            is_array($style['overrides']['dark'] ?? null) ? $style['overrides']['dark'] : []
+        );
+        $styles = is_array($data['styles']['styles'] ?? null) ? $data['styles']['styles'] : [];
+        $clean = [];
+        foreach ($styles as $name => $saved) {
+            if (! is_string($name) || $name === '' || ! is_array($saved) || ! is_array($saved['inputs'] ?? null)) {
                 continue;
             }
-            self::savePage((string) $page['page_key'], $page);
-            $pages++;
+            $clean[mb_substr($name, 0, 60)] = [
+                'inputs' => Style::sanitizeInputs($saved['inputs']),
+                'overrides' => [
+                    'light' => self::sanitizeOverrides(is_array($saved['overrides']['light'] ?? null) ? $saved['overrides']['light'] : []),
+                    'dark' => self::sanitizeOverrides(is_array($saved['overrides']['dark'] ?? null) ? $saved['overrides']['dark'] : []),
+                ],
+                'saved_at' => is_string($saved['saved_at'] ?? null) ? $saved['saved_at'] : date('c'),
+            ];
         }
-
-        $looks = 0;
-        foreach (is_array($data['looks'] ?? null) ? $data['looks'] : [] as $look) {
-            if (! is_array($look) || empty($look['name']) || ! is_array($look['payload'] ?? null)) {
-                continue;
+        self::writeJson(self::KEY_STYLES, ['schema' => self::SCHEMA, 'styles' => $clean]);
+        if (is_array($data['layout'] ?? null)) {
+            self::saveLayout($data['layout']);
+        }
+        if (is_array($data['branding'] ?? null)) {
+            self::saveBranding($data['branding']);
+        }
+        if (is_array($data['seo']['seo'] ?? null)) {
+            $seo = [];
+            foreach ($data['seo']['seo'] as $key => $fields) {
+                if (is_string($key) && Pages::find($key) !== null && is_array($fields)) {
+                    $entry = self::sanitizeSeoFields($fields);
+                    if ($entry !== []) {
+                        $seo[$key] = $entry;
+                    }
+                }
             }
-            self::saveLook((string) $look['name'], $look['payload']);
-            $looks++;
+            self::writeJson(self::KEY_SEO, ['schema' => self::SCHEMA, 'seo' => $seo]);
         }
 
-        return ['pages' => $pages, 'looks' => $looks];
+        return true;
     }
 
     public static function resetAll(): void
     {
         AddonSetting::where('addon', self::ADDON)->delete();
-        self::safe(fn () => CloudzyPageSetting::query()->delete(), 0);
-        self::safe(fn () => CloudzyPageRevision::query()->delete(), 0);
-        self::safe(fn () => CloudzyLook::query()->delete(), 0);
         ThemeService::clearCache();
     }
 
     /**
+     * What the admin screens report about the installation.
+     *
      * @return array<int, array{label: string, ok: bool, detail: string}>
      */
     public static function diagnostics(): array
     {
-        $theme = [];
+        $slug = '';
         try {
-            $theme = ThemeService::getActiveTheme();
+            $slug = app(\App\Services\ThemeManager::class)->getActiveSlug();
         } catch (\Throwable) {
+        }
+        $style = self::style();
+        $presets = Style::presets();
+        $modified = count($style['overrides']['light']) + count($style['overrides']['dark']);
+
+        return [
+            ['label' => 'Cloudzy theme active', 'ok' => $slug === 'cloudzy', 'detail' => $slug !== '' ? $slug : 'unknown'],
+            ['label' => 'Active style', 'ok' => true, 'detail' => ($presets[$style['preset']]['name'] ?? $style['preset']).($modified > 0 ? ' · '.$modified.' token overrides' : '')],
+            ['label' => 'Settings readable', 'ok' => is_array(AddonSetting::getForAddon(self::ADDON)), 'detail' => 'addon_settings'],
+            ['label' => 'Target PNLCS release', 'ok' => true, 'detail' => '1.37.x (theme declares >=1.37 <2)'],
+        ];
+    }
+
+    // ── internals ────────────────────────────────────────────────────────
+
+    /**
+     * Keep an old token override only when it still differs from what the
+     * engine now generates — otherwise it would fight the generator or be
+     * a no-op. This is what makes an upgraded install keep the admin's
+     * hand-tuned colours.
+     *
+     * @param  array<string, mixed>  $old
+     * @param  array<string, string>  $generated
+     * @return array<string, string>
+     */
+    private static function carryOver(array $old, array $generated): array
+    {
+        $kept = [];
+        foreach ($old as $key => $value) {
+            if (! is_string($key) || ! is_string($value) || ! isset($generated[$key])) {
+                continue;
+            }
+            if (Style::tokenIsValid($key, $value) && trim($value) !== $generated[$key]) {
+                $kept[$key] = trim($value);
+            }
+        }
+
+        return $kept;
+    }
+
+    /**
+     * A row of the old cloudzy_looks table, converted into a schema-2 saved
+     * style. Old token edits are carried over when they still differ from
+     * the engine's output, exactly like the settings migration.
+     *
+     * @param  array<string, mixed>  $item
+     * @return array{name: string, style: array{inputs: array<string, mixed>, overrides: array{light: array<string, string>, dark: array<string, string>}, saved_at: string}}|null
+     */
+    private static function convertLegacyLook(array $item): ?array
+    {
+        $name = mb_substr(trim((string) ($item['name'] ?? '')), 0, 60);
+        $payload = is_array($item['payload'] ?? null) ? $item['payload'] : [];
+        $appearance = is_array($payload['appearance'] ?? null) ? $payload['appearance'] : [];
+        if ($name === '' || $appearance === []) {
+            return null;
+        }
+
+        $oldPreset = is_string($appearance['preset'] ?? null) ? $appearance['preset'] : 'cumulus';
+        $preset = Style::OLD_PRESET_MAP[$oldPreset] ?? 'clearwater';
+        $inputs = Style::presetInputs($preset);
+        $oldLight = is_array($appearance['overrides'] ?? null) ? $appearance['overrides'] : [];
+        foreach (['primary', 'accent'] as $key) {
+            if (is_string($oldLight[$key] ?? null) && Palette::normalize($oldLight[$key]) !== null) {
+                $inputs[$key] = Palette::normalize($oldLight[$key]);
+            }
         }
 
         return [
-            ['label' => 'Cloudzy theme active', 'ok' => ($theme['preset'] ?? '') === 'cloudzy', 'detail' => ($theme['preset'] ?? 'unknown')],
-            ['label' => 'Addon tables migrated', 'ok' => self::safe(fn () => Schema::hasTable('cloudzy_page_settings') && Schema::hasTable('cloudzy_page_revisions') && Schema::hasTable('cloudzy_looks'), false), 'detail' => 'cloudzy_page_settings, cloudzy_page_revisions, cloudzy_looks'],
-            ['label' => 'Global settings readable', 'ok' => self::safe(fn () => is_array(AddonSetting::getForAddon(self::ADDON)), false), 'detail' => 'addon_settings'],
-            ['label' => 'Target PNLCS release', 'ok' => true, 'detail' => '1.37.0 (theme declares >=1.37 <2)'],
+            'name' => $name,
+            'style' => [
+                'inputs' => Style::sanitizeInputs($inputs),
+                'overrides' => [
+                    'light' => self::carryOver($oldLight, Style::generate($inputs, 'light')),
+                    'dark' => self::carryOver(
+                        is_array($appearance['dark_overrides'] ?? null) ? $appearance['dark_overrides'] : [],
+                        Style::generate($inputs, 'dark')
+                    ),
+                ],
+                'saved_at' => is_string($item['saved_at'] ?? null) ? $item['saved_at'] : date('c'),
+            ],
         ];
     }
 
     /**
-     * Resolve the tokens for the current request: global look first, then a
-     * page's design, then its palette override.
+     * @return array{schema: int, preset: string, inputs: array<string, mixed>, overrides: array{light: array<string, string>, dark: array<string, string>}, tokens: array{light: array<string, string>, dark: array<string, string>}}
+     */
+    private static function resolveStyle(array $raw): array
+    {
+        $presets = Style::presets();
+        $preset = isset($presets[$raw['preset'] ?? null]) ? (string) $raw['preset'] : 'clearwater';
+        $inputs = Style::sanitizeInputs(array_replace(Style::presetInputs($preset), is_array($raw['inputs'] ?? null) ? $raw['inputs'] : []));
+        $overrides = [
+            'light' => self::sanitizeOverrides(is_array($raw['overrides']['light'] ?? null) ? $raw['overrides']['light'] : []),
+            'dark' => self::sanitizeOverrides(is_array($raw['overrides']['dark'] ?? null) ? $raw['overrides']['dark'] : []),
+        ];
+
+        return [
+            'schema' => self::SCHEMA,
+            'preset' => $preset,
+            'inputs' => $inputs,
+            'overrides' => $overrides,
+            'tokens' => [
+                'light' => Style::resolve($inputs, 'light', $overrides['light']),
+                'dark' => Style::resolve($inputs, 'dark', $overrides['dark']),
+            ],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $raw
+     * @return array{navigation: string, side: string, rail: bool, density: string, condensed: bool, sticky: bool, footer: string, boxed: bool}
+     */
+    private static function resolveLayout(array $raw): array
+    {
+        $layout = self::LAYOUT_DEFAULTS;
+        $layout['navigation'] = in_array($raw['navigation'] ?? '', ['sidebar', 'topbar'], true) ? $raw['navigation'] : 'sidebar';
+        $layout['side'] = in_array($raw['side'] ?? '', ['left', 'right'], true) ? $raw['side'] : 'left';
+        $layout['rail'] = array_key_exists('rail', $raw) ? (bool) $raw['rail'] : true;
+        $layout['density'] = in_array($raw['density'] ?? '', ['comfortable', 'compact'], true) ? $raw['density'] : 'comfortable';
+        $layout['condensed'] = array_key_exists('condensed', $raw) ? (bool) $raw['condensed'] : false;
+        $layout['sticky'] = array_key_exists('sticky', $raw) ? (bool) $raw['sticky'] : true;
+        $layout['footer'] = in_array($raw['footer'] ?? '', ['standard', 'minimal'], true) ? $raw['footer'] : 'standard';
+        $layout['boxed'] = array_key_exists('boxed', $raw) ? (bool) $raw['boxed'] : false;
+
+        return $layout;
+    }
+
+    /**
+     * @return array{name: string, mark: string, tagline: string, logo: string, logo_url: string}
+     */
+    private static function resolveBranding(array $raw): array
+    {
+        $text = fn ($value, $max): string => is_scalar($value) ? mb_substr(trim((string) $value), 0, $max) : '';
+        $name = $text($raw['name'] ?? '', 80);
+        $tagline = $text($raw['tagline'] ?? '', 120);
+        $mark = $text($raw['mark'] ?? '', 2);
+        $logo = $text($raw['logo'] ?? '', 500);
+        if ($mark === '' && $name !== '') {
+            $mark = mb_substr($name, 0, 1);
+        }
+
+        return [
+            'name' => $name,
+            'mark' => $mark,
+            'tagline' => $tagline,
+            'logo' => $logo,
+            'logo_url' => $logo !== '' ? Branding::assetUrl($logo) : '',
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $fields
+     * @return array{title: string, description: string, image: string}
+     */
+    private static function sanitizeSeoFields(array $fields): array
+    {
+        $entry = ['title' => '', 'description' => '', 'image' => ''];
+        $title = is_scalar($fields['title'] ?? null) ? trim((string) $fields['title']) : '';
+        $description = is_scalar($fields['description'] ?? null) ? trim((string) $fields['description']) : '';
+        $image = is_scalar($fields['image'] ?? null) ? trim((string) $fields['image']) : '';
+        if ($title !== '') {
+            $entry['title'] = mb_substr($title, 0, 160);
+        }
+        if ($description !== '') {
+            $entry['description'] = mb_substr($description, 0, 300);
+        }
+        if ($image !== '' && (preg_match('#^https?://#i', $image) === 1 || str_starts_with($image, '/'))) {
+            $entry['image'] = mb_substr($image, 0, 500);
+        }
+
+        return $entry;
+    }
+
+    /**
+     * Keep only known keys with values the validator accepts.
      *
-     * @param array{page: array<string, mixed>, setting: ?CloudzyPageSetting}|null $page
+     * @param  array<string, mixed>  $overrides
      * @return array<string, string>
      */
-    public static function tokensFor(?array $page, string $mode = 'light'): array
+    private static function sanitizeOverrides(array $overrides): array
     {
-        $appearance = self::appearance();
-        $tokens = $mode === 'dark' ? $appearance['dark_tokens'] : $appearance['tokens'];
-        $setting = is_array($page) ? ($page['setting'] ?? null) : null;
-        // Page designs and palettes are light-mode decisions. Reusing them in
-        // the dark would replace the night palette with a daylight one.
-        if ($mode === 'light' && $setting instanceof CloudzyPageSetting) {
-            if ($setting->design && ($preset = Tokens::preset($setting->design))) {
-                $tokens = $preset['tokens'];
-            }
-            if ($setting->palette && ($preset = Tokens::preset($setting->palette))) {
-                $tokens = array_replace($tokens, $preset['tokens']);
+        $clean = [];
+        foreach (Style::allTokenKeys() as $key) {
+            if (isset($overrides[$key]) && is_string($overrides[$key]) && Style::tokenIsValid($key, $overrides[$key])) {
+                $clean[$key] = trim($overrides[$key]);
             }
         }
 
-        return $tokens;
+        return $clean;
+    }
+
+    /**
+     * One-time conversion of a schema-1 install. Reads the old appearance /
+     * layout / branding rows, maps them into the schema-2 keys and marks the
+     * work done. The old rows are left in place so a rollback can still read
+     * them. Runs at most once: the marker short-circuits every later call.
+     *
+     * @return array{style: array<string, mixed>}
+     */
+    private static function migrateLegacy(): array
+    {
+        $all = AddonSetting::getForAddon(self::ADDON);
+        $rawStyle = self::decode($all[self::KEY_STYLE] ?? null);
+        if (($rawStyle['schema'] ?? null) === self::SCHEMA || ($all[self::KEY_LEGACY] ?? null) === '1') {
+            return ['style' => $rawStyle ?: []];
+        }
+
+        $legacyAppearance = self::decode($all['appearance'] ?? null);
+        $legacyLayout = self::decode($all['layout'] ?? null);
+        $legacyBranding = self::decode($all['branding'] ?? null);
+        $hasLegacy = $legacyAppearance !== [] || $legacyLayout !== [] || $legacyBranding !== [];
+
+        // Style: map the old preset, adopt its brand colours as inputs, and
+        // keep every old override that still differs from the new generator.
+        $oldPreset = is_string($legacyAppearance['preset'] ?? null) ? $legacyAppearance['preset'] : 'cumulus';
+        $preset = Style::OLD_PRESET_MAP[$oldPreset] ?? 'clearwater';
+        $inputs = Style::presetInputs($preset);
+        $oldLight = is_array($legacyAppearance['overrides'] ?? null) ? $legacyAppearance['overrides'] : [];
+        $oldDark = is_array($legacyAppearance['dark_overrides'] ?? null) ? $legacyAppearance['dark_overrides'] : [];
+        foreach (['primary', 'accent'] as $key) {
+            if (is_string($oldLight[$key] ?? null) && Palette::normalize($oldLight[$key]) !== null) {
+                $inputs[$key] = Palette::normalize($oldLight[$key]);
+            }
+        }
+        if (is_string($legacyAppearance['brand_color'] ?? null) && Palette::normalize($legacyAppearance['brand_color']) !== null) {
+            $inputs['primary'] = Palette::normalize($legacyAppearance['brand_color']);
+        }
+
+        $newLight = Style::generate($inputs, 'light');
+        $newDark = Style::generate($inputs, 'dark');
+
+        $style = [
+            'schema' => self::SCHEMA,
+            'preset' => $preset,
+            'inputs' => Style::sanitizeInputs($inputs),
+            'overrides' => [
+                'light' => self::carryOver($oldLight, $newLight),
+                'dark' => self::carryOver($oldDark, $newDark),
+            ],
+        ];
+
+        // Layout: dual dies; the old "collapsed" mode becomes the rail.
+        $layout = ['schema' => self::SCHEMA] + self::LAYOUT_DEFAULTS;
+        $layout['navigation'] = 'sidebar';
+        $layout['density'] = ($legacyLayout['density'] ?? null) === 'compact' ? 'compact' : 'comfortable';
+        $layout['side'] = ($legacyLayout['position'] ?? null) === 'right' ? 'right' : 'left';
+        $layout['sticky'] = array_key_exists('sticky', $legacyLayout) ? (bool) $legacyLayout['sticky'] : true;
+        $layout['footer'] = ($legacyLayout['footer'] ?? null) === 'minimal' ? 'minimal' : 'standard';
+        $layout['boxed'] = ($legacyLayout['content_width'] ?? null) === 'boxed';
+        $layout['condensed'] = ($legacyLayout['header'] ?? null) === 'minimal';
+        $layout['rail'] = true; // rail collapse is always available
+
+        // Branding: same four fields survive, context extras are dropped.
+        $branding = ['schema' => self::SCHEMA];
+        foreach (['name', 'mark', 'tagline', 'logo'] as $key) {
+            if (isset($legacyBranding[$key]) && is_scalar($legacyBranding[$key])) {
+                $branding[$key] = trim((string) $legacyBranding[$key]);
+            }
+        }
+
+        self::writeJson(self::KEY_STYLE, $style);
+        self::writeJson(self::KEY_LAYOUT, $layout);
+        self::writeJson(self::KEY_BRANDING, $branding);
+        if (! $hasLegacy) {
+            // Fresh install: write the defaults so the marker row exists and
+            // this pass never runs again.
+            self::writeJson(self::KEY_LAYOUT, ['schema' => self::SCHEMA] + self::LAYOUT_DEFAULTS);
+            self::writeJson(self::KEY_BRANDING, ['schema' => self::SCHEMA] + self::BRANDING_DEFAULTS);
+        }
+        try {
+            AddonSetting::setSetting(self::ADDON, self::KEY_LEGACY, '1');
+        } catch (\Throwable) {
+        }
+
+        return ['style' => $style];
     }
 
     /**
@@ -487,12 +718,19 @@ class Settings
     private static function readJson(string $key): array
     {
         try {
-            // getForAddon() goes through the model, so the encrypted-value
-            // cast runs. Query-level value() would return ciphertext.
             $raw = AddonSetting::getForAddon(self::ADDON)[$key] ?? null;
         } catch (\Throwable) {
             return [];
         }
+
+        return self::decode($raw);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private static function decode(mixed $raw): array
+    {
         if (! is_string($raw) || $raw === '') {
             return [];
         }
@@ -502,25 +740,11 @@ class Settings
     }
 
     /**
-     * @param array<string, mixed> $value
+     * @param  array<string, mixed>  $value
      */
     private static function writeJson(string $key, array $value): void
     {
         AddonSetting::setSetting(self::ADDON, $key, json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         ThemeService::clearCache();
-    }
-
-    public static function pageCount(): int
-    {
-        return self::safe(fn () => CloudzyPageSetting::count(), 0);
-    }
-
-    private static function safe(callable $callback, mixed $fallback = []): mixed
-    {
-        try {
-            return $callback();
-        } catch (\Throwable) {
-            return $fallback;
-        }
     }
 }

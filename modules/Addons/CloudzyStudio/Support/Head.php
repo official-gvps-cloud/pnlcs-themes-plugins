@@ -2,25 +2,25 @@
 
 namespace Modules\Addons\CloudzyStudio\Support;
 
-use App\Services\ThemeService;
+use App\Services\ThemeManager;
 
 /**
- * Prints the addon's overrides into the head of the Cloudzy theme. The theme
- * already ships complete defaults, so this output is additive: when the addon
- * is inactive, or another theme is active, nothing is printed.
+ * Prints the studio's resolved style into the head of every client page:
+ * the generated + overridden tokens for the light scheme on :root and for
+ * the dark scheme on html[data-theme="dark"], plus a webfont link when the
+ * admin picked a non-default font.
+ *
+ * The theme layout owns every data-cloudzy-* attribute and the pre-paint
+ * scripts; this hook only supplies values.
  */
-class Head
+final class Head
 {
     /**
      * Pages that use PNLCS's own standalone views instead of the Cloudzy
-     * client layout: sign-in, sign-up, password reset, two-factor, invitation
-     * and one-time sign-in links. Their views print the theme's CSS variables
-     * but not the theme stylesheet, so the hook is the only thing that can
-     * give them Cloudzy's styling.
-     *
-     * Every other page the hook fires on - the client portal, the home page,
-     * the legal documents - prints `$activeThemeAssets` itself, so emitting
-     * the stylesheet there only downloads it twice.
+     * client layout (sign-in, sign-up, password reset, two-factor,
+     * invitation, verification, one-time sign-in). Their views print the
+     * theme's CSS variables but not the theme stylesheet, so this hook is
+     * what gives them Cloudzy's styling.
      */
     private const STANDALONE_ROUTES = [
         'client.login',
@@ -35,91 +35,155 @@ class Head
 
     public static function client(): string
     {
+        // Only speak when the Cloudzy theme is the active theme; other
+        // themes keep their own styling untouched.
         try {
-            $theme = ThemeService::getActiveTheme();
+            if (app(ThemeManager::class)->getActiveSlug() !== 'cloudzy') {
+                return '';
+            }
         } catch (\Throwable) {
             return '';
         }
 
-        if (($theme['preset'] ?? '') !== 'cloudzy') {
+        $routeName = request()->route()?->getName();
+        $view = Theme::viewModel($routeName);
+        if ($view === null) {
             return '';
         }
 
-        $page = Settings::pageForRoute(request()->route()?->getName(), true);
-        $setting = is_array($page) ? ($page['setting'] ?? null) : null;
-        $appearance = Settings::appearance();
-        $tokens = Settings::tokensFor($page, 'light');
-        $darkTokens = Settings::tokensFor($page, 'dark');
-        $layout = Settings::layout();
-        $pageLayout = $setting instanceof \Modules\Addons\CloudzyStudio\Models\CloudzyPageSetting && is_array($setting->layout) ? $setting->layout : [];
+        $version = '1.0.0';
+        $navIsland = self::navIslandCss($view['tokens']['dark'] ?? []);
 
-        $sidebar = in_array($pageLayout['sidebar_mode'] ?? '', ['single', 'dual', 'collapsed'], true)
-            ? $pageLayout['sidebar_mode']
-            : $layout['sidebar_mode'];
-        $visitorSidebar = request()->cookie('cloudzy_sidebar');
-        $initialSidebar = in_array($visitorSidebar, ['single', 'dual', 'collapsed'], true)
-            ? $visitorSidebar
-            : $sidebar;
-        $density = in_array($pageLayout['density'] ?? '', ['compact', 'comfortable'], true)
-            ? $pageLayout['density']
-            : $layout['density'];
-        $contentWidth = in_array($pageLayout['content_width'] ?? '', ['fluid', 'boxed'], true)
-            ? $pageLayout['content_width']
-            : $layout['content_width'];
-        $look = $setting?->design ?: $appearance['preset'];
+        $html = '<style id="cloudzy-vars">'
+            .':root{'.Style::css($view['tokens']['light']).$navIsland.'}'
+            .'html[data-theme="dark"]{'.Style::css($view['tokens']['dark']).'}'
+            .'</style>'."\n";
 
-        // Light tokens stay on :root; the night palette lives behind the same
-        // data-theme attribute the toggle flips. Without this second block the
-        // attribute changed but every --theme-* value stayed at its daylight
-        // colour, so dark mode looked like nothing happened.
-        $html = '<style id="cloudzy-vars">:root{'.Tokens::css($tokens).'}'
-            .'html[data-theme="dark"]{'.Tokens::css($darkTokens).'}</style>'."\n";
+        // Core-rendered public/auth pages (welcome, login, legal) print the
+        // theme stylesheet themselves without a version query and without
+        // data-cz-styled on <html>. This runs pre-paint: mark the page as
+        // Studio-driven so the theme's dark fallback block does not override
+        // these tokens, and add the cache-busting version to any unversioned
+        // same-origin theme asset URL core printed. The hook can fire before
+        // those <link>/<script> tags are parsed, so we also rescan on
+        // DOMContentLoaded and observe added nodes.
+        $tagger = <<<'JS'
+<script>(function(){
+  try{
+    var d=document.documentElement;
+    if(d){d.setAttribute('data-cz-styled','1');}
+    var v=__CZ_ASSET_VERSION__;
+    var bust=function(u){
+      if(!u||u.indexOf('/themes/cloudzy/assets/')===-1||/[?&]v=/.test(u)){return u;}
+      return u+(u.indexOf('?')===-1?'?v=':'&v=')+v;
+    };
+    var fixEl=function(el){
+      try{
+        if(!el||el.nodeType!==1){return;}
+        if(el.tagName==='LINK'){
+          var h=el.getAttribute('href'), nh=bust(h);
+          if(nh&&nh!==h){el.setAttribute('href',nh);}
+        }else if(el.tagName==='SCRIPT'){
+          var s=el.getAttribute('src'), ns=bust(s);
+          if(ns&&ns!==s){el.setAttribute('src',ns);}
+        }
+      }catch(e){}
+    };
+    var scan=function(root){
+      try{
+        var scope=(root&&root.querySelectorAll)?root:document;
+        scope.querySelectorAll('link[href*="/themes/cloudzy/assets/"],script[src*="/themes/cloudzy/assets/"]').forEach(fixEl);
+      }catch(e){}
+    };
+    scan(document);
+    if(document.readyState==='loading'){
+      document.addEventListener('DOMContentLoaded',function(){scan(document);});
+    }
+    try{
+      var mo=new MutationObserver(function(muts){
+        muts.forEach(function(m){
+          m.addedNodes.forEach(function(n){
+            if(n.nodeType!==1){return;}
+            if(n.matches&&(n.matches('link[href*="/themes/cloudzy/assets/"]')||n.matches('script[src*="/themes/cloudzy/assets/"]'))){fixEl(n);}
+            scan(n);
+          });
+        });
+      });
+      mo.observe(document.documentElement,{childList:true,subtree:true});
+    }catch(e){}
+  }catch(e){}
+})();</script>
+JS;
+        $html .= str_replace('__CZ_ASSET_VERSION__', json_encode($version), $tagger)."\n";
 
-        // Standalone pages (sign-in, register, password reset, invite) do not
-        // use the theme's client layout, so this is where they get the theme
-        // stylesheet. On pages that already loaded it, the browser reuses the
-        // cached file.
-        $themeAssets = null;
-        if (self::isStandalone()) {
+        if ($view['fonts_link'] !== '') {
+            $html .= '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'."\n";
+            $html .= '<link rel="stylesheet" href="'.e($view['fonts_link']).'">'."\n";
+        }
+
+        // Standalone auth pages don't use the theme layout, so this is where
+        // they get the theme stylesheet and its behaviour script.
+        if (self::isStandalone($routeName)) {
             try {
-                $themeAssets = app(\App\Services\ThemeManager::class)->getAssetUrl();
+                $assets = app(ThemeManager::class)->getAssetUrl();
             } catch (\Throwable) {
+                $assets = null;
+            }
+            if (is_string($assets) && $assets !== '') {
+                $html .= '<link rel="stylesheet" href="'.e($assets.'/css/theme.css?v='.$version).'">'."\n";
+                $html .= '<script src="'.e($assets.'/js/theme.js?v='.$version).'" defer></script>'."\n";
             }
         }
-        if (is_string($themeAssets) && $themeAssets !== '') {
-            $html .= '<link rel="stylesheet" href="'.e($themeAssets.'/css/theme.css').'">'."\n";
-            $html .= '<script src="'.e($themeAssets.'/js/theme.js').'" defer></script>'."\n";
-        }
-
-        $html .= '<link rel="stylesheet" href="'.e(url('cloudzy-studio/assets/frontend.css')).'">'."\n";
-        $html .= '<script>(function(){var r=document.documentElement;'
-            .'r.setAttribute("data-cloudzy-look",'.json_encode($look, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT).');'
-            .'r.setAttribute("data-cloudzy-page-sidebar",'.json_encode($sidebar).');'
-            .'r.setAttribute("data-cloudzy-sidebar",'.json_encode($initialSidebar).');'
-            .'r.setAttribute("data-cloudzy-density",'.json_encode($density).');'
-            .'r.setAttribute("data-cloudzy-content-width",'.json_encode($contentWidth).');'
-            .'})();</script>'."\n";
 
         return $html;
     }
 
     /**
-     * Whether this request is one of PNLCS's own standalone client pages,
-     * which never use the theme's client layout.
+     * The always-dark navigation island, derived from the generated DARK
+     * palette and printed on :root so the sidebar/topbar stay a coherent
+     * dark brand surface in BOTH light and dark mode. Values are already
+     * validated token strings; the neutral fallbacks match theme.css.
+     *
+     * Also called by the Style Builder preview shell, which renders on an
+     * admin route where the ClientAreaHeadOutput hook does not fire.
+     *
+     * @param  array<string, string>  $dark
      */
-    private static function isStandalone(): bool
+    public static function navIslandCss(array $dark): string
     {
-        $route = request()->route()?->getName();
+        $get = static function (string $key, string $fallback) use ($dark): string {
+            $value = $dark[$key] ?? '';
 
-        return is_string($route) && in_array($route, self::STANDALONE_ROUTES, true);
+            return is_string($value) && $value !== '' ? $value : $fallback;
+        };
+
+        // primary-deep on a dark surface must be the bright brand accent, not
+        // the darker primary_dark used for hover text on light backgrounds.
+        $primary = $get('primary', '#4785e1');
+
+        $map = [
+            '--cz-nav-surface' => $get('sidebar_bg', '#14181f'),
+            '--cz-nav-surface-2' => $get('card_bg', '#1a2028'),
+            '--cz-nav-ink' => $get('sidebar_text', '#bdc5d1'),
+            '--cz-nav-heading' => $get('heading_color', '#f0f2f4'),
+            '--cz-nav-muted' => $get('muted_color', '#929caa'),
+            '--cz-nav-border' => $get('border_color', '#2b313b'),
+            '--cz-nav-primary' => $primary,
+            '--cz-nav-primary-deep' => $primary,
+            '--cz-nav-active' => $get('primary_light', '#1e2938'),
+            '--cz-nav-accent' => $get('accent', '#f0af42'),
+        ];
+
+        $css = '';
+        foreach ($map as $property => $value) {
+            $css .= $property.': '.$value.';';
+        }
+
+        return $css;
     }
 
-    /**
-     * The admin area keeps its own PNLCS design. Cloudzy Studio only brands its
-     * own screens, which load their stylesheet themselves.
-     */
-    public static function admin(): string
+    private static function isStandalone(?string $routeName): bool
     {
-        return '';
+        return is_string($routeName) && in_array($routeName, self::STANDALONE_ROUTES, true);
     }
 }
