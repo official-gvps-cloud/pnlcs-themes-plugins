@@ -2,7 +2,7 @@
 
 A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. One navigation layout, one design-token system, light and dark — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.0.1 · Requires PNLCS `>=1.37 <2`.
+Version 1.0.2 · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
@@ -27,9 +27,11 @@ php artisan view:clear && php artisan optimize
 Open **Cloudzy Studio** (`/admin/cloudzy`):
 
 - **Style** — Quick tab (style preset, brand colours, fonts, radius base, shadow feel) generates the whole palette; the Variables tab fine-tunes any of the 56 tokens per scheme; the preview panel shows real client pages with desktop/mobile and light/dark toggles.
-- **Website** — homepage sections: order, enable/disable and content for the public homepage, sharing data with PNLCS's own Homepage Builder.
+- **Website** — freeform homepage builder (sections, columns, widgets). With no saved page the theme still uses PNLCS homepage sections.
 - **Brand** — brand name, mark, tagline and logo.
 - **Library** — save/apply/export/import styles, full config export/import, diagnostics, reset.
+
+While Cloudzy and Cloudzy Studio are both active, Setup → Appearance keeps Themes and White-label; Colors, Homepage Builder and Dark Mode are edited in Studio instead.
 
 ## Client layouts
 
@@ -49,8 +51,10 @@ There is deliberately no per-page override and no second navigation column — o
 ```
 theme.json                     manifest + the 56 default tokens (Clearwater, light)
 assets/css/theme.css           client-area stylesheet (aliases → shell → skin → dark)
-assets/css/website.css         public homepage skin
+assets/css/website.css         public homepage skin (incl. freeform page)
 assets/js/theme.js             rail, drawer, dropdowns, dark toggle, submit guard
+views/welcome.blade.php        homepage override (Studio page or PNLCS sections)
+views/page/*                   freeform page document + widget renderers
 views/client/layouts/**        portal layout + sidebar/navbar/topbar/page-content
 views/partials/seo-meta        SEO partial (per-page image from the studio)
 views/sections/*               public homepage stylesheet override + the four Cloudzy sections
@@ -70,6 +74,12 @@ views/cloudzy-preview/*        the Style Builder's preview pages
 - **Dark mode looks off** — with the Studio active, dark tokens come from the Style Builder's dark scheme; without it, the theme ships a fallback dark palette.
 
 ## Changelog
+
+### 1.0.2 — 2026-12-15
+
+- Homepage override (`views/welcome.blade.php`) renders a Cloudzy Studio freeform page when one is saved; otherwise keeps the PNLCS HomepageSection loop.
+- Page widget styles in `website.css` (grids, hero, CTA, domain search, plans).
+- Pairs with Cloudzy Studio 1.0.2 (Appearance takeover + Website builder).
 
 ### 1.0.1 — 2026-12-15
 

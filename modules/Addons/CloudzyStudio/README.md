@@ -2,7 +2,7 @@
 
 The admin half of the **Cloudzy** theme for [PNLCS](https://pnlcs.com): a Style Builder that generates the whole design from brand inputs, a homepage builder, brand identity fields and a style library — modeled on the workflow of [Lagom's Style Builder](https://lagom.rsstudio.net/style-builder/).
 
-Version 1.0.1 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for previewing (editing works regardless).
+Version 1.0.2 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for previewing (editing works regardless).
 
 ## Requirements
 
@@ -18,10 +18,12 @@ Version 1.0.1 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy 
 
 ## Screens
 
-- **Style** — the builder. Toolbar: navigation layout (Sidebar/Topbar), side, rail, density, condensed, sticky, footer, boxed. Quick panel: style preset + brand colours + fonts + radius base + shadow feel — the engine derives all 56 PNLCS tokens for light and dark. Variables panel: per-token exceptions per scheme with "modified" badges and per-token reset. Preview: real client pages (dashboard, services, invoice, store, sign-in) with desktop/mobile and light/dark toggles.
-- **Website** — the public homepage: section order, visibility and content, sharing rows with PNLCS's Setup → Appearance → Homepage Builder. Cloudzy adds four section types (features, media+text, steps, rich text).
+- **Style** — the builder. Toolbar: navigation layout (Sidebar/Topbar), side, rail, density, condensed, sticky, footer, boxed. Quick panel: style preset + brand colours + fonts + radius base + shadow feel — the engine derives all 56 PNLCS tokens for light and dark. Variables panel: per-token exceptions per scheme with "modified" badges and per-token reset. Preview: real client pages (dashboard, services, invoice, store, sign-in) with desktop/mobile and light/dark toggles. Dark scheme lives here (PNLCS Appearance → Dark Mode is hidden while Cloudzy is active).
+- **Website** — freeform homepage builder (sections → columns → widgets). Stored as one JSON row in `addon_settings`. An empty/reset document falls back to PNLCS's HomepageSection loop. The first open can seed from enabled PNLCS sections.
 - **Brand** — name, mark, tagline, logo upload (PNG/JPG/WebP ≤ 2 MB, stored under `public/branding/cloudzy`).
 - **Library** — saved styles (apply/export/import), full configuration export/import, diagnostics, and the reset switch (type `RESET`).
+
+While the Cloudzy theme is the active theme, Setup → Appearance keeps **Themes** and **White-label** only; Colors, Homepage Builder and Dark Mode are handed to this Studio (those tabs are hidden and `#colors` / `#builder` / `#darkmode` open Style or Website).
 
 ## Storage and permissions
 
@@ -43,15 +45,18 @@ The first read after the upgrade converts your old `appearance`, `layout` and `b
 ```
 Support/Style.php        the design engine (inputs → 56 tokens, both schemes)
 Support/Palette.php      colour math (HSL, contrast)
+Support/Page.php         freeform homepage document sanitiser
 Support/Settings.php     schema-2 storage, legacy migration, view model
 Support/Theme.php        the single doorway the theme reads
 Support/Head.php         prints the resolved tokens + webfont link
 Http/Controllers/*       Style, Website, Brand, Library, Asset
 resources/views/admin/*  the four screens
 assets/css/admin.css     the studio skin
-assets/js/builder.js     builder + website-tab behaviour
+assets/js/builder.js     Style Builder behaviour
+assets/js/page-builder.js Website freeform builder
 database/migrations/*    schema-2 flattening of the old tables
-tests/                   23 unit tests over the engine, registry and branding
+tests/                   unit tests over the engine, page sanitiser, branding
+hooks.php                ClientAreaHeadOutput + Appearance takeover
 ```
 
 ## Compatibility
@@ -60,6 +65,12 @@ tests/                   23 unit tests over the engine, registry and branding
 - The theme works without the addon, and the addon works without the theme being active (preview disabled, editing enabled).
 
 ## Changelog
+
+### 1.0.2 — 2026-12-15
+
+- When Cloudzy is the active theme, hide PNLCS Appearance Colors, Homepage Builder and Dark Mode; redirect those hashes into Studio.
+- Fix Style Builder colour pickers and show validation errors so saves are visible when they fail.
+- Website tab is a freeform section/column/widget builder (`cloudzy_studio.page`); reset returns the homepage to PNLCS sections.
 
 ### 1.0.1 — 2026-12-15
 

@@ -7,3 +7,5 @@
 .commandcode/
 .claude/
 dist/.mimosa/
+.cursor/
+.impeccable

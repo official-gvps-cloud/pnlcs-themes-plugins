@@ -35,7 +35,7 @@ class AssetControllerTest extends TestCase
     {
         // The URLs the addon's own views print (admin shell, Style Builder,
         // Website tab, Library).
-        $requested = ['admin.css', 'builder.js'];
+        $requested = ['admin.css', 'builder.js', 'page-builder.js'];
 
         foreach ($requested as $name) {
             $this->assertArrayHasKey($name, AssetController::ASSETS, "{$name} is requested but not served.");

@@ -17,6 +17,7 @@ use App\Services\ThemeService;
  *   layout   {navigation, side, rail, density, condensed, sticky, footer, boxed}
  *   branding {name, mark, tagline, logo}
  *   seo      {pageKey: {title, description, image}}
+ *   page     {schema, sections[]} — freeform homepage document (absent/empty = PNLCS loop)
  *
  * A schema-1 install (an earlier addon build) kept appearance/layout/branding in
  * different shapes plus three database tables. The first read after the
@@ -39,6 +40,8 @@ final class Settings
     private const KEY_BRANDING = 'branding';
 
     private const KEY_SEO = 'seo';
+
+    private const KEY_PAGE = 'page';
 
     private const KEY_LEGACY = 'legacy_v1_migrated';
 
@@ -344,6 +347,43 @@ final class Settings
     }
 
     /**
+     * The freeform homepage document. An empty / missing document means the
+     * theme should keep rendering PNLCS's HomepageSection loop.
+     *
+     * @return array{schema: int, sections: array<int, array<string, mixed>>}
+     */
+    public static function page(): array
+    {
+        $raw = self::readJson(self::KEY_PAGE);
+        if ($raw === [] || ! isset($raw['sections'])) {
+            return Page::empty();
+        }
+
+        return Page::sanitize($raw);
+    }
+
+    /**
+     * @param  array<string, mixed>  $document
+     */
+    public static function savePage(array $document): void
+    {
+        self::writeJson(self::KEY_PAGE, Page::sanitize($document));
+    }
+
+    /**
+     * Clear the freeform page so the homepage falls back to PNLCS sections.
+     */
+    public static function resetPage(): void
+    {
+        try {
+            AddonSetting::setSetting(self::ADDON, self::KEY_PAGE, null);
+            ThemeService::clearCache();
+        } catch (\Throwable) {
+            self::writeJson(self::KEY_PAGE, Page::empty());
+        }
+    }
+
+    /**
      * Everything an export needs, in one document.
      *
      * @return array<string, mixed>
@@ -359,6 +399,7 @@ final class Settings
             'layout' => self::readJson(self::KEY_LAYOUT),
             'branding' => self::readJson(self::KEY_BRANDING),
             'seo' => self::readJson(self::KEY_SEO),
+            'page' => self::readJson(self::KEY_PAGE),
         ];
     }
 
@@ -413,6 +454,9 @@ final class Settings
                 }
             }
             self::writeJson(self::KEY_SEO, ['schema' => self::SCHEMA, 'seo' => $seo]);
+        }
+        if (is_array($data['page'] ?? null)) {
+            self::savePage($data['page']);
         }
 
         return true;

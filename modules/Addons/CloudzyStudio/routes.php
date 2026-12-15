@@ -35,14 +35,12 @@ Route::middleware(['web', 'admin.auth', 'admin.2fa', 'admin.permission:manage_se
         Route::post('style/tokens', [StyleController::class, 'tokens'])->name('style.tokens');
         Route::get('preview/{page}', [StyleController::class, 'preview'])->name('style.preview')->where('page', '[a-z]+');
 
-        // Website (public homepage builder)
+        // Website (freeform homepage builder)
         Route::get('website', [WebsiteController::class, 'index'])->name('website');
-        Route::post('website/sections', [WebsiteController::class, 'storeSection'])->name('website.sections.store');
-        Route::post('website/sections/reorder', [WebsiteController::class, 'reorder'])->name('website.sections.reorder');
-        Route::post('website/sections/{slug}', [WebsiteController::class, 'updateSection'])->name('website.sections.update')->where('slug', '[a-z0-9-]+');
-        Route::post('website/sections/{slug}/delete', [WebsiteController::class, 'destroy'])->name('website.sections.destroy')->where('slug', '[a-z0-9-]+');
-        Route::get('website/sections/{slug}/content', [WebsiteController::class, 'content'])->name('website.sections.content')->where('slug', '[a-z0-9-]+');
-        Route::post('website/sections/{slug}/content', [WebsiteController::class, 'contentSave'])->name('website.sections.content.save')->where('slug', '[a-z0-9-]+');
+        Route::post('website', [WebsiteController::class, 'save'])->name('website.save');
+        Route::post('website/reset', [WebsiteController::class, 'reset'])->name('website.reset');
+        Route::post('website/seed', [WebsiteController::class, 'seed'])->name('website.seed');
+        Route::post('website/upload', [WebsiteController::class, 'upload'])->name('website.upload');
 
         // Brand
         Route::get('brand', [BrandingController::class, 'index'])->name('brand');

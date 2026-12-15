@@ -22,6 +22,7 @@ class AssetController
     public const ASSETS = [
         'admin.css' => ['text/css', 'css'],
         'builder.js' => ['application/javascript', 'js'],
+        'page-builder.js' => ['application/javascript', 'js'],
     ];
 
     public function __invoke(string $asset): BinaryFileResponse

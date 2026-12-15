@@ -3,7 +3,7 @@
 @section('title', 'Cloudzy Studio')
 
 @php
-    $version = '1.0.1';
+    $version = '1.0.2';
     // Cache-busting version for the asset route (max-age=3600 answers).
     $assetVersion = \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION;
 @endphp
@@ -36,6 +36,16 @@
     @endif
     @if(session('error'))
         <div class="cza-flash cza-flash--error">{{ session('error') }}</div>
+    @endif
+    @if(isset($errors) && $errors->any())
+        <div class="cza-flash cza-flash--error">
+            <strong>Could not save.</strong>
+            <ul style="margin:6px 0 0;padding-left:18px;">
+                @foreach($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
     @endif
 
     <nav class="cza-tabs" aria-label="Cloudzy Studio">

@@ -2,133 +2,118 @@
 
 namespace Modules\Addons\CloudzyStudio\Http\Controllers;
 
-use App\Models\HomepageContent;
-use App\Models\HomepageSection;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\File;
+use Modules\Addons\CloudzyStudio\Support\Branding;
+use Modules\Addons\CloudzyStudio\Support\Page;
+use Modules\Addons\CloudzyStudio\Support\Settings;
 
 /**
- * The Website tab: the public homepage builder. It drives PNLCS's own
- * HomepageSection / HomepageContent models — the same rows and the same
- * content keys as Setup → Appearance → Homepage Builder — so there is one
- * source of truth and the content survives switching themes.
- *
- * Cloudzy contributes additional section types on top of core's set; their
- * views live in the theme and their rows are created on demand.
+ * The Website tab: freeform homepage builder (sections → columns → widgets).
+ * The document lives in addon_settings; when it is empty the theme falls
+ * back to PNLCS's own HomepageSection loop.
  */
 class WebsiteController
 {
-    /** Sections Cloudzy adds beyond PNLCS's seeded set. */
-    public const EXTRA_SECTIONS = [
-        'features' => 'Features grid',
-        'media-text' => 'Media and text',
-        'steps' => 'Steps',
-        'rich-text' => 'Rich text',
-    ];
-
     public function index()
     {
-        $sections = HomepageSection::query()->orderBy('sort_order')->get();
-        $coreSlugs = ['hero', 'domain-search', 'promo-cards', 'hosting-plans', 'infrastructure', 'stats', 'vps-plans', 'testimonials', 'faq', 'cta-banner', 'docker-apps', 'navigation', 'topbar', 'footer'];
+        $page = Settings::page();
+        $seeded = false;
+        if (! Page::isActive($page)) {
+            $page = Page::seedFromHomepage();
+            $seeded = Page::isActive($page);
+        }
 
         return view('cloudzy-studio::admin.website', [
-            'sections' => $sections,
-            'coreSlugs' => $coreSlugs,
-            'extraSections' => self::EXTRA_SECTIONS,
+            'page' => $page,
+            'seeded' => $seeded,
+            'widgets' => Page::WIDGETS,
+            'layouts' => Page::LAYOUTS,
+            'paddings' => Page::PADDING,
         ]);
-    }
-
-    public function storeSection(Request $request)
-    {
-        $data = $request->validate([
-            'slug' => ['required', 'string', 'in:'.implode(',', array_keys(self::EXTRA_SECTIONS))],
-            'title' => ['nullable', 'string', 'max:120'],
-        ]);
-        if (HomepageSection::query()->where('slug', $data['slug'])->exists()) {
-            return back()->with('error', 'That section already exists.');
-        }
-        HomepageSection::create([
-            'slug' => $data['slug'],
-            'title' => $data['title'] ?? self::EXTRA_SECTIONS[$data['slug']],
-            'sort_order' => ((int) HomepageSection::max('sort_order')) + 1,
-            'is_enabled' => true,
-            'config' => null,
-        ]);
-
-        return back()->with('success', 'Section added to the homepage.');
-    }
-
-    public function updateSection(Request $request, string $slug)
-    {
-        $section = HomepageSection::query()->where('slug', $slug)->firstOrFail();
-        $data = $request->validate([
-            'title' => ['nullable', 'string', 'max:120'],
-            'is_enabled' => ['nullable', 'boolean'],
-        ]);
-        if (array_key_exists('title', $data) && $data['title'] !== null) {
-            $section->title = $data['title'];
-        }
-        if (array_key_exists('is_enabled', $data)) {
-            $section->is_enabled = (bool) $data['is_enabled'];
-        }
-        $section->save();
-
-        return response()->json(['success' => true, 'section' => $section]);
     }
 
     /**
-     * Reorder by slug list. Core sections keep their stored order; any slug
-     * that does not exist is ignored.
+     * Persist the whole page document in one POST.
      */
-    public function reorder(Request $request)
+    public function save(Request $request)
     {
-        $data = $request->validate(['order' => ['required', 'array', 'max:40']]);
-        foreach (array_values($data['order']) as $index => $slug) {
-            HomepageSection::query()->where('slug', (string) $slug)->update(['sort_order' => $index + 1]);
+        $data = $request->validate([
+            'document' => ['required', 'array'],
+            'document.sections' => ['nullable', 'array', 'max:40'],
+        ]);
+
+        $document = Page::sanitize(is_array($data['document'] ?? null) ? $data['document'] : []);
+        Settings::savePage($document);
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'document' => $document,
+                'message' => 'Homepage saved.',
+            ]);
         }
 
-        return response()->json(['success' => true]);
-    }
-
-    public function destroy(Request $request, string $slug)
-    {
-        if (! isset(self::EXTRA_SECTIONS[$slug])) {
-            return back()->with('error', 'Core sections are managed by PNLCS; only Cloudzy sections can be removed here.');
-        }
-        HomepageSection::query()->where('slug', $slug)->delete();
-        HomepageContent::query()->where('section_slug', $slug)->delete();
-
-        return back()->with('success', 'Section removed.');
+        return back()->with('success', 'Homepage saved.');
     }
 
     /**
-     * The content fields of one section — consumed by the Website editor.
+     * Drop the freeform page so the theme uses PNLCS sections again.
      */
-    public function content(string $slug)
+    public function reset(Request $request)
     {
-        $section = HomepageSection::query()->where('slug', $slug)->firstOrFail();
+        Settings::resetPage();
+
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json([
+                'success' => true,
+                'document' => Page::empty(),
+                'message' => 'Homepage reset to PNLCS sections.',
+            ]);
+        }
+
+        return back()->with('success', 'Homepage reset to PNLCS sections.');
+    }
+
+    /**
+     * Seed a draft from the current PNLCS homepage without saving it.
+     */
+    public function seed(Request $request)
+    {
+        $document = Page::seedFromHomepage();
 
         return response()->json([
-            'section' => $section,
-            'content' => HomepageContent::query()->where('section_slug', $slug)->get(),
+            'success' => true,
+            'document' => $document,
         ]);
     }
 
-    public function contentSave(Request $request, string $slug)
+    /**
+     * Upload an image for an image widget (same rules as Brand logo).
+     */
+    public function upload(Request $request)
     {
-        $section = HomepageSection::query()->where('slug', $slug)->firstOrFail();
-        $data = $request->validate([
-            'content' => ['required', 'array'],
-            'content.*.key' => ['required', 'string', 'max:100'],
-            'content.*.value' => ['nullable', 'string', 'max:2000'],
-            'content.*.type' => ['nullable', 'string', 'in:text,html,json'],
+        $request->validate([
+            'image' => ['required', 'file', 'max:2048', 'mimes:png,jpg,jpeg,webp'],
         ]);
-        foreach ($data['content'] as $item) {
-            HomepageContent::query()->updateOrCreate(
-                ['section_slug' => $slug, 'content_key' => (string) $item['key']],
-                ['content_value' => (string) ($item['value'] ?? ''), 'content_type' => (string) ($item['type'] ?? 'text')]
-            );
+
+        $file = $request->file('image');
+        $directory = public_path(Branding::UPLOAD_DIR);
+        File::ensureDirectoryExists($directory, 0755, true);
+
+        $extension = strtolower($file->getClientOriginalExtension() ?: 'png');
+        if (! in_array($extension, ['png', 'jpg', 'jpeg', 'webp'], true)) {
+            $extension = 'png';
         }
 
-        return response()->json(['success' => true]);
+        $name = 'page-'.now()->format('YmdHis').'-'.bin2hex(random_bytes(4)).'.'.$extension;
+        $file->move($directory, $name);
+        $path = Branding::UPLOAD_DIR.'/'.$name;
+
+        return response()->json([
+            'success' => true,
+            'src' => $path,
+            'url' => Branding::assetUrl($path),
+        ]);
     }
 }

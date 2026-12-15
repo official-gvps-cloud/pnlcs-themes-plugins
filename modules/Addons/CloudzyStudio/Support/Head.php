@@ -51,7 +51,7 @@ final class Head
             return '';
         }
 
-        $version = '1.0.1';
+        $version = '1.0.2';
         $navIsland = self::navIslandCss($view['tokens']['dark'] ?? []);
 
         $html = '<style id="cloudzy-vars">'

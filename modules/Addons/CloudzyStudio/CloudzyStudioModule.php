@@ -23,7 +23,7 @@ use Modules\Addons\CloudzyStudio\Support\Style;
 class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 {
     /** Cache-busting version for the asset route. Keep in step with getVersion(). */
-    public const VERSION = '1.0.1';
+    public const VERSION = '1.0.2';
 
     public function getName(): string
     {
@@ -42,7 +42,7 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function getVersion(): string
     {
-        return '1.0.1';
+        return '1.0.2';
     }
 
     public function getAuthor(): string
@@ -56,6 +56,15 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
     public function changelog(): array
     {
         return [
+            [
+                'version' => '1.0.2',
+                'date' => '2026-12-15',
+                'changes' => [
+                    'When the Cloudzy theme is active, hide PNLCS Appearance Colors, Homepage Builder and Dark Mode tabs and route those hashes into Cloudzy Studio.',
+                    'Fix Style Builder colour pickers and surface validation errors so style edits actually save.',
+                    'Replace the Website tab with a freeform section/column/widget homepage builder stored in addon_settings; empty document falls back to PNLCS sections.',
+                ],
+            ],
             [
                 'version' => '1.0.1',
                 'date' => '2026-12-15',

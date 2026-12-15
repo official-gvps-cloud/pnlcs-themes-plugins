@@ -157,10 +157,13 @@
         }
     });
 
-    /* Colour pickers mirror their text field. */
+    /* Colour pickers mirror their text field. Escape CSS.escape-style for
+       attribute selectors that contain [ and ] (inputs[primary], …). */
     form.querySelectorAll('[data-cz-color-for]').forEach(function (picker) {
         picker.addEventListener('input', function () {
-            var target = form.querySelector('input[name="' + picker.getAttribute('data-cz-color-for').replace(/[[\]]/g, '\\$&') + '"]');
+            var name = picker.getAttribute('data-cz-color-for') || '';
+            var escaped = name.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
+            var target = form.querySelector('input[name="' + escaped + '"]');
             if (!target) { return; }
             target.value = picker.value;
             target.dispatchEvent(new Event('input', { bubbles: true }));
