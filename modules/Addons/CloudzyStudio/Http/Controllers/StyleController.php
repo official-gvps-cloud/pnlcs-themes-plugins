@@ -2,10 +2,12 @@
 
 namespace Modules\Addons\CloudzyStudio\Http\Controllers;
 
-use App\Services\ThemeManager;
+use App\Models\Setting;
+use App\Services\ThemeService;
 use Illuminate\Http\Request;
 use Modules\Addons\CloudzyStudio\Support\Settings;
 use Modules\Addons\CloudzyStudio\Support\Style;
+use Modules\Addons\CloudzyStudio\Support\Takeover;
 
 /**
  * The Style Builder: one screen with the brand inputs, the full variable
@@ -30,8 +32,25 @@ class StyleController
             'colorKeys' => Style::COLOR_KEYS,
             'fonts' => array_keys(Style::FONTS),
             'layout' => Settings::layout(),
-            'themeActive' => $this->themeActive(),
+            'darkModeEnabled' => (string) Setting::get('dark_mode_enabled', '0') === '1',
+            'themeActive' => Takeover::active(),
         ]);
+    }
+
+    /**
+     * The dark-mode toggle that used to be Setup → Appearance → Dark Mode.
+     * It writes the core `dark_mode_enabled` setting, which the Cloudzy
+     * theme reads to decide whether the client sidebar/navbar shows its
+     * toggle button.
+     */
+    public function darkMode(Request $request)
+    {
+        $request->validate(['dark_mode_enabled' => ['nullable', 'boolean']]);
+
+        Setting::set('dark_mode_enabled', $request->boolean('dark_mode_enabled') ? '1' : '0', 'appearance');
+        ThemeService::clearCache();
+
+        return back()->with('success', $request->boolean('dark_mode_enabled') ? 'Dark mode enabled.' : 'Dark mode disabled.');
     }
 
     /**
@@ -98,7 +117,7 @@ class StyleController
      */
     public function preview(Request $request, string $page)
     {
-        if (! $this->themeActive()) {
+        if (! Takeover::active()) {
             abort(404, 'The Cloudzy theme is not active.');
         }
         $allowed = ['dashboard', 'services', 'invoice', 'store', 'login'];
@@ -121,15 +140,10 @@ class StyleController
             'czTokens' => $tokens ?? $style['tokens'],
             'czLayoutData' => Settings::layout(),
             'czBrand' => Settings::branding(),
+            // The real client layout gets this from the core ThemeComposer;
+            // the preview view is an admin route, so pass it explicitly or
+            // the dark-mode toggle disappears from the previewed shell.
+            'darkModeEnabled' => (string) Setting::get('dark_mode_enabled', '0') === '1',
         ]);
-    }
-
-    private function themeActive(): bool
-    {
-        try {
-            return app(ThemeManager::class)->getActiveSlug() === 'cloudzy';
-        } catch (\Throwable) {
-            return false;
-        }
     }
 }

@@ -137,7 +137,7 @@ final class Style
      */
     public static function presets(): array
     {
-        return [
+        $cloudzy = [
             'clearwater' => [
                 'name' => 'Clearwater',
                 'description' => 'Clean light blue. The shipped default.',
@@ -179,6 +179,47 @@ final class Style
                 ],
             ],
         ];
+
+        // The 16 built-in PNLCS theme palettes, adapted to Cloudzy's 5 brand
+        // inputs (generated from themes/<slug>/theme.json; see
+        // Support/theme-presets.php). Keyed pnlcs-<slug> so a PNLCS theme name
+        // can never collide with a Cloudzy preset (e.g. both ship "ember").
+        $themePresets = self::themePresetMap();
+        foreach ($themePresets as $slug => $row) {
+            $key = 'pnlcs-'.$slug;
+            if (isset($cloudzy[$key]) || ! is_array($row['inputs'] ?? null)) {
+                continue;
+            }
+            $cloudzy[$key] = [
+                'name' => 'PNLCS '.$row['name'],
+                'description' => 'PNLCS '.$row['name'].' theme palette.',
+                'inputs' => $row['inputs'],
+            ];
+        }
+
+        return $cloudzy;
+    }
+
+    /**
+     * Load the generated built-in theme preset map. Isolated so a missing or
+     * malformed data file degrades to "no imported presets" rather than
+     * breaking the Style Builder screen.
+     *
+     * @return array<string, array{name: string, inputs: array<string, mixed>}>
+     */
+    private static function themePresetMap(): array
+    {
+        $file = __DIR__.'/theme-presets.php';
+        if (! is_file($file)) {
+            return [];
+        }
+        try {
+            $data = require $file;
+
+            return is_array($data) ? $data : [];
+        } catch (\Throwable) {
+            return [];
+        }
     }
 
     /** Where each retired 1.0 preset lands in the new set. */

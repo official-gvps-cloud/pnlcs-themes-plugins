@@ -6,9 +6,12 @@
 
         cd modules/Addons/CloudzyStudio
         ../../../vendor/bin/phpunit -c phpunit.xml
+
+    No schema URL on purpose: PNLCS 1.37 ships PHPUnit 12.5 while the addon
+    also has to run on PHPUnit 10/11, and a pinned schema makes one of them
+    refuse the file.
 -->
-<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:noNamespaceSchemaLocation="https://schema.phpunit.de/10.5/phpunit.xsd"
+<phpunit
          bootstrap="../../../vendor/autoload.php"
          colors="true"
          cacheDirectory=".phpunit.cache">

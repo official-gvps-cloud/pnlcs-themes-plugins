@@ -7,6 +7,7 @@
     $czLayout = array_merge([
         'navigation' => 'sidebar',
         'side' => 'left',
+        'mode' => 'full',
         'rail' => true,
         'density' => 'comfortable',
         'condensed' => false,
@@ -43,7 +44,7 @@
     } catch (\Throwable) {
         $czAssets = null;
     }
-    $czAssetVersion = '1.0.2';
+    $czAssetVersion = '1.1.5';
 
     // The shared topbar would otherwise derive its crumb from the admin
     // preview route name ("Cloudzy Admin Style Preview"). Give it a clean
@@ -54,8 +55,9 @@
 <html lang="en" data-theme="light"
     data-cz-nav="{{ $czLayout['navigation'] }}"
     data-cz-side="{{ $czLayout['side'] }}"
+    data-cz-mode="{{ $czLayout['mode'] }}"
     data-cz-rail="{{ $czLayout['rail'] ? 'on' : 'off' }}"
-    data-cz-rail-state="expanded"
+    data-cz-rail-state="{{ $czLayout['mode'] === 'dual' ? 'collapsed' : 'expanded' }}"
     data-cz-sticky="{{ $czLayout['sticky'] ? '1' : '0' }}"
     data-cz-density="{{ $czLayout['density'] }}"
     data-cz-condensed="{{ $czLayout['condensed'] ? '1' : '0' }}"
@@ -79,6 +81,9 @@
         /* The off-canvas mobile drawer is translated off-screen; clip its
            overflow so the preview iframe never gains a horizontal scrollbar. */
         html, body { overflow-x: clip; }
+        /* The contextual second column is part of the dual-mode shell only;
+           it stays in the DOM so switching modes live needs no re-render. */
+        .cz-shell:not([data-cz-shell-mode="dual"]) .cz-context { display: none; }
     </style>
     <script>
     // Live edits from the builder: override the saved tokens, flip the
@@ -142,6 +147,7 @@
             var map = {
                 navigation: ['data-cz-nav', 'str'],
                 side: ['data-cz-side', 'str'],
+                mode: ['data-cz-mode', 'str'],
                 rail: ['data-cz-rail', 'rail'],
                 density: ['data-cz-density', 'str'],
                 condensed: ['data-cz-condensed', 'bool'],
@@ -162,6 +168,19 @@
                 }
                 root.setAttribute(spec[0], val);
             });
+            // Mode also drives the rail state and whether the contextual
+            // column is shown; mirror the server-side rendering contract.
+            if (data.layout.mode) {
+                var isDual = data.layout.mode === 'dual';
+                root.setAttribute('data-cz-rail-state', isDual ? 'collapsed' : 'expanded');
+                var shell = document.querySelector('.cz-shell');
+                if (shell) { shell.setAttribute('data-cz-shell-mode', data.layout.mode); }
+                // theme.js snapshots the mode at load; keep its rail button in
+                // step so it cannot expand the rail inside a dual shell.
+                document.querySelectorAll('[data-cz-collapse]').forEach(function (button) {
+                    button.style.display = isDual ? 'none' : '';
+                });
+            }
         }
     });
     </script>
@@ -181,8 +200,9 @@
             </div>
         </div>
     @else
-        <div class="cz-shell">
+        <div class="cz-shell" data-cz-shell-mode="{{ $czLayout['mode'] }}">
             @include('client.layouts.partials.sidebar')
+            @include('client.layouts.partials.context', ['czBranding' => $czBranding])
             <div class="cz-main">
                 @include('client.layouts.partials.topbar')
                 <div class="cz-content">

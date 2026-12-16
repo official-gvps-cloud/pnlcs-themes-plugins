@@ -29,6 +29,9 @@
         $czBranding['mark'] = mb_substr($czBranding['name'], 0, 1);
     }
     if ($czBranding['logo_url'] === '') {
+        // Studio's own logo wins; otherwise fall back to the PNLCS site logo
+        // (Setup → Appearance → Logo, now edited on Cloudzy Studio → Brand),
+        // then to the theme's legacy customLogo variable.
         $czBranding['logo_url'] = $customLogo ?? '';
     }
 
@@ -41,16 +44,16 @@
     @section('meta_description', $czSeo['description'])
 @endif
 <!DOCTYPE html>
-<html lang="{{ $currentLocale ?? 'en' }}" dir="{{ $textDirection ?? 'ltr' }}" data-theme="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'dark' : 'light' }}" data-cz-nav="{{ $czLayout['navigation'] }}" data-cz-side="{{ $czLayout['side'] }}" data-cz-rail="{{ $czLayout['rail'] ? 'on' : 'off' }}" data-cz-rail-state="expanded" data-cz-sticky="{{ $czLayout['sticky'] ? '1' : '0' }}" data-cz-density="{{ $czLayout['density'] }}" data-cz-condensed="{{ $czLayout['condensed'] ? '1' : '0' }}" data-cz-footer="{{ $czLayout['footer'] }}" data-cz-boxed="{{ $czLayout['boxed'] ? '1' : '0' }}" data-cz-styled="{{ $cz !== null ? '1' : '0' }}" @if(session('impersonating_admin_id')) data-cloudzy-impersonating="true" @endif>
+<html lang="{{ $currentLocale ?? 'en' }}" dir="{{ $textDirection ?? 'ltr' }}" data-theme="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'dark' : 'light' }}" data-cz-nav="{{ $czLayout['navigation'] }}" data-cz-side="{{ $czLayout['side'] }}" data-cz-mode="{{ $czLayout['mode'] ?? 'full' }}" data-cz-rail="{{ $czLayout['rail'] ? 'on' : 'off' }}" data-cz-rail-state="expanded" data-cz-sticky="{{ $czLayout['sticky'] ? '1' : '0' }}" data-cz-density="{{ $czLayout['density'] }}" data-cz-condensed="{{ $czLayout['condensed'] ? '1' : '0' }}" data-cz-footer="{{ $czLayout['footer'] }}" data-cz-boxed="{{ $czLayout['boxed'] ? '1' : '0' }}" data-cz-styled="{{ $cz !== null ? '1' : '0' }}" @if(session('impersonating_admin_id')) data-cloudzy-impersonating="true" @endif>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    {{-- A visitor's collapsed-rail choice before the first paint. theme.js
-         would set the same attribute, but it loads deferred, so the rail
-         renders wide and snaps shut on every navigation. The cookie is
-         written by this theme's script and is deliberately not server-read:
-         JS cookies don't survive Laravel's cookie encryption. --}}
-    <script>(function(){try{if(/(?:^|; )cloudzy_sidebar=collapsed(?:;|$)/.test(document.cookie)){document.documentElement.setAttribute("data-cz-rail-state","collapsed");}}catch(e){}})();</script>
+    {{-- Initial rail state before first paint, in priority order:
+         1) the visitor's own toggle cookie (expanded/collapsed), written by theme.js;
+         2) the admin's saved default — Sidebar mode "collapsed" starts on the slim rail;
+         3) expanded. theme.js loads deferred and would otherwise snap the rail after paint.
+         The JS cookie is deliberately not server-read (it is not Laravel-encrypted). --}}
+    <script>(function(){try{var c=document.cookie.match(/(?:^|; )cloudzy_sidebar=(collapsed|expanded)(?:;|$)/);var mode=document.documentElement.getAttribute('data-cz-mode');var state;if(mode==='dual'){state='collapsed';}else if(c){state=c[1];}else{state=(mode==='collapsed'?'collapsed':'expanded');}document.documentElement.setAttribute('data-cz-rail-state',state);}catch(e){}})();</script>
     {{-- Every script in this layout that posts with fetch() reads its CSRF
          token from here, the way the admin layout has always done. --}}
     <meta name="csrf-token" content="{{ csrf_token() }}">
@@ -74,9 +77,9 @@
          at assets/css/pnlcs-base.css and loaded FIRST. theme.css's
          .cz-client rules have higher specificity and re-skin it with the
          Cloudzy tokens; the base only supplies structure + fallbacks. --}}
-    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/pnlcs-base.css?v=1.0.2">
-    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.0.2">
-    <script src="{{ $activeThemeAssets }}/js/theme.js?v=1.0.2" defer></script>
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/pnlcs-base.css?v=1.1.5">
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.1.5">
+    <script src="{{ $activeThemeAssets }}/js/theme.js?v=1.1.5" defer></script>
     @endif
     @yield("styles")
     @if(($textDirection ?? 'ltr') === 'rtl')
@@ -107,8 +110,11 @@
         </div>
     </div>
 @else
-    <div class="cz-shell">
+    <div class="cz-shell" data-cz-shell-mode="{{ $czLayout['mode'] ?? 'full' }}">
         @include('client.layouts.partials.sidebar')
+        @if(($czLayout['mode'] ?? '') === 'dual')
+            @include('client.layouts.partials.context', ['czBranding' => $czBranding])
+        @endif
         <div class="cz-main">
             @include('client.layouts.partials.topbar')
             <div class="cz-content">

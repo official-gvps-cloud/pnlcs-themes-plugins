@@ -431,6 +431,96 @@
 }
 .cza-upload__preview img { max-width: 100%; max-height: 100%; }
 
+/* Theme panel */
+.cza-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.cza-theme-card { border: 1px solid var(--cza-line); border-radius: var(--cza-radius-sm); overflow: hidden; background: var(--cza-card); display: flex; flex-direction: column; }
+.cza-theme-card.is-active { border-color: #2563eb; box-shadow: 0 0 0 2px color-mix(in srgb, #2563eb 22%, transparent); }
+.cza-theme-card__shot { height: 120px; background: var(--cza-surface); display: grid; place-items: center; overflow: hidden; }
+.cza-theme-card__shot img { width: 100%; height: 100%; object-fit: cover; }
+.cza-theme-card__body { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.cza-theme-card__title { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.cza-theme-card__desc { font-size: 12px; color: var(--cza-muted); margin: 0; }
+.cza-theme-card__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+
+/* ── Website builder: three-pane canvas editor ─────────────────────────── */
+.cza-toolbar__sep { width: 1px; align-self: stretch; background: var(--cza-line); margin: 2px 4px; }
+.cza-btn:disabled, .cza-btn[disabled] { opacity: .45; cursor: not-allowed; }
+
+.cza-builder {
+    display: grid;
+    grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) minmax(260px, 320px);
+    gap: 14px;
+    align-items: start;
+}
+.cza-builder__side, .cza-builder__inspector { min-width: 0; display: flex; flex-direction: column; }
+.cza-builder__canvas { min-width: 0; }
+
+.cza-canvas-frame {
+    border: 1px solid var(--cza-line);
+    border-radius: var(--cza-radius);
+    background: var(--cza-surface);
+    overflow: hidden;
+    transition: max-width .18s ease;
+    max-width: 100%;
+}
+.cza-canvas-frame[data-device="tablet"] { max-width: 768px; margin: 0 auto; }
+.cza-canvas-frame[data-device="mobile"] { max-width: 390px; margin: 0 auto; }
+.cza-canvas-frame iframe { display: block; width: 100%; height: 760px; border: 0; background: #fff; }
+
+.cza-builder .cza-outline { max-height: 420px; overflow-y: auto; }
+
+@media (max-width: 1280px) {
+    .cza-builder { grid-template-columns: minmax(220px, 260px) minmax(0, 1fr); }
+    .cza-builder__inspector { grid-column: 1 / -1; }
+}
+@media (max-width: 900px) {
+    .cza-builder { grid-template-columns: 1fr; }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .cza * { transition: none !important; }
 }
+
+/* ── Footer payment-badge picker (Brand screen) ───────────────────────────
+   The picker lives in admin.css (the Brand screen loads this file, not the
+   public website.css). Fixed thumbnail dimensions prevent the source SVGs
+   from ever rendering at their natural 160×100 size if a rule is delayed. */
+.cza-paypick__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+    gap: 10px;
+}
+.cza-paypick__item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 11px;
+    border: 1px solid var(--cza-line, #e2e8f0);
+    border-radius: 9px;
+    background: var(--cza-card, #fff);
+    color: var(--cza-ink, #171f2b);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.2;
+    min-width: 0;
+}
+.cza-paypick__item:hover { border-color: var(--cza-primary, #2062c4); }
+.cza-paypick__item input[type="checkbox"] {
+    margin: 0;
+    flex: 0 0 auto;
+    width: 15px;
+    height: 15px;
+    accent-color: var(--cza-primary, #2062c4);
+}
+.cza-paypick__item img {
+    width: 42px;
+    height: 27px;
+    flex: 0 0 auto;
+    object-fit: contain;
+    border-radius: 4px;
+    background: #fff;
+    border: 1px solid rgba(15, 23, 42, .08);
+    padding: 1px;
+}
+.cza-paypick__item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -23,7 +23,7 @@ use Modules\Addons\CloudzyStudio\Support\Style;
 class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 {
     /** Cache-busting version for the asset route. Keep in step with getVersion(). */
-    public const VERSION = '1.0.2';
+    public const VERSION = '1.1.1';
 
     public function getName(): string
     {
@@ -42,7 +42,7 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function getVersion(): string
     {
-        return '1.0.2';
+        return '1.1.1';
     }
 
     public function getAuthor(): string
@@ -56,6 +56,26 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
     public function changelog(): array
     {
         return [
+            [
+                'version' => '1.1.0',
+                'date' => '2026-12-15',
+                'changes' => [
+                    'Fix the Website tab not loading: the asset route now accepts hyphenated filenames (page-builder.js), the Website Blade parse error is resolved, and save/reset/seed/upload errors show the real server message.',
+                    'Cloudzy Studio now fully owns PNLCS Appearance while the Cloudzy theme is active: a middleware intercepts all 17 core Appearance routes and redirects them into Studio; the admin Appearance links are retargeted to Studio.',
+                    'New Theme screen (activate, upload, download, delete themes) and an expanded Brand screen covering white-label, site logo and favicon; dark-mode toggle moved to Style. Activating another theme or deactivating Studio restores the core Appearance editor.',
+                    'Website builder becomes a live drag-and-drop canvas: widget palette, drop-anywhere sections and columns, resizable 12-column grid, in-place text editing, structure tree, undo/redo, unsaved-changes guard, 60-second draft autosave and session-bound draft preview. The published homepage still renders the same sanitised document and falls back to PNLCS sections when empty.',
+                    'Fix white-on-white admin chrome: Cloudzy ships light client-nav tokens while PNLCS core paints the admin top bar and footer from them with hardcoded white text. An admin-head shim re-points the two chrome backgrounds at the dark nav-island surface on admin requests only; the client portal and content cards are unchanged.',
+                    'Hosting/Servers mega menus now list the real visible product groups and active products (Catalog support) with store configure deep links instead of four hardcoded generic links; the mega menu is redesigned as product cards. The promo card text, button label/URL and on/off switch are editable on the Brand screen (nav_promo setting, included in export/import).',
+                    'New footer manager: the public footer is now a theme override that links real products, honours white-label contact/website/copyright (and stops seeded pnlcs.com demo content from overriding the operator brand), fixes the doubled copyright marker, and adds a Studio Brand editor for description, emails, website/URL, copyright and column/element visibility toggles (footer setting, export/import included).',
+                    'Fix low-contrast navigation links on the constant dark nav island in both light and dark client schemes: the active/hover accent was the raw light-surface brand blue; it is now a WCAG-AA lightened tint derived from the brand color (Palette lighten ladder + readableOn), keeping brand hue while reaching at least 4.5:1 on the island surface.',
+                    'Fix white-on-white admin data-table headers (Clients, Orders, Invoices, etc.): core forces white header text on var(--theme-table-header-bg), but the Cloudzy light palette sets that token near-white. The admin chrome shim now re-points it at the dark island surface for admin requests only; client/public tables keep the light header.',
+                    'Expand the Style Builder preset library from 5 to 21: all 16 built-in PNLCS theme palettes (Arctic, Aurora, Coral, Ember, Flavor, Forest, Midnight, Mint, Neon, Ocean, Panelica, Royal, Slate, Starter, Sunset, Terra) are generated from their theme.json over the starter merge, adapted to Cloudzy brand inputs, and listed as "PNLCS <Name>" presets under pnlcs-<slug> keys. Generated Support/theme-presets.php + Style::themePresetMap(); save whitelist and the existing picker UI need no change; every preset is validated across all 56 tokens in both schemes by the test suite.',
+                    'Add explicit client Sidebar modes to the Style toolbar — Full sidebar, Collapsible rail, Collapsed by default, and Dual (icon/label rail plus a contextual section column) — replacing the single Rail checkbox. New layout.mode setting (full|rail|collapsed|dual) with legacy rail-boolean migration and a derived rail flag; the pre-paint script honors the saved default while still letting each visitor toggle/override via the cloudzy_sidebar cookie; data-cz-mode is printed on <html>. Dual adds partials/context.blade.php, a three-area shell grid (sidebar/context/main) with right-side flip and responsive collapse below 1180/1024px, and forces the primary rail expanded; adapted from the pre-1.0 contextual sidebar.',
+                    'Fix unreadable text on standalone auth pages (login/register/forgot/reset/2fa): scope Cloudzy auth styles to a data-cz-auth marker set only on those routes, add a branded aurora backdrop, and pin a high-contrast light surface in both color schemes so dark token flips no longer produce white-on-white agreement/label text.',
+                    'Fix the large empty gap / ghost sidebar on CloudzyStudio admin pages when the core sidebar was collapsed (pnlcs_sidebar_collapsed=1): the core .collapsed rule zeroed width and removed the content margin but left floated child content overflowing. The admin chrome shim now makes both states coherent at >=1275px — collapsed fully hides the box/overflow with full-width content, expanded restores the 195px float + content margin — and keeps the floating toggle reachable.',
+                    'Fix the flaky client topbar account dropdown (avatar → Profile/Funds/Sign Out): bridge the 8px trigger-to-menu hover gap with an invisible ::before, stop :hover from independently toggling against the click/.open state, stop trigger click propagation, and make the outside-click handler ignore in-nav presses. Bump theme assets to 1.1.2.',
+                ],
+            ],
             [
                 'version' => '1.0.2',
                 'date' => '2026-12-15',

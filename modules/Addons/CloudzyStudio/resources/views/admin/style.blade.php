@@ -16,14 +16,19 @@
             <option value="left" @selected($layout['side'] === 'left')>Left</option>
             <option value="right" @selected($layout['side'] === 'right')>Right</option>
         </select>
-        <label class="cza-check"><input type="hidden" name="layout[rail]" value="0"><input type="checkbox" name="layout[rail]" value="1" @checked($layout['rail'])> Rail</label>
+        <label for="cz-layout-mode">Sidebar mode</label>
+        <select name="layout[mode]" id="cz-layout-mode">
+            <option value="full" @selected(($layout['mode'] ?? 'full') === 'full')>Full sidebar</option>
+            <option value="rail" @selected(($layout['mode'] ?? '') === 'rail')>Collapsible rail</option>
+            <option value="collapsed" @selected(($layout['mode'] ?? '') === 'collapsed')>Collapsed by default</option>
+            <option value="dual" @selected(($layout['mode'] ?? '') === 'dual')>Dual (rail + section menu)</option>
+        </select>
         <label for="cz-layout-density">Density</label>
         <select name="layout[density]" id="cz-layout-density">
             <option value="comfortable" @selected($layout['density'] === 'comfortable')>Comfortable</option>
             <option value="compact" @selected($layout['density'] === 'compact')>Compact</option>
         </select>
         <label class="cza-check"><input type="hidden" name="layout[condensed]" value="0"><input type="checkbox" name="layout[condensed]" value="1" @checked($layout['condensed'])> Condensed</label>
-        <label class="cza-check"><input type="hidden" name="layout[sticky]" value="0"><input type="checkbox" name="layout[sticky]" value="1" @checked($layout['sticky'])> Sticky</label>
         <label for="cz-layout-footer">Footer</label>
         <select name="layout[footer]" id="cz-layout-footer">
             <option value="standard" @selected($layout['footer'] === 'standard')>Standard</option>
@@ -164,6 +169,26 @@
                     </div>
                 </div>
             </div>
+            <div class="cza-card" style="margin-top:16px;">
+                <div class="cza-card__head">
+                    <div>
+                        <h2 class="cza-card__title">Dark mode</h2>
+                        <p class="cza-card__hint">The client area's light/dark toggle. Its two colour sets are the Light and Dark variables above.</p>
+                    </div>
+                </div>
+                <div class="cza-card__body">
+                    {{-- Form-associated fields: the form itself lives outside
+                         #cza-style-form (forms cannot nest). --}}
+                    <label class="cza-check">
+                        <input type="hidden" name="dark_mode_enabled" value="0" form="cza-darkmode-form">
+                        <input type="checkbox" name="dark_mode_enabled" value="1" form="cza-darkmode-form" @checked($darkModeEnabled ?? false)>
+                        Show the dark-mode toggle in the client area
+                    </label>
+                    <div style="margin-top:12px;">
+                        <button type="submit" class="cza-btn cza-btn--ghost cza-btn--sm" form="cza-darkmode-form">Save dark mode</button>
+                    </div>
+                </div>
+            </div>
         </div>
 
         <div>
@@ -203,6 +228,10 @@
 </form>
 
 <form method="POST" action="{{ route('cloudzy.admin.style.reset') }}" id="cza-reset-form" data-cz-confirm="Reset the style to the shipped Clearwater look? Overrides and layout return to defaults.">
+    @csrf
+</form>
+
+<form method="POST" action="{{ route('cloudzy.admin.style.darkmode') }}" id="cza-darkmode-form">
     @csrf
 </form>
 @endsection

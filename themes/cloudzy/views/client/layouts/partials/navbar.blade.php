@@ -17,6 +17,7 @@
         </a>
 
         <nav class="cz-navbar__links" id="cz-navbar-links" aria-label="{{ __('client.nav.dashboard') }}">
+            <a href="{{ url('/') }}" class="cz-navbar__link" title="{{ __('client.nav.home_site') }}">{{ __('client.nav.home_site') }}</a>
             <a href="{{ route('client.home') }}" class="cz-navbar__link {{ request()->routeIs('client.home') ? 'is-active' : '' }}">{{ __('client.nav.dashboard') }}</a>
 
             <div class="cz-navbar__item {{ request()->routeIs('client.services.*') || request()->routeIs('client.store*') ? 'is-active' : '' }}">

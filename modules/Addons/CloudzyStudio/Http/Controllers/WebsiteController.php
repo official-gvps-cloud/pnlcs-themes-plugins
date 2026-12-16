@@ -2,11 +2,16 @@
 
 namespace Modules\Addons\CloudzyStudio\Http\Controllers;
 
+use App\Models\Currency;
+use App\Models\DomainPricing;
+use App\Models\Product;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
 use Modules\Addons\CloudzyStudio\Support\Branding;
+use Modules\Addons\CloudzyStudio\Support\Draft;
 use Modules\Addons\CloudzyStudio\Support\Page;
 use Modules\Addons\CloudzyStudio\Support\Settings;
+use Modules\Addons\CloudzyStudio\Support\Takeover;
 
 /**
  * The Website tab: freeform homepage builder (sections → columns → widgets).
@@ -85,6 +90,70 @@ class WebsiteController
         return response()->json([
             'success' => true,
             'document' => $document,
+        ]);
+    }
+
+    /**
+     * Store the builder's working document and return a preview token.
+     * The canvas iframe loads preview/{token} to render exactly what the
+     * document looks like right now, before Save publishes it.
+     */
+    public function draft(Request $request)
+    {
+        $data = $request->validate([
+            'document' => ['required', 'array'],
+            'document.sections' => ['nullable', 'array', 'max:40'],
+            'token' => ['nullable', 'string', 'size:24'],
+        ]);
+
+        $token = Draft::save(
+            is_string($data['token'] ?? null) ? $data['token'] : null,
+            is_array($data['document'] ?? null) ? $data['document'] : []
+        );
+
+        return response()->json([
+            'success' => true,
+            'token' => $token,
+            'url' => route('cloudzy.admin.website.preview', ['token' => $token]),
+        ]);
+    }
+
+    /**
+     * Render the theme's real page document in edit mode for the canvas.
+     * Only the admin who created the draft can read it (session-bound).
+     */
+    public function preview(string $token)
+    {
+        if (! Takeover::active()) {
+            abort(404);
+        }
+        $document = Draft::get($token);
+        if ($document === null) {
+            abort(404, 'This draft has expired.');
+        }
+
+        $products = collect();
+        $domainPricing = collect();
+        try {
+            $products = Product::with('pricing', 'group', 'translations')
+                ->where('hidden', false)
+                ->where('retired', false)
+                ->orderBy('sort_order')
+                ->get();
+            $domainPricing = DomainPricing::where('enabled', true)
+                ->orderByDesc('is_popular')
+                ->orderBy('sort_order')
+                ->take(8)
+                ->get();
+        } catch (\Throwable) {
+        }
+
+        return view('cloudzy-preview.website', [
+            'czPage' => $document,
+            'czEdit' => true,
+            'czProducts' => $products,
+            'czDomainPricing' => $domainPricing,
+            'czCurrency' => Currency::getDefault(),
         ]);
     }
 

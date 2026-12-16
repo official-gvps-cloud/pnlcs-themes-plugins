@@ -5,6 +5,7 @@ use Modules\Addons\CloudzyStudio\Http\Controllers\AssetController;
 use Modules\Addons\CloudzyStudio\Http\Controllers\BrandingController;
 use Modules\Addons\CloudzyStudio\Http\Controllers\LibraryController;
 use Modules\Addons\CloudzyStudio\Http\Controllers\StyleController;
+use Modules\Addons\CloudzyStudio\Http\Controllers\ThemeController;
 use Modules\Addons\CloudzyStudio\Http\Controllers\WebsiteController;
 
 /*
@@ -13,7 +14,7 @@ use Modules\Addons\CloudzyStudio\Http\Controllers\WebsiteController;
  */
 Route::middleware('web')
     ->get('cloudzy-studio/assets/{asset}', AssetController::class)
-    ->where('asset', '[a-z]+\.(css|js)')
+    ->where('asset', AssetController::ROUTE_PATTERN)
     ->name('cloudzy.asset');
 
 /*
@@ -33,6 +34,7 @@ Route::middleware(['web', 'admin.auth', 'admin.2fa', 'admin.permission:manage_se
         Route::post('style', [StyleController::class, 'save'])->name('style.save');
         Route::post('style/reset', [StyleController::class, 'reset'])->name('style.reset');
         Route::post('style/tokens', [StyleController::class, 'tokens'])->name('style.tokens');
+        Route::post('style/darkmode', [StyleController::class, 'darkMode'])->name('style.darkmode');
         Route::get('preview/{page}', [StyleController::class, 'preview'])->name('style.preview')->where('page', '[a-z]+');
 
         // Website (freeform homepage builder)
@@ -40,11 +42,25 @@ Route::middleware(['web', 'admin.auth', 'admin.2fa', 'admin.permission:manage_se
         Route::post('website', [WebsiteController::class, 'save'])->name('website.save');
         Route::post('website/reset', [WebsiteController::class, 'reset'])->name('website.reset');
         Route::post('website/seed', [WebsiteController::class, 'seed'])->name('website.seed');
+        Route::post('website/draft', [WebsiteController::class, 'draft'])->name('website.draft');
+        Route::get('website/preview/{token}', [WebsiteController::class, 'preview'])->name('website.preview')->where('token', '[a-f0-9]{24}');
         Route::post('website/upload', [WebsiteController::class, 'upload'])->name('website.upload');
 
-        // Brand
+        // Brand — Studio identity plus the PNLCS white-label, logo and favicon
+        // that used to live on Setup → Appearance.
         Route::get('brand', [BrandingController::class, 'index'])->name('brand');
         Route::post('brand', [BrandingController::class, 'update'])->name('brand.update');
+        Route::post('brand/nav-promo', [BrandingController::class, 'updateNavPromo'])->name('brand.nav-promo');
+        Route::post('brand/footer', [BrandingController::class, 'updateFooter'])->name('brand.footer');
+        Route::post('brand/whitelabel', [BrandingController::class, 'updateWhitelabel'])->name('brand.whitelabel');
+        Route::post('brand/assets', [BrandingController::class, 'updateAssets'])->name('brand.assets');
+
+        // Theme — replaces Setup → Appearance → Themes while Cloudzy is active.
+        Route::get('theme', [ThemeController::class, 'index'])->name('theme');
+        Route::post('theme/activate', [ThemeController::class, 'activate'])->name('theme.activate');
+        Route::post('theme/install', [ThemeController::class, 'install'])->name('theme.install');
+        Route::post('theme/delete', [ThemeController::class, 'delete'])->name('theme.delete');
+        Route::get('theme/{slug}/download', [ThemeController::class, 'download'])->name('theme.download')->where('slug', '[a-z0-9_-]+');
 
         // Library
         Route::get('library', [LibraryController::class, 'index'])->name('library');

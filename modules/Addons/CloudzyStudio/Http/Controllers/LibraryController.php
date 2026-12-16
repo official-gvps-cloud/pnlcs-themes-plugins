@@ -2,9 +2,9 @@
 
 namespace Modules\Addons\CloudzyStudio\Http\Controllers;
 
-use App\Services\ThemeManager;
 use Illuminate\Http\Request;
 use Modules\Addons\CloudzyStudio\Support\Settings;
+use Modules\Addons\CloudzyStudio\Support\Takeover;
 
 /**
  * The Library: saved styles (apply / duplicate / export / import), the full
@@ -15,17 +15,11 @@ class LibraryController
 {
     public function index()
     {
-        $slug = '';
-        try {
-            $slug = app(ThemeManager::class)->getActiveSlug();
-        } catch (\Throwable) {
-        }
-
         return view('cloudzy-studio::admin.library', [
             'styles' => Settings::styles(),
             'diagnostics' => Settings::diagnostics(),
             'exportPreview' => json_encode(Settings::exportAll(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
-            'themeActive' => $slug === 'cloudzy',
+            'themeActive' => Takeover::active(),
         ]);
     }
 

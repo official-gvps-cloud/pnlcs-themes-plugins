@@ -2,7 +2,7 @@
 
 The admin half of the **Cloudzy** theme for [PNLCS](https://pnlcs.com): a Style Builder that generates the whole design from brand inputs, a homepage builder, brand identity fields and a style library — modeled on the workflow of [Lagom's Style Builder](https://lagom.rsstudio.net/style-builder/).
 
-Version 1.0.2 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for previewing (editing works regardless).
+Version 1.1.0 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for previewing (editing works regardless).
 
 ## Requirements
 
@@ -18,12 +18,15 @@ Version 1.0.2 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy 
 
 ## Screens
 
-- **Style** — the builder. Toolbar: navigation layout (Sidebar/Topbar), side, rail, density, condensed, sticky, footer, boxed. Quick panel: style preset + brand colours + fonts + radius base + shadow feel — the engine derives all 56 PNLCS tokens for light and dark. Variables panel: per-token exceptions per scheme with "modified" badges and per-token reset. Preview: real client pages (dashboard, services, invoice, store, sign-in) with desktop/mobile and light/dark toggles. Dark scheme lives here (PNLCS Appearance → Dark Mode is hidden while Cloudzy is active).
-- **Website** — freeform homepage builder (sections → columns → widgets). Stored as one JSON row in `addon_settings`. An empty/reset document falls back to PNLCS's HomepageSection loop. The first open can seed from enabled PNLCS sections.
-- **Brand** — name, mark, tagline, logo upload (PNG/JPG/WebP ≤ 2 MB, stored under `public/branding/cloudzy`).
+- **Style** — the builder. Toolbar: navigation layout (Sidebar/Topbar), side, rail, density, condensed, sticky, footer, boxed. Quick panel: style preset + brand colours + fonts + radius base + shadow feel — the engine derives all 56 PNLCS tokens for light and dark. Variables panel: per-token exceptions per scheme with "modified" badges and per-token reset. Dark-mode toggle for the client area. Preview: real client pages (dashboard, services, invoice, store, sign-in) with desktop/mobile and light/dark toggles.
+- **Website** — a live drag-and-drop canvas homepage builder (sections → columns → widgets). Drag widgets from the palette onto the canvas, reorder sections and widgets, resize columns on a 12-column grid, edit text in place, use the structure tree and inspector, undo/redo, and preview at desktop/tablet/mobile widths. The draft autosaves to a session-bound preview token; **Save homepage** publishes one JSON row in `addon_settings`. An empty/reset document falls back to PNLCS's HomepageSection loop, and the first open can seed from enabled PNLCS sections.
+- **Brand** — Studio identity (name, mark, tagline, logo) plus the PNLCS white-label fields (company name, URL, support email, copyright, remove branding), the site logo and favicon, the Hosting mega-menu promotion editor, and the **footer manager** (description, contact/support emails, website label/URL, copyright override, and Domains/Hosting/Support/GitHub/payment visibility toggles). These write the same core settings the old Appearance tabs did, so the admin bar, emails, invoices and setup checklist keep reading them.
+- **Theme** — installed themes: activate, upload a theme ZIP (full administrator only), download or delete. Activating a theme other than Cloudzy returns Setup → Appearance to PNLCS.
 - **Library** — saved styles (apply/export/import), full configuration export/import, diagnostics, and the reset switch (type `RESET`).
 
-While the Cloudzy theme is the active theme, Setup → Appearance keeps **Themes** and **White-label** only; Colors, Homepage Builder and Dark Mode are handed to this Studio (those tabs are hidden and `#colors` / `#builder` / `#darkmode` open Style or Website).
+The public Hosting/Servers mega menus are data-driven: `Support/Catalog.php` lists the real visible product groups and active products with store configure deep links (server products detected by module type or VPS/dedicated/cloud keywords), and the Hosting promo card is editable on the Brand screen (text, button label/URL, on/off; stored as `nav_promo`, included in export/import). With the addon absent the theme falls back to the core hardcoded links and promo.
+
+While the Cloudzy theme is the active theme, Cloudzy Studio **fully replaces** Setup → Appearance: a middleware intercepts the 17 core Appearance routes (colors, homepage builder, white-label, dark mode, logo, favicon, theme CRUD) and redirects them into the matching Studio screen, and the two admin Appearance links are retargeted to `/admin/cloudzy`. Deactivating Studio or switching away from Cloudzy restores the untouched core Appearance editor.
 
 ## Storage and permissions
 
@@ -45,26 +48,40 @@ The first read after the upgrade converts your old `appearance`, `layout` and `b
 ```
 Support/Style.php        the design engine (inputs → 56 tokens, both schemes)
 Support/Palette.php      colour math (HSL, contrast)
-Support/Page.php         freeform homepage document sanitiser
+Support/Page.php         freeform homepage document sanitiser + seeder
+Support/Draft.php        session-bound Website canvas draft tokens
 Support/Settings.php     schema-2 storage, legacy migration, view model
+Support/Takeover.php     single "Cloudzy owns Appearance" route/hash map
 Support/Theme.php        the single doorway the theme reads
 Support/Head.php         prints the resolved tokens + webfont link
-Http/Controllers/*       Style, Website, Brand, Library, Asset
-resources/views/admin/*  the four screens
-assets/css/admin.css     the studio skin
+Http/Middleware/*        StudioOwnsAppearance: intercepts core Appearance routes
+Http/Controllers/*       Style, Website, Brand, Theme, Library, Asset
+resources/views/admin/*  the five screens (Style, Website, Brand, Theme, Library)
+assets/css/admin.css     the studio skin + three-pane builder layout
+assets/css/page-canvas.css  canvas edit-mode chrome (iframe only)
 assets/js/builder.js     Style Builder behaviour
-assets/js/page-builder.js Website freeform builder
+assets/js/page-builder.js Website builder parent (palette, outline, inspector, history)
+assets/js/page-canvas.js Website canvas iframe (selection, drag/drop, inline edit, resize)
 database/migrations/*    schema-2 flattening of the old tables
-tests/                   unit tests over the engine, page sanitiser, branding
-hooks.php                ClientAreaHeadOutput + Appearance takeover
+tests/                   unit tests over the engine, page sanitiser, takeover map, branding
+hooks.php                ClientAreaHeadOutput + admin Appearance nav retarget
 ```
 
 ## Compatibility
 
 - **SSL Nav Visibility** keeps working with the rebuilt sidebar and the topbar layout (its stylesheet covers both).
 - The theme works without the addon, and the addon works without the theme being active (preview disabled, editing enabled).
+- Studio only intercepts Appearance while the Cloudzy theme is active and an admin with `manage_settings` is signed in. Switching themes or deactivating the addon restores PNLCS's core Appearance editor and routes.
 
 ## Changelog
+
+### 1.1.0 — 2026-12-15
+
+- Fix the Website tab not loading: the asset route now accepts hyphenated filenames (`page-builder.js`), a Blade parse error (`Undefined variable $pageJson`) is resolved, and save/reset/seed/upload failures show the real server message and HTTP status.
+- Cloudzy Studio fully replaces PNLCS Appearance while Cloudzy is active: `StudioOwnsAppearance` middleware intercepts all 17 core Appearance routes and redirects them to the matching Studio screen; the two hard-coded admin Appearance links are retargeted to `/admin/cloudzy`. No core file is edited.
+- New **Theme** screen (activate, upload ZIP, download, delete) and an expanded **Brand** screen covering white-label fields, site logo and favicon; the dark-mode toggle moves to Style. Studio mirror controllers write the same core settings/keys the old tabs did and reuse core `ThemeManager` logic and the full-admin theme-install check.
+- Website builder becomes a live drag-and-drop canvas: widget palette, drop-anywhere sections/columns, resizable 12-column grid, in-place text editing, structure tree, inspector, undo/redo, unsaved-changes guard, 60-second draft autosave and session-bound draft preview. The published page renders the same sanitised document; empty/reset still falls back to PNLCS sections. Seeded PNLCS content is normalised to plain text so inline HTML no longer renders as literal tags.
+- Fix white-on-white admin chrome: Cloudzy's light client-nav tokens (`nav_bg`, `footer_bg`) are read by PNLCS core's admin top bar/footer, which hardcodes white text. `Head::adminChromeCss()` re-points those two chrome backgrounds at the dark nav-island surface via `AdminAreaHeadOutput`, admin requests only; it returns nothing unless Cloudzy is the active theme, and the client portal is unchanged.
 
 ### 1.0.2 — 2026-12-15
 

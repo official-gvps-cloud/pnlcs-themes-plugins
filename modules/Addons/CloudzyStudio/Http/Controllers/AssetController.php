@@ -23,7 +23,16 @@ class AssetController
         'admin.css' => ['text/css', 'css'],
         'builder.js' => ['application/javascript', 'js'],
         'page-builder.js' => ['application/javascript', 'js'],
+        'page-canvas.css' => ['text/css', 'css'],
+        'page-canvas.js' => ['application/javascript', 'js'],
     ];
+
+    /**
+     * Route constraint for the flat asset URL. It has to allow digits and
+     * hyphens: page-builder.js used to 404 because the pattern only accepted
+     * lowercase letters, so the Website tab never loaded its script.
+     */
+    public const ROUTE_PATTERN = '[a-z0-9-]+\.(css|js)';
 
     public function __invoke(string $asset): BinaryFileResponse
     {

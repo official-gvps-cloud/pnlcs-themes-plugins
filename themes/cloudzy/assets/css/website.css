@@ -245,7 +245,7 @@ ul, ol { list-style: none; }
     font-weight: 500;
     cursor: pointer;
 }
-.main-nav__link:hover, .main-nav__item:hover > .main-nav__link {
+.main-nav__link:hover, .main-nav__item:hover > .main-nav__link, .main-nav__item.is-open > .main-nav__link {
     color: var(--czw-primary-deep);
     background: color-mix(in srgb, var(--czw-primary) 8%, transparent);
 }
@@ -262,8 +262,24 @@ ul, ol { list-style: none; }
     box-shadow: var(--czw-shadow-lg);
     z-index: 55;
 }
+/* Hover bridge. The card floats 10px below the trigger; without this
+   invisible strip the cursor crosses a dead zone, .main-nav__item loses
+   :hover and the menu closes before the pointer reaches it — the
+   Domains/Hosting/Servers flicker. The pseudo-element belongs to the
+   dropdown/mega, so hovering it keeps the item's :hover state alive across
+   the gap. It is purely an extension of the menu's own hover box. */
+.main-nav__dropdown::before,
+.main-nav__mega::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -12px;
+    height: 12px;
+}
 .main-nav__item:hover > .main-nav__dropdown,
-.main-nav__item:focus-within > .main-nav__dropdown { display: block; }
+.main-nav__item:focus-within > .main-nav__dropdown,
+.main-nav__item.is-open > .main-nav__dropdown { display: block; }
 .main-nav__dropdown-link {
     display: flex;
     align-items: center;
@@ -282,40 +298,111 @@ ul, ol { list-style: none; }
     top: calc(100% + 10px);
     left: 50%;
     transform: translateX(-50%);
-    width: min(720px, 92vw);
-    padding: 18px;
+    width: min(640px, 92vw);
+    padding: 14px;
     background: var(--czw-card);
     border: 1px solid var(--czw-line);
     border-radius: var(--czw-radius-lg);
-    box-shadow: var(--czw-shadow-lg);
+    box-shadow: 0 24px 60px -18px rgba(15, 23, 42, .28), var(--czw-shadow-lg);
     z-index: 55;
 }
 .main-nav__item:hover > .main-nav__mega,
-.main-nav__item:focus-within > .main-nav__mega { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; }
+.main-nav__item:focus-within > .main-nav__mega,
+.main-nav__item.is-open > .main-nav__mega {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    animation: czw-mega-in .14s ease-out;
+}
+@keyframes czw-mega-in {
+    from { opacity: 0; transform: translateX(-50%) translateY(-4px); }
+    to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+/* Product cards grid */
+.main-nav__mega-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 8px;
+}
+.main-nav__mega-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 12px;
+    border: 1px solid transparent;
+    border-radius: var(--czw-radius);
+    text-decoration: none;
+    background: transparent;
+    transition: background .14s ease, border-color .14s ease, transform .14s ease;
+}
+.main-nav__mega-card:hover,
+.main-nav__mega-card:focus-visible {
+    background: var(--czw-primary-soft);
+    border-color: color-mix(in srgb, var(--czw-primary) 22%, transparent);
+    transform: translateY(-1px);
+}
+.main-nav__mega-card__icon {
+    flex: 0 0 auto;
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--czw-primary) 12%, var(--czw-card));
+    color: var(--czw-primary-deep);
+    font-size: 18px;
+}
+.main-nav__mega-card__body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.main-nav__mega-card__title {
+    color: var(--czw-heading);
+    font-size: 13.5px;
+    font-weight: 700;
+    line-height: 1.25;
+}
+.main-nav__mega-card__sub {
+    color: var(--czw-muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Promo strip */
 .main-nav__mega-promo {
-    grid-column: 1 / -1;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 14px;
-    padding: 14px;
+    padding: 13px 15px;
     border-radius: var(--czw-radius);
-    background: linear-gradient(120deg, color-mix(in srgb, var(--czw-primary) 12%, var(--czw-card)), var(--czw-card));
-    border: 1px solid var(--czw-line);
+    background: linear-gradient(120deg, color-mix(in srgb, var(--czw-primary) 14%, var(--czw-card)), var(--czw-card));
+    border: 1px solid color-mix(in srgb, var(--czw-primary) 20%, var(--czw-line));
 }
-.main-nav__mega-promo-text strong { color: var(--czw-heading); font-size: 13.5px; display: block; }
-.main-nav__mega-promo-text span { font-size: 12px; color: var(--czw-muted); }
+.main-nav__mega-promo-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--czw-heading);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+}
+.main-nav__mega-promo-text i { color: var(--czw-primary); font-size: 16px; }
 .main-nav__mega-promo-btn {
-    padding: 8px 14px;
+    padding: 9px 18px;
     border-radius: var(--czw-radius-sm);
     background: var(--czw-primary);
     color: #fff;
     font-size: 12.5px;
-    font-weight: 600;
+    font-weight: 700;
     text-decoration: none;
     white-space: nowrap;
+    box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--czw-primary) 70%, transparent);
+    transition: background .14s ease, transform .14s ease;
 }
-.main-nav__mega-promo-btn:hover { background: var(--czw-primary-deep); color: #fff; }
+.main-nav__mega-promo-btn:hover { background: var(--czw-primary-deep); color: #fff; transform: translateY(-1px); }
 .main-nav__right { display: flex; align-items: center; gap: 10px; margin-left: auto; flex: 0 0 auto; }
 .main-nav__login {
     padding: 8px 14px;
@@ -353,16 +440,29 @@ ul, ol { list-style: none; }
     font-size: 18px;
     cursor: pointer;
 }
+/* Core prints this button with an inline light-nav style
+   (background:none;border:none;color:rgba(255,255,255,.7)) intended for its
+   dark default nav. Inline styles beat this stylesheet, so without
+   !important the icon is white-on-white on Cloudzy's light public nav.
+   !important hands the button back to the theme tokens, which already flip
+   for dark mode (--czw-muted becomes a light grey). */
+.main-nav .dark-toggle,
+.main-nav .dark-toggle i {
+    color: var(--czw-muted) !important;
+}
 .main-nav .dark-toggle {
-    border: 1px solid var(--czw-line);
-    background: var(--czw-card);
-    color: var(--czw-muted);
+    border: 1px solid var(--czw-line) !important;
+    background: var(--czw-card) !important;
     border-radius: var(--czw-radius-sm);
     padding: 7px 10px;
     cursor: pointer;
     font-size: 15px;
 }
-.main-nav .dark-toggle:hover { color: var(--czw-primary-deep); border-color: var(--czw-primary); }
+.main-nav .dark-toggle:hover,
+.main-nav .dark-toggle:hover i {
+    color: var(--czw-primary-deep) !important;
+    border-color: var(--czw-primary) !important;
+}
 .main-nav__mobile-menu { display: none; }
 
 /* ─── Hero ────────────────────────────────────────────────────────────── */
@@ -834,6 +934,14 @@ ul, ol { list-style: none; }
     font-weight: 700;
     color: var(--czw-muted);
 }
+.footer__payment-img {
+    height: 30px;
+    width: auto;
+    display: block;
+    border-radius: 6px;
+    box-shadow: 0 1px 3px rgba(10, 12, 14, .18);
+    background: #fff;
+}
 .footer__bottom {
     margin-top: 28px;
     padding-top: 16px;
@@ -900,13 +1008,16 @@ ul, ol { list-style: none; }
 .czw-page-pad--md { padding: 48px 0; }
 .czw-page-pad--lg { padding: 64px 0; }
 .czw-page-pad--xl { padding: 88px 0; }
-.czw-page-grid { display: grid; gap: clamp(20px, 3vw, 36px); align-items: start; }
+.czw-page-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: clamp(20px, 3vw, 36px); align-items: start; }
+.czw-page-col { grid-column: span var(--cz-span, 12); min-width: 0; }
 .czw-page-grid--1 { grid-template-columns: 1fr; }
 .czw-page-grid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .czw-page-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .czw-page-grid--4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 900px) {
     .czw-page-grid--2, .czw-page-grid--3, .czw-page-grid--4 { grid-template-columns: 1fr; }
+    .czw-page-grid[data-cz-grid] { grid-template-columns: 1fr; }
+    .czw-page-grid[data-cz-grid] > .czw-page-col { grid-column: 1 / -1; }
 }
 .czw-page-heading {
     font-family: var(--czw-font-heading);
@@ -952,17 +1063,32 @@ ul, ol { list-style: none; }
 .czw-page-cta__sub { color: var(--czw-muted); margin: 0 0 18px; }
 .czw-page-domain {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
-    max-width: 560px;
+    max-width: 620px;
     margin: 0 auto 16px;
 }
 .czw-page-domain input {
-    flex: 1 1 auto;
+    flex: 1 1 200px;
     padding: 12px 14px;
     border: 1px solid var(--czw-line);
     border-radius: var(--czw-radius);
     font: inherit;
+    background: var(--czw-card);
+    color: var(--czw-ink);
 }
+.czw-page-domain__tld {
+    flex: 0 0 auto;
+    padding: 12px 10px;
+    border: 1px solid var(--czw-line);
+    border-radius: var(--czw-radius);
+    background: var(--czw-card);
+    color: var(--czw-primary-deep);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+.czw-page-domain .czw-btn { flex: 0 0 auto; }
 .czw-page-tlds { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .czw-page-tld {
     padding: 4px 10px;

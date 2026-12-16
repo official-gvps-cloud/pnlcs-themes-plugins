@@ -42,6 +42,33 @@ class AssetControllerTest extends TestCase
         }
     }
 
+    public function test_every_asset_name_matches_the_route_pattern(): void
+    {
+        // The route constraint is what the browser actually hits. A name that
+        // is whitelisted but not matched by the pattern is a 404 in disguise
+        // (page-builder.js used to be exactly that: the hyphen was refused).
+        $names = array_keys(AssetController::ASSETS);
+        $views = dirname(__DIR__).'/resources/views';
+
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($views, \FilesystemIterator::SKIP_DOTS));
+        foreach ($iterator as $file) {
+            if ($file->getExtension() !== 'php') {
+                continue;
+            }
+            if (preg_match_all("/'asset'\s*=>\s*'([^']+)'/", (string) file_get_contents($file->getPathname()), $m)) {
+                $names = array_merge($names, $m[1]);
+            }
+        }
+
+        foreach (array_unique($names) as $name) {
+            $this->assertMatchesRegularExpression(
+                '#^'.AssetController::ROUTE_PATTERN.'$#',
+                $name,
+                "Asset {$name} is whitelisted or printed by a view but the asset route would refuse it."
+            );
+        }
+    }
+
     public function test_no_whitelisted_name_is_missing_a_file(): void
     {
         // The other direction: a name advertised without a file behind it only

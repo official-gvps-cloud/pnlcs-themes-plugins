@@ -2,7 +2,7 @@
 
 A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. One navigation layout, one design-token system, light and dark — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.0.2 · Requires PNLCS `>=1.37 <2`.
+Version 1.1.0 · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
@@ -26,12 +26,13 @@ php artisan view:clear && php artisan optimize
 
 Open **Cloudzy Studio** (`/admin/cloudzy`):
 
-- **Style** — Quick tab (style preset, brand colours, fonts, radius base, shadow feel) generates the whole palette; the Variables tab fine-tunes any of the 56 tokens per scheme; the preview panel shows real client pages with desktop/mobile and light/dark toggles.
-- **Website** — freeform homepage builder (sections, columns, widgets). With no saved page the theme still uses PNLCS homepage sections.
-- **Brand** — brand name, mark, tagline and logo.
+- **Style** — Quick tab (style preset, brand colours, fonts, radius base, shadow feel) generates the whole palette; the Variables tab fine-tunes any of the 56 tokens per scheme; the preview panel shows real client pages with desktop/mobile and light/dark toggles; dark-mode switch for the client area.
+- **Website** — a live drag-and-drop canvas homepage builder: drag widgets onto the page, reorder sections and columns, resize the 12-column grid, edit text in place, with a structure tree, inspector, undo/redo and draft autosave. With no saved page the theme still uses PNLCS homepage sections.
+- **Brand** — Studio identity (name, mark, tagline, logo) plus PNLCS white-label fields, site logo and favicon.
+- **Theme** — activate, upload, download or delete installed themes.
 - **Library** — save/apply/export/import styles, full config export/import, diagnostics, reset.
 
-While Cloudzy and Cloudzy Studio are both active, Setup → Appearance keeps Themes and White-label; Colors, Homepage Builder and Dark Mode are edited in Studio instead.
+While Cloudzy and Cloudzy Studio are both active, Studio fully replaces Setup → Appearance: the core Appearance routes and admin links are handed to Studio. Switching to another theme or deactivating Studio restores the untouched PNLCS Appearance editor.
 
 ## Client layouts
 
@@ -54,11 +55,11 @@ assets/css/theme.css           client-area stylesheet (aliases → shell → ski
 assets/css/website.css         public homepage skin (incl. freeform page)
 assets/js/theme.js             rail, drawer, dropdowns, dark toggle, submit guard
 views/welcome.blade.php        homepage override (Studio page or PNLCS sections)
-views/page/*                   freeform page document + widget renderers
+views/page/*                   freeform page document + widget renderers (incl. edit mode)
 views/client/layouts/**        portal layout + sidebar/navbar/topbar/page-content
 views/partials/seo-meta        SEO partial (per-page image from the studio)
 views/sections/*               public homepage stylesheet override + the four Cloudzy sections
-views/cloudzy-preview/*        the Style Builder's preview pages
+views/cloudzy-preview/*        Style Builder preview + Website canvas preview shells
 ```
 
 ## Compatibility
@@ -74,6 +75,20 @@ views/cloudzy-preview/*        the Style Builder's preview pages
 - **Dark mode looks off** — with the Studio active, dark tokens come from the Style Builder's dark scheme; without it, the theme ships a fallback dark palette.
 
 ## Changelog
+
+### 1.1.0 — 2026-12-15
+
+- Website builder becomes a live drag-and-drop canvas: edit-mode page document/widget renderers (`data-cz-*` hooks, contenteditable fields, drop zones, resizers), 12-column spans, section anchor/class support, and a session-bound draft preview shell (`cloudzy-preview/website`).
+- Brand fallback: when Studio logo/name are empty, the client sidebar/navbar use the PNLCS site logo and white-label company name, so one brand works in the admin bar, emails and the setup checklist.
+- Fix flaky public nav dropdowns (Domains / Hosting / Servers): an invisible hover bridge covers the gap between trigger and card, hover-intent timers absorb pointer jitter, and a theme-owned controller adds touch/click toggling, outside-click and Escape. The nav script now initialises on DOMContentLoaded because the styles partial renders in `<head>`.
+- Fix the freeform domain-search widget: it posted to `/client/domain/search` (404) with no TLD field; it now submits `domain` + `tld` to `/client/domain-search`, matching the working PNLCS domain-search page. The TLD select lists ALL enabled pricing extensions via `Catalog::tlds()` (the homepage controller only passes a capped popular set), with a passed-collection then static fallback when the addon is absent.
+- Fix the dark-mode toggle being invisible on the light public nav: core's inline white icon color is overridden with the theme token (`!important`), which stays correct in both schemes.
+- Hosting/Servers mega menus are data-driven from the operator's real product groups/products (via CloudzyStudio `Catalog`), deep-link to each product's store configure page, and the Hosting promo is editable in Studio → Brand. The mega menu is redesigned as icon product cards; without the addon it falls back to the core links and promo.
+- Restore the topbar account/auth actions in the default sidebar navigation layout: an `@if(! $isSidebarLayout)` gate had hidden the avatar menu (My Profile / Add Funds / Sign Out) and the Login / Get Started buttons whenever the sidebar layout was active. The block now renders in both layouts, with topbar-scoped dropdown positioning and styling.
+- Fix nav link contrast on the always-dark sidebar/navbar island in both light and dark schemes: the active/hover accent is now a lightened WCAG-AA brand tint instead of the dim light-surface blue, so Services and other active/hovered items stay clearly readable.
+- Fix the two-column aside layout on pages where PNLCS prints the side column as a sibling AFTER `.pn-aside-grid` (ticket create: the "Before You Submit" / "Estimated Response Times" cards stacked below the form). A scoped `:has()` rule lays `.pn-main` out as a two-column grid so the aside sits beside the main card; without `:has()` support the stacked core layout is kept.
+- Fix unreadable text on the standalone auth pages (login/register/forgot/reset/2fa): core renders them light-only while Cloudzy's dark token flip made agreement/label text near-white on white cards. Auth component styles are now scoped to an `html[data-cz-auth="1"]` marker (set by Head only on standalone auth routes, so the homepage/portal are unaffected), given a branded aurora backdrop, and pinned to a consistent high-contrast light surface in both schemes.
+- Pairs with Cloudzy Studio 1.1.0 (full Appearance takeover, Theme and Brand screens, canvas builder, save fixes).
 
 ### 1.0.2 — 2026-12-15
 

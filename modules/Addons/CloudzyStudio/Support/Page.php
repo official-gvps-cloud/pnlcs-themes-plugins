@@ -27,6 +27,23 @@ final class Page
         'quarters' => 4,
     ];
 
+    /**
+     * Default column spans on the 12-column grid for each fixed layout. A
+     * saved document may carry explicit per-column widths (1-12) on top;
+     * documents written before widths existed resolve from this map.
+     *
+     * @var array<string, array<int, int>>
+     */
+    public const LAYOUT_SPANS = [
+        'full' => [12],
+        'half' => [6, 6],
+        'thirds' => [4, 4, 4],
+        'quarters' => [3, 3, 3, 3],
+    ];
+
+    /** Grid width of a section's columns. */
+    public const GRID_COLUMNS = 12;
+
     /** @var array<int, string> */
     public const WIDGETS = [
         'heading',
@@ -157,6 +174,7 @@ final class Page
         $id = self::sanitizeId((string) ($section['id'] ?? ''), 'sec-'.$index);
 
         $columnsIn = is_array($section['columns'] ?? null) ? $section['columns'] : [];
+        $defaultSpans = self::LAYOUT_SPANS[$layout] ?? [self::GRID_COLUMNS];
         $columns = [];
         for ($i = 0; $i < $columnCount; $i++) {
             $col = is_array($columnsIn[$i] ?? null) ? $columnsIn[$i] : [];
@@ -171,7 +189,8 @@ final class Page
                     $widgets[] = $clean;
                 }
             }
-            $columns[] = ['widgets' => $widgets];
+            $span = self::sanitizeSpan($col['width'] ?? null, $defaultSpans[$i] ?? 1);
+            $columns[] = ['width' => $span, 'widgets' => $widgets];
         }
 
         return [
@@ -179,8 +198,44 @@ final class Page
             'layout' => $layout,
             'padding' => $padding,
             'background' => $background,
+            'anchor' => self::sanitizeId((string) ($section['anchor'] ?? ''), ''),
+            'class' => self::sanitizeClass((string) ($section['class'] ?? '')),
             'columns' => $columns,
         ];
+    }
+
+    /**
+     * Column span on the 12-column grid, clamped to 1..12.
+     */
+    private static function sanitizeSpan(mixed $value, int $fallback): int
+    {
+        if (! is_numeric($value)) {
+            return max(1, min(self::GRID_COLUMNS, $fallback));
+        }
+        $span = (int) $value;
+
+        return $span >= 1 && $span <= self::GRID_COLUMNS ? $span : max(1, min(self::GRID_COLUMNS, $fallback));
+    }
+
+    /**
+     * A section's optional CSS class list: space-separated tokens of
+     * [A-Za-z0-9_-], each at most 40 chars, capped at 6 tokens.
+     */
+    private static function sanitizeClass(string $value): string
+    {
+        $tokens = preg_split('/\s+/', trim($value)) ?: [];
+        $out = [];
+        foreach ($tokens as $token) {
+            if ($token === '' || ! preg_match('/^[A-Za-z0-9_-]{1,40}$/', $token)) {
+                continue;
+            }
+            $out[] = $token;
+            if (count($out) >= 6) {
+                break;
+            }
+        }
+
+        return implode(' ', $out);
     }
 
     /**
@@ -307,7 +362,15 @@ final class Page
         if (! is_scalar($value)) {
             return '';
         }
-        $value = trim(preg_replace('/\s+/u', ' ', (string) $value) ?? '');
+        $value = (string) $value;
+        // Plain-text props are rendered escaped by Blade. Seeded PNLCS
+        // content can carry inline HTML (<span>, <strong>) and entities;
+        // normalise to visible plain text so tags never render literally and
+        // entities are not double-encoded. Rich markup belongs to the html
+        // widget, which goes through sanitizeHtml() instead.
+        $value = html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $value = strip_tags($value);
+        $value = trim(preg_replace('/\s+/u', ' ', $value) ?? '');
 
         return mb_substr($value, 0, $max);
     }

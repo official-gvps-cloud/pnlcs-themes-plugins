@@ -43,13 +43,18 @@ final class Settings
 
     private const KEY_PAGE = 'page';
 
+    private const KEY_NAV_PROMO = 'nav_promo';
+
+    private const KEY_FOOTER = 'footer';
+
     private const KEY_LEGACY = 'legacy_v1_migrated';
 
     /** The one layout model. One navigation layout, chosen once. */
     public const LAYOUT_DEFAULTS = [
         'navigation' => 'sidebar',   // sidebar | topbar
         'side' => 'left',            // left | right (sidebar layout)
-        'rail' => true,              // sidebar can collapse to a rail
+        'mode' => 'full',            // full | rail | collapsed | dual (sidebar layout)
+        'rail' => true,              // sidebar can collapse to a rail (derived from mode; kept for back-compat)
         'density' => 'comfortable',  // comfortable | compact
         'condensed' => false,        // tighter vertical rhythm
         'sticky' => true,            // sidebar stays in view while scrolling
@@ -62,6 +67,44 @@ final class Settings
         'mark' => '',
         'tagline' => '',
         'logo' => '',
+    ];
+
+    /**
+     * The promotion card shown at the foot of the Hosting mega menu. The
+     * defaults reproduce the text the core nav partial hardcodes, so an
+     * install that never opens the editor looks unchanged.
+     */
+    public const NAV_PROMO_DEFAULTS = [
+        'enabled' => true,
+        'text' => 'Get 50% off your first hosting plan!',
+        'button_label' => 'Claim Now',
+        'button_url' => '/client/register',
+    ];
+
+    /**
+     * Footer manager defaults. Text/contact fields are override-only: an empty
+     * value means "fall through to the PNLCS homepage footer content, then the
+     * white-label settings, then the core default". The visibility toggles are
+     * explicit and default to showing everything, matching the core footer.
+     *
+     * @var array<string, mixed>
+     */
+    public const FOOTER_DEFAULTS = [
+        'description' => '',
+        'email' => '',
+        'support_email' => '',
+        'website' => '',
+        'url' => '',
+        'copyright' => '',
+        'show_domains' => true,
+        'show_hosting' => true,
+        'show_support' => true,
+        'show_github' => true,
+        'show_payments' => true,
+        // Selected payment badge ids; resolved against Catalog in footer()
+        // because constants cannot call Catalog::defaultPayments(). Empty
+        // array in a stored row means the admin explicitly chose none.
+        'payments' => [],
     ];
 
     /**
@@ -290,6 +333,153 @@ final class Settings
     }
 
     /**
+     * The Hosting mega-menu promotion card. Always returns all four keys with
+     * safe defaults so the theme partial can render without isset checks.
+     *
+     * @return array{enabled: bool, text: string, button_label: string, button_url: string}
+     */
+    public static function navPromo(): array
+    {
+        $raw = self::readJson(self::KEY_NAV_PROMO);
+        $stored = is_array($raw['nav_promo'] ?? null) ? $raw['nav_promo'] : null;
+
+        // No row yet (fresh install / never saved): ship the core's hardcoded
+        // promo copy so the menu looks unchanged. Once an admin saves the form,
+        // the row exists and explicit empty text/label means "hide the card".
+        if ($stored === null) {
+            return self::NAV_PROMO_DEFAULTS;
+        }
+
+        return self::sanitizeNavPromo($stored);
+    }
+
+    /**
+     * @param  array<string, mixed>  $promo
+     */
+    public static function saveNavPromo(array $promo): void
+    {
+        self::writeJson(self::KEY_NAV_PROMO, [
+            'schema' => self::SCHEMA,
+            'nav_promo' => self::sanitizeNavPromo($promo),
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $promo
+     * @return array{enabled: bool, text: string, button_label: string, button_url: string}
+     */
+    private static function sanitizeNavPromo(array $promo): array
+    {
+        $defaults = self::NAV_PROMO_DEFAULTS;
+
+        $text = is_scalar($promo['text'] ?? null) ? trim((string) $promo['text']) : '';
+        $label = is_scalar($promo['button_label'] ?? null) ? trim((string) $promo['button_label']) : '';
+        $url = is_scalar($promo['button_url'] ?? null) ? trim((string) $promo['button_url']) : '';
+
+        // An empty text or label hides the card regardless of the toggle.
+        $enabled = array_key_exists('enabled', $promo)
+            ? filter_var($promo['enabled'], FILTER_VALIDATE_BOOLEAN)
+            : $defaults['enabled'];
+
+        if ($url === '') {
+            $url = $defaults['button_url'];
+        }
+        // Same URL rule as page widgets: root-relative, anchor or http(s).
+        if (! str_starts_with($url, '/') && ! str_starts_with($url, '#')
+            && preg_match('#^https?://#i', $url) !== 1) {
+            $url = $defaults['button_url'];
+        }
+
+        // An empty text or label is an explicit "hide the card" for a stored
+        // row; the fresh-install defaults are supplied by navPromo().
+        return [
+            'enabled' => $enabled && $text !== '' && $label !== '',
+            'text' => mb_substr($text, 0, 160),
+            'button_label' => mb_substr($label, 0, 60),
+            'button_url' => mb_substr($url, 0, 500),
+        ];
+    }
+
+    /**
+     * Footer manager settings. Always returns every key with a safe default.
+     * Text/contact overrides are empty by default (meaning fall through to
+     * homepage footer content, white-label settings and core defaults); the
+     * column/element visibility toggles are explicit booleans defaulting on.
+     *
+     * @return array<string, mixed>
+     */
+    public static function footer(): array
+    {
+        $raw = self::readJson(self::KEY_FOOTER);
+        $stored = is_array($raw['footer'] ?? null) ? $raw['footer'] : [];
+
+        return self::sanitizeFooter($stored);
+    }
+
+    /**
+     * @param  array<string, mixed>  $footer
+     */
+    public static function saveFooter(array $footer): void
+    {
+        self::writeJson(self::KEY_FOOTER, [
+            'schema' => self::SCHEMA,
+            'footer' => self::sanitizeFooter($footer),
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $footer
+     * @return array<string, mixed>
+     */
+    private static function sanitizeFooter(array $footer): array
+    {
+        $d = self::FOOTER_DEFAULTS;
+
+        $text = static fn (string $key, int $max): string => is_scalar($footer[$key] ?? null)
+            ? mb_substr(trim((string) $footer[$key]), 0, $max)
+            : '';
+
+        $bool = static function (string $key) use ($footer, $d): bool {
+            if (! array_key_exists($key, $footer)) {
+                return (bool) $d[$key];
+            }
+
+            return filter_var($footer[$key], FILTER_VALIDATE_BOOLEAN);
+        };
+
+        $url = $text('url', 500);
+        if ($url !== '' && ! str_starts_with($url, '/') && ! str_starts_with($url, '#')
+            && preg_match('#^https?://#i', $url) !== 1) {
+            $url = '';
+        }
+
+        // Legacy footer rows (saved before badge selection existed) have no
+        // payments key: show the full default set. A posted form always passes
+        // the key (possibly [] when every box is unticked), which is respected
+        // as an explicit "show none".
+        if (array_key_exists('payments', $footer)) {
+            $payments = Catalog::sanitizePayments($footer['payments']);
+        } else {
+            $payments = Catalog::defaultPayments();
+        }
+
+        return [
+            'description' => $text('description', 400),
+            'email' => $text('email', 160),
+            'support_email' => $text('support_email', 160),
+            'website' => $text('website', 160),
+            'url' => $url,
+            'copyright' => $text('copyright', 200),
+            'show_domains' => $bool('show_domains'),
+            'show_hosting' => $bool('show_hosting'),
+            'show_support' => $bool('show_support'),
+            'show_github' => $bool('show_github'),
+            'show_payments' => $bool('show_payments'),
+            'payments' => $payments,
+        ];
+    }
+
+    /**
      * Per-page SEO overrides, keyed by page-family key.
      *
      * @return array<string, array{title: string, description: string, image: string}>
@@ -400,6 +590,8 @@ final class Settings
             'branding' => self::readJson(self::KEY_BRANDING),
             'seo' => self::readJson(self::KEY_SEO),
             'page' => self::readJson(self::KEY_PAGE),
+            'nav_promo' => self::readJson(self::KEY_NAV_PROMO),
+            'footer' => self::readJson(self::KEY_FOOTER),
         ];
     }
 
@@ -457,6 +649,18 @@ final class Settings
         }
         if (is_array($data['page'] ?? null)) {
             self::savePage($data['page']);
+        }
+        if (is_array($data['nav_promo'] ?? null)) {
+            $promo = $data['nav_promo']['nav_promo'] ?? $data['nav_promo'];
+            if (is_array($promo)) {
+                self::saveNavPromo($promo);
+            }
+        }
+        if (is_array($data['footer'] ?? null)) {
+            $footer = $data['footer']['footer'] ?? $data['footer'];
+            if (is_array($footer)) {
+                self::saveFooter($footer);
+            }
         }
 
         return true;
@@ -596,10 +800,28 @@ final class Settings
         $layout = self::LAYOUT_DEFAULTS;
         $layout['navigation'] = in_array($raw['navigation'] ?? '', ['sidebar', 'topbar'], true) ? $raw['navigation'] : 'sidebar';
         $layout['side'] = in_array($raw['side'] ?? '', ['left', 'right'], true) ? $raw['side'] : 'left';
-        $layout['rail'] = array_key_exists('rail', $raw) ? (bool) $raw['rail'] : true;
+
+        // Sidebar mode. New explicit `mode` wins; legacy installs only have the
+        // `rail` boolean, so map rail=off -> full (no collapse control),
+        // rail=on -> rail (collapsible, starts expanded). `collapsed` starts
+        // the visitor on the slim rail. `dual` is the icon rail plus a
+        // contextual second column (the old pre-1.0 dual sidebar).
+        $mode = $raw['mode'] ?? null;
+        if (! in_array($mode, ['full', 'rail', 'collapsed', 'dual'], true)) {
+            $legacyRail = array_key_exists('rail', $raw) ? (bool) $raw['rail'] : true;
+            $mode = $legacyRail ? 'rail' : 'full';
+        }
+        $layout['mode'] = $mode;
+        // Derived boolean consumed by the existing data-cz-rail / CSS contract:
+        // full = no rail behaviour; rail/collapsed/dual enable the slim rail.
+        $layout['rail'] = $mode !== 'full';
+
         $layout['density'] = in_array($raw['density'] ?? '', ['comfortable', 'compact'], true) ? $raw['density'] : 'comfortable';
         $layout['condensed'] = array_key_exists('condensed', $raw) ? (bool) $raw['condensed'] : false;
-        $layout['sticky'] = array_key_exists('sticky', $raw) ? (bool) $raw['sticky'] : true;
+        // Sticky sidebar is core Cloudzy behavior and no longer an admin toggle;
+        // force it on regardless of any previously-saved value. The key is kept
+        // in the schema for back-compat with old stored rows/exports.
+        $layout['sticky'] = true;
         $layout['footer'] = in_array($raw['footer'] ?? '', ['standard', 'minimal'], true) ? $raw['footer'] : 'standard';
         $layout['boxed'] = array_key_exists('boxed', $raw) ? (bool) $raw['boxed'] : false;
 
@@ -725,7 +947,8 @@ final class Settings
         $layout['navigation'] = 'sidebar';
         $layout['density'] = ($legacyLayout['density'] ?? null) === 'compact' ? 'compact' : 'comfortable';
         $layout['side'] = ($legacyLayout['position'] ?? null) === 'right' ? 'right' : 'left';
-        $layout['sticky'] = array_key_exists('sticky', $legacyLayout) ? (bool) $legacyLayout['sticky'] : true;
+        // Sticky is always-on core Cloudzy behavior (toggle removed).
+        $layout['sticky'] = true;
         $layout['footer'] = ($legacyLayout['footer'] ?? null) === 'minimal' ? 'minimal' : 'standard';
         $layout['boxed'] = ($legacyLayout['content_width'] ?? null) === 'boxed';
         $layout['condensed'] = ($legacyLayout['header'] ?? null) === 'minimal';

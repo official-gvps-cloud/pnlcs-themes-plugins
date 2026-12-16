@@ -30,10 +30,23 @@
 
     /* ── Rail collapse (sidebar layout) ─────────────────────────────────── */
 
+    // Dual mode is an icon rail + contextual column: the primary rail is
+    // always the slim icon rail (the context column carries the labels), so a
+    // stale expanded state or the collapse button must not widen it. Read
+    // live: the Style Builder preview can switch modes without a reload.
+    var isDualMode = function () { return root.getAttribute('data-cz-mode') === 'dual'; };
+    if (isDualMode()) {
+        root.setAttribute('data-cz-rail-state', 'collapsed');
+    }
     var collapsed = root.getAttribute('data-cz-rail-state') === 'collapsed';
 
     function syncRailButtons() {
         document.querySelectorAll('[data-cz-collapse]').forEach(function (button) {
+            if (isDualMode()) {
+                // No rail collapse in dual mode; hide the control entirely.
+                button.style.display = 'none';
+                return;
+            }
             button.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
             button.setAttribute('title', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
             button.setAttribute('aria-label', button.getAttribute('title'));
@@ -42,6 +55,7 @@
 
     document.querySelectorAll('[data-cz-collapse]').forEach(function (button) {
         button.addEventListener('click', function () {
+            if (isDualMode()) { return; }
             collapsed = !collapsed;
             root.setAttribute('data-cz-rail-state', collapsed ? 'collapsed' : 'expanded');
             if (collapsed) { writeCookie(COOKIE, 'collapsed'); } else { clearCookie(COOKIE); }
@@ -137,6 +151,7 @@
     document.querySelectorAll('[data-cz-dropdown]').forEach(function (trigger) {
         trigger.addEventListener('click', function (event) {
             event.preventDefault();
+            event.stopPropagation();
             var item = trigger.closest('.pn-nav-item');
             var wasOpen = item.classList.contains('open');
             closeAllDropdowns();
@@ -155,9 +170,12 @@
         });
     });
     document.addEventListener('click', function (event) {
-        if (!event.target.closest('.pn-nav-item') && !event.target.closest('.cz-navbar__item')) {
-            closeAllDropdowns();
+        // Clicks inside a dropdown trigger/menu are handled by their own
+        // stopPropagation listeners; only close for genuine outside presses.
+        if (event.target.closest('.pn-nav-item') || event.target.closest('.cz-navbar__item')) {
+            return;
         }
+        closeAllDropdowns();
     });
 
     /* ── Dark mode: server renders data-theme from the cookie; this keeps
@@ -194,6 +212,23 @@
             document.querySelectorAll('.cz-nav__group[open]').forEach(function (other) {
                 if (other !== group) { other.open = false; }
             });
+        });
+    });
+
+    /* ── Dual rail: group icons are links, not dead toggles ─────────────── */
+
+    // The icon-only rail never shows a group's submenu, so clicking its icon
+    // must go somewhere: navigate to the group's landing page (data-cz-href)
+    // instead of toggling a hidden <details>. The labeled drawer on small
+    // screens keeps the normal accordion behaviour.
+    document.querySelectorAll('.cz-nav__group').forEach(function (group) {
+        var summary = group.querySelector('summary');
+        var href = group.getAttribute('data-cz-href');
+        if (!summary || !href) { return; }
+        summary.addEventListener('click', function (event) {
+            if (!isDualMode() || !window.matchMedia('(min-width: 1024px)').matches) { return; }
+            event.preventDefault();
+            if (window.location.href.split('#')[0] !== href) { window.location.href = href; }
         });
     });
 

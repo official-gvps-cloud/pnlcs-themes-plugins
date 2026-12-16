@@ -35,8 +35,8 @@ Two packages for the PNLCS back office and two for its front end, all drop-in: e
 |---|---|:---:|---|
 | **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.0.0 |
 | **SSL Nav Visibility addon** | `modules/Addons/SslNavVisibility/` | `modules/Addons/SslNavVisibility` | 1.0.0 |
-| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.0.2 |
-| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.0.2 |
+| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.1.0 |
+| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.1.0 |
 | **Packaged installs** | `dist/*.zip` | - | per release |
 
 ## Requirements
@@ -88,10 +88,10 @@ Full guide: [`themes/cloudzy/README.md`](themes/cloudzy/README.md)
 ### Cloudzy Studio addon
 
 ```text
-dist/cloudzy-studio-1.0.2.zip  ->  modules/Addons/
+dist/cloudzy-studio-1.1.0.zip  ->  modules/Addons/
 ```
 
-The archive contains the top-level `CloudzyStudio/` folder. Activate **Cloudzy Studio** under Extensions; it adds the Style Builder, freeform homepage builder, brand fields and style library at `/admin/cloudzy`. While Cloudzy is the active theme, Appearance Colors / Homepage Builder / Dark Mode are replaced by Studio.
+The archive contains the top-level `CloudzyStudio/` folder. Activate **Cloudzy Studio** under Extensions; it adds the Style Builder, live drag-and-drop Website builder, Brand/white-label, Theme manager and style library at `/admin/cloudzy`. While Cloudzy is the active theme, Studio fully owns Setup → Appearance: the core Appearance routes and admin links are redirected into Studio; switching themes or deactivating Studio restores the core editor.
 
 Full guide: [`modules/Addons/CloudzyStudio/README.md`](modules/Addons/CloudzyStudio/README.md)
 
@@ -126,8 +126,9 @@ Full documentation: [`modules/Addons/SslNavVisibility/README.md`](modules/Addons
 
 - One client navigation layout (sidebar or topbar, left/right, collapsible rail, comfortable/compact density, condensed rhythm, standard/minimal footer, boxed content) and one design-token system: every colour, font, radius and shadow is generated from your brand.
 - The public homepage, legal and auth pages are restyled through the 56 theme tokens plus `website.css`, including the homepage sections PNLCS's own builder manages; Cloudzy adds four section types (features, media+text, steps, rich text).
-- Cloudzy Studio adds the admin screens: **Style** (Style Builder with live preview), **Website** (freeform homepage builder), **Brand** (name, mark, tagline, logo) and **Library** (saved styles, export/import, diagnostics, reset).
-- Everything is stored in PNLCS's `addon_settings` table; the addon owns no database tables. No core file is edited, and the theme keeps working if the addon is deactivated.
+- Cloudzy Studio adds the admin screens: **Style** (Style Builder with live preview and dark-mode toggle), **Website** (live drag-and-drop canvas homepage builder), **Brand** (identity plus white-label, logo and favicon), **Theme** (activate, upload, download, delete) and **Library** (saved styles, export/import, diagnostics, reset).
+- While Cloudzy and Cloudzy Studio are both active, Studio fully replaces PNLCS Appearance server-side (middleware intercepts the 17 core Appearance routes and the admin links are retargeted); no core file is edited, and the core editor returns untouched when Cloudzy is not the active theme or the addon is deactivated.
+- Everything is stored in PNLCS's `addon_settings` table; the addon owns no database tables, and the theme keeps working if the addon is deactivated.
 
 ## Repository layout
 

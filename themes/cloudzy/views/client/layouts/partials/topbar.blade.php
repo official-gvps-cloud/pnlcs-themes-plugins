@@ -50,7 +50,22 @@
         <a href="{{ url('/') }}" class="cz-topbar__action" title="{{ __('client.nav.home_site') }}" aria-label="{{ __('client.nav.home_site') }}">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>
         </a>
-        @if(! $isSidebarLayout)
+        <a href="{{ url('/client/cart') }}" class="cz-topbar__action cz-topbar__cart" title="Shopping Cart" aria-label="Shopping Cart">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h2.2l2.1 11.2a1.6 1.6 0 0 0 1.6 1.3h8.9a1.6 1.6 0 0 0 1.6-1.3L21 7H5.2"/></svg>
+        </a>
+        @if($darkModeEnabled ?? false)
+        {{-- The sidebar foot hides this on the icon rail; dual mode keeps the
+             rail icon-only, so the toggle sits beside Home/Cart there instead.
+             theme.js syncs every [data-cz-dark] button's icon and aria state. --}}
+        <button type="button" data-cz-dark class="cz-topbar__action cz-topbar__dark" aria-pressed="false" title="{{ __('client.toggle_dark_mode') }}" aria-label="{{ __('client.toggle_dark_mode') }}">
+            <svg data-cz-dark-icon="light" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true" style="display:none"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
+            <svg data-cz-dark-icon="dark" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M20.7 13.2A8.5 8.5 0 1 1 10.8 3.3a6.6 6.6 0 0 0 9.9 9.9z"/></svg>
+        </button>
+        @endif
+        {{-- Account / auth actions are shown in BOTH layouts: the sidebar foot
+             can collapse to a rail, and the topbar is always visible. The
+             dropdown JS (theme.js) binds [data-cz-dropdown] generically; the
+             .cz-topbar__actions .pn-* styles position the menu below-right. --}}
         @auth
         <div class="pn-nav-item">
             <button type="button" class="cz-topbar__action" data-cz-dropdown aria-haspopup="true" aria-expanded="false" style="gap:8px;">
@@ -72,6 +87,5 @@
         <a href="{{ route('client.login') }}" class="cz-topbar__action">{{ __('common.actions.login') }}</a>
         <a href="{{ route('client.register') }}" class="cz-topbar__action" style="background:var(--cz-primary);color:#fff;border-color:transparent;">{{ __('client.nav.get_started') }}</a>
         @endauth
-        @endif
     </div>
 </header>

@@ -157,6 +157,80 @@ html[data-cz-side="right"][data-cz-rail="on"][data-cz-rail-state="collapsed"] .c
 .cz-sidebar { grid-area: sidebar; }
 .cz-main { grid-area: main; min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
 
+/* ── Dual sidebar mode: icon/label rail + contextual section column ───────
+   The context partial only renders when layout.mode === 'dual'; the shell
+   carries data-cz-shell-mode. Three grid areas: sidebar | context | main. */
+:root { --cz-context-w: 236px; }
+.cz-context {
+    grid-area: context;
+    position: sticky;
+    top: var(--cz-impersonation-h, 0px);
+    height: calc(100vh - var(--cz-impersonation-h, 0px));
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 22px 14px 18px;
+    background: var(--cz-sidebar);
+    color: var(--cz-sidebar-ink);
+    border-right: 1px solid var(--cz-line);
+}
+html[data-cz-side="right"] .cz-context { border-right: 0; border-left: 1px solid var(--cz-line); }
+.cz-context__head { display: flex; flex-direction: column; gap: 3px; padding: 0 6px; }
+.cz-context__eyebrow {
+    font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--cz-muted);
+}
+.cz-context__title { margin: 0; font-size: 15px; font-weight: 800; color: var(--cz-heading); }
+.cz-context__group { display: flex; flex-direction: column; gap: 2px; }
+.cz-context__label {
+    padding: 8px 10px 4px; font-size: 10.5px; font-weight: 700; letter-spacing: .07em;
+    text-transform: uppercase; color: var(--cz-muted);
+}
+.cz-context__link {
+    display: block; padding: 8px 10px; border-radius: var(--cz-radius-sm, 8px);
+    color: var(--cz-sidebar-ink); font-size: 13px; font-weight: 500; text-decoration: none;
+    transition: background .12s ease, color .12s ease;
+}
+.cz-context__link:hover { background: var(--cz-primary-soft); color: var(--cz-primary-deep); }
+.cz-context__link.is-active {
+    background: var(--cz-primary-soft); color: var(--cz-primary-deep); font-weight: 700;
+    box-shadow: inset 2px 0 0 var(--cz-primary);
+}
+.cz-context__note {
+    margin-top: auto; padding: 12px; border-radius: var(--cz-radius, 10px);
+    background: var(--cz-card); border: 1px solid var(--cz-line);
+    font-size: 12px; color: var(--cz-muted); line-height: 1.5;
+}
+.cz-context__note strong { display: block; color: var(--cz-heading); font-size: 13px; margin-bottom: 3px; }
+.cz-context__note a { color: var(--cz-primary-deep); text-decoration: underline; }
+
+/* Dual mode: the PRIMARY column is a permanent icon rail; the context column
+   carries the section labels and links. The rail width (not the full sidebar
+   width) is used, and these selectors out-specify the collapsed-rail base grid
+   above so the three-column layout always wins. */
+html[data-cz-rail="on"][data-cz-mode="dual"] .cz-shell {
+    grid-template-columns: var(--cz-rail-w) var(--cz-context-w) minmax(0, 1fr);
+    grid-template-areas: "sidebar context main";
+}
+html[data-cz-side="right"][data-cz-rail="on"][data-cz-mode="dual"] .cz-shell {
+    grid-template-columns: minmax(0, 1fr) var(--cz-context-w) var(--cz-rail-w);
+    grid-template-areas: "main context sidebar";
+}
+@media (max-width: 1180px) {
+    html[data-cz-rail="on"][data-cz-mode="dual"] .cz-shell {
+        grid-template-columns: var(--cz-rail-w) minmax(0, 1fr);
+        grid-template-areas: "sidebar main";
+    }
+    .cz-context { display: none; }
+}
+@media (max-width: 1023px) {
+    /* On phones/tablets the sidebar is an off-canvas drawer (existing rules);
+       the contextual column is hidden to avoid a second fixed panel. */
+    .cz-shell[data-cz-shell-mode="dual"] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main"; }
+    .cz-context { display: none !important; }
+}
+
 .cz-sidebar {
     position: sticky;
     top: var(--cz-impersonation-h);
@@ -350,6 +424,8 @@ html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-nav__chev,
 html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-nav__sub,
 html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__user-name,
 html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__actions select,
+html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__actions .pn-lang-name,
+html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__actions .pn-chevron,
 html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__actions .dark-toggle { display: none; }
 html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-nav__link { justify-content: center; padding-inline: 0; }
 html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__user { justify-content: center; padding: 6px; }
@@ -359,31 +435,57 @@ html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__actions { j
         width: var(--cz-rail-w);
         box-shadow: none;
     }
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:hover,
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:focus-within {
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover,
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:focus-within {
         width: var(--cz-sidebar-w);
         box-shadow: var(--cz-shadow-lg);
     }
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:hover .cz-sidebar__brand-text,
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:focus-within .cz-sidebar__brand-text,
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:hover .cz-nav__label,
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:focus-within .cz-nav__label,
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:hover .cz-nav__chev,
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:hover .cz-sidebar__user-name,
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:hover .cz-sidebar__actions select,
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:hover .cz-sidebar__actions .dark-toggle { display: block; }
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:hover .cz-nav__sub,
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:focus-within .cz-nav__sub { display: flex; }
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:hover .cz-nav__link,
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:focus-within .cz-nav__link {
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-sidebar__brand-text,
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:focus-within .cz-sidebar__brand-text,
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-nav__label,
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:focus-within .cz-nav__label,
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-nav__chev,
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-sidebar__user-name,
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-sidebar__actions select,
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-sidebar__actions .pn-lang-name,
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-sidebar__actions .pn-chevron,
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-sidebar__actions .dark-toggle { display: block; }
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-nav__sub,
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:focus-within .cz-nav__sub { display: flex; }
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-nav__link,
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:focus-within .cz-nav__link {
         justify-content: flex-start;
         padding-inline: 10px;
     }
 }
 
+/* Dual mode is excluded from the collapsed-rail hover/focus expansion above:
+   the primary rail is icon-only by design (the context column carries the
+   labels), so it never widens or reveals labels on hover. */
+@media (min-width: 1024px) {
+    /* The foot's language/currency dropdowns cannot fit inside the permanent
+       84px rail (and .cz-sidebar clips overflow), so anchor them beside it. */
+    html[data-cz-mode="dual"] .cz-sidebar__actions .pn-dropdown {
+        position: fixed;
+        top: auto;
+        bottom: 16px;
+        left: calc(var(--cz-rail-w) + 14px) !important;
+        right: auto !important;
+    }
+    html[data-cz-mode="dual"][data-cz-side="right"] .cz-sidebar__actions .pn-dropdown {
+        left: auto !important;
+        right: calc(var(--cz-rail-w) + 14px) !important;
+    }
+}
+
 /* Sticky behaviour and content column */
 html[data-cz-sticky="0"] .cz-sidebar { position: static; height: auto; min-height: 100vh; }
-.cz-content { flex: 1; }
+/* .cz-content is a flex ITEM of the .cz-main column (flex:1 fills the height),
+   but it must ALSO be a flex CONTAINER for its own children. Without this,
+   margin-top:auto on .pn-footer is a no-op in block layout and the footer
+   floats mid-page with empty space below on short content. */
+.cz-content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cz-content > .pn-main { flex: 1 0 auto; min-width: 0; }
 .cz-content .pn-main {
     max-width: none;
     margin: 0;
@@ -396,6 +498,7 @@ html[data-cz-boxed="1"] .cz-content .pn-main {
 }
 .cz-content .pn-footer {
     margin-top: auto;
+    flex-shrink: 0;
     background: var(--cz-footer-bg);
     border-top: 1px solid var(--cz-line);
     color: var(--cz-muted);
@@ -458,6 +561,10 @@ html[data-cz-condensed="1"] body.cz-client { font-size: 15px; }
     transition: color .12s ease, border-color .12s ease;
 }
 .cz-topbar__action:hover { color: var(--cz-primary-deep); border-color: var(--cz-primary); }
+/* The sidebar foot hides the dark toggle on the icon rail; dual mode keeps the
+   rail icon-only forever, so the topbar carries the toggle there instead. */
+.cz-topbar__dark { display: none; }
+html[data-cz-mode="dual"] .cz-topbar__dark { display: inline-flex; }
 .cz-menu-btn { display: none; }
 html[data-cz-rail="off"] .cz-collapse-btn { display: none; }
 .cz-topbar__crumbs { display: flex; gap: 6px; font-size: 12px; color: var(--cz-muted); }
@@ -484,6 +591,68 @@ html[data-cz-rail="off"] .cz-collapse-btn { display: none; }
     font-weight: 700;
     font-size: 12px;
 }
+
+/* Account dropdown in the topbar actions (both nav layouts). The generic
+   .pn-dropdown styles are otherwise scoped to the sidebar/navbar action
+   containers; here the menu opens downward, right-aligned. */
+.cz-topbar__actions .pn-nav-item { position: relative; }
+.cz-topbar__actions .pn-dropdown {
+    display: none;
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    left: auto;
+    min-width: 190px;
+    padding: 6px;
+    background: var(--cz-card);
+    border: 1px solid var(--cz-line);
+    border-radius: var(--cz-radius);
+    box-shadow: var(--cz-shadow-lg);
+    z-index: 60;
+}
+/* Invisible bridge across the 8px gap between trigger and menu so moving the
+   pointer down never leaves the hover box and closes the dropdown. */
+.cz-topbar__actions .pn-dropdown::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -10px;
+    height: 10px;
+}
+/* Open state is driven by click (.open) or keyboard focus. Hover keeps an
+   already-open menu reachable but does not independently toggle, avoiding
+   the open/close fight that made the menu flicker. */
+.cz-topbar__actions .pn-nav-item.open .pn-dropdown,
+.cz-topbar__actions .pn-nav-item:focus-within .pn-dropdown { display: block; }
+@media (hover: hover) {
+    .cz-topbar__actions .pn-nav-item.open:hover .pn-dropdown,
+    .cz-topbar__actions .pn-nav-item:hover:focus-within .pn-dropdown { display: block; }
+}
+.cz-topbar__actions .pn-dropdown a,
+.cz-topbar__actions .pn-dropdown button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    background: none;
+    border-radius: var(--cz-radius-sm);
+    color: var(--cz-ink);
+    text-decoration: none;
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+.cz-topbar__actions .pn-dropdown a:hover,
+.cz-topbar__actions .pn-dropdown button:hover {
+    background: var(--cz-primary-soft);
+    color: var(--cz-primary-deep);
+}
+.cz-topbar__actions .pn-dropdown .sep { height: 1px; margin: 5px 4px; background: var(--cz-line); }
+.cz-topbar__actions .pn-dropdown form { margin: 0; }
 
 /* Topbar layout (navigation = topbar) */
 html[data-cz-nav="topbar"] .cz-page { min-height: 100vh; display: flex; flex-direction: column; }
@@ -666,6 +835,32 @@ body.cz-client {
     margin: 0;
 }
 .cz-client .pn-page-subtitle { color: var(--cz-muted); font-size: 13.5px; margin: 4px 0 0; }
+
+/* ── Aside-grid pages (ticket create, contact, password) ─────────────────
+   PNLCS 1.37 prints the side column as a SIBLING after .pn-aside-grid on some
+   pages (verified: ticket create's "Before You Submit" card is a direct child
+   of .pn-main, outside the grid), so it stacked below the form instead of
+   sitting beside it. When that pattern is present, lay .pn-main out as the
+   two-column grid itself. :has() is modern-browser only; without it the page
+   keeps core's stacked layout, so this is purely an enhancement. */
+@media (min-width: 901px) {
+    .pn-main:has(> .pn-aside-grid + div) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+        grid-template-areas:
+            "back   back"
+            "header header"
+            "main   aside";
+        column-gap: 32px;
+        align-items: start;
+    }
+    .pn-main:has(> .pn-aside-grid + div) > .pn-back { grid-area: back; }
+    .pn-main:has(> .pn-aside-grid + div) > .pn-page-header { grid-area: header; }
+    .pn-main:has(> .pn-aside-grid + div) > .pn-aside-grid { grid-area: main; display: block; min-width: 0; }
+    .pn-main:has(> .pn-aside-grid + div) > .pn-aside-grid + div { grid-area: aside; min-width: 0; }
+    /* Snug the first aside card under the header baseline. */
+    .pn-main:has(> .pn-aside-grid + div) > .pn-aside-grid + div > .pn-card:first-child { margin-top: 0; }
+}
 
 .cz-client .btn, .cz-client button.btn, .cz-client a.btn {
     display: inline-flex;
@@ -860,17 +1055,216 @@ html[data-theme="dark"]:not([data-cz-styled="1"]) {
     --theme-overlay-bg: rgba(2, 6, 23, 0.65);
 }
 
-/* ─── 5 · Standalone auth pages (PNLCS renders them itself) ───────────── */
+/* ─── 5 · Standalone auth pages (PNLCS renders them itself) ─────────────
+   Login / register / forgot / reset / 2fa / verify are core views with
+   hardcoded light hex styles and NO .cz-client body class. Cloudzy injects
+   theme tokens under :root (light) and html[data-theme="dark"] (dark), so the
+   var()-based rules below adapt to BOTH schemes from one block. The
+   html[data-cz-auth="1"] body prefix (specificity 0,1,1) overrides core's single-class
+   selectors; the client portal and public homepage never match it. ───────── */
 
-body:not(.cz-client) { background: var(--theme-body-bg, #f5f7f9); color: var(--theme-text-color, #171f2b); }
-.login-box, .register-box {
+html[data-theme="dark"][data-cz-auth="1"] body { color-scheme: dark; }
+
+html[data-cz-auth="1"] body {
+    /* Bare core variables some inline styles reference (var(--muted), etc.). */
+    --text: var(--theme-text-color, #171f2b);
+    --card: var(--theme-card-bg, #ffffff);
+    --border: var(--theme-border-color, #e0e4eb);
+    --muted: var(--theme-muted-color, #5a687c);
+    --primary: var(--theme-primary, #2062c4);
+    --accent: var(--theme-accent, #f59e0b);
+
+    color-scheme: light;
+    color: var(--theme-text-color, #171f2b);
+    background-color: var(--theme-body-bg, #f5f7f9);
+    /* Eye-catching branded aurora backdrop; color-mix keeps it subtle and it
+       darkens automatically with the scheme tokens. The card stays solid, so
+       text contrast is never affected. */
+    background-image:
+        radial-gradient(52rem 34rem at 12% -8%, color-mix(in srgb, var(--theme-primary, #2062c4) 16%, transparent), transparent 60%),
+        radial-gradient(46rem 32rem at 108% 8%, color-mix(in srgb, var(--theme-accent, #f59e0b) 14%, transparent), transparent 58%),
+        radial-gradient(40rem 40rem at 50% 118%, color-mix(in srgb, var(--theme-primary, #2062c4) 10%, transparent), transparent 62%);
+    background-attachment: fixed;
+}
+
+/* Wrappers + the actual card (core wraps .card in .login-box/.register-box and
+   forgot/reset/2fa use a bare body > .card). */
+html[data-cz-auth="1"] body .login-box,
+html[data-cz-auth="1"] body .register-box { max-width: 480px; width: 100%; }
+html[data-cz-auth="1"] body .login-box .card,
+html[data-cz-auth="1"] body .register-box .card,
+html[data-cz-auth="1"] body > .card {
     background: var(--theme-card-bg, #ffffff);
+    color: var(--theme-text-color, #171f2b);
     border: 1px solid var(--theme-border-color, #e0e4eb);
     border-radius: var(--theme-radius-lg, 18px);
-    box-shadow: var(--theme-shadow-lg, 0 12px 72px rgba(10, 12, 14, 0.128));
+    box-shadow: var(--theme-shadow-lg, 0 24px 70px rgba(10, 12, 14, 0.18));
+    overflow: hidden;
 }
-.login-box a, .register-box a { color: var(--theme-primary, #2062c4); }
-body > .card, body > .card-body { background: var(--theme-card-bg, #ffffff); color: var(--theme-text-color, #171f2b); border-color: var(--theme-border-color, #e0e4eb); }
+html[data-cz-auth="1"] body .card-body {
+    background: transparent;
+    color: var(--theme-text-color, #171f2b);
+}
+
+/* Brand / logo heading */
+html[data-cz-auth="1"] body .login-logo h1,
+html[data-cz-auth="1"] body .register-logo h1 { color: var(--theme-primary, #2062c4); }
+html[data-cz-auth="1"] body .login-logo p,
+html[data-cz-auth="1"] body .register-logo p { color: var(--theme-muted-color, #5a687c); }
+
+/* All readable text: labels, agreement/checkbox spans, notes, links row. */
+html[data-cz-auth="1"] body .form-label,
+html[data-cz-auth="1"] body label,
+html[data-cz-auth="1"] body label span,
+html[data-cz-auth="1"] body .login-link,
+html[data-cz-auth="1"] body .field-note,
+html[data-cz-auth="1"] body .form-check-label,
+html[data-cz-auth="1"] body .card-body,
+html[data-cz-auth="1"] body .card-body p {
+    color: var(--theme-text-color, #171f2b);
+}
+html[data-cz-auth="1"] body .field-note,
+html[data-cz-auth="1"] body .login-link,
+html[data-cz-auth="1"] body label span[style*="--muted"],
+html[data-cz-auth="1"] body .text-muted { color: var(--theme-muted-color, #5a687c) !important; }
+html[data-cz-auth="1"] body .login-box a,
+html[data-cz-auth="1"] body .register-box a,
+html[data-cz-auth="1"] body .card a { color: var(--theme-primary, #2062c4); }
+
+/* Inputs, selects, textareas — including the country <select> and its options. */
+html[data-cz-auth="1"] body .form-control,
+html[data-cz-auth="1"] body input[type="text"],
+html[data-cz-auth="1"] body input[type="email"],
+html[data-cz-auth="1"] body input[type="password"],
+html[data-cz-auth="1"] body input[type="tel"],
+html[data-cz-auth="1"] body input[type="number"],
+html[data-cz-auth="1"] body select,
+html[data-cz-auth="1"] body textarea {
+    background: var(--theme-input-bg, #ffffff);
+    color: var(--theme-text-color, #171f2b);
+    border: 1px solid var(--theme-input-border, #d3dae4);
+    border-radius: var(--theme-radius-sm, 6px);
+}
+html[data-cz-auth="1"] body .form-control::placeholder,
+html[data-cz-auth="1"] body input::placeholder,
+html[data-cz-auth="1"] body textarea::placeholder { color: var(--theme-muted-color, #929caa); }
+html[data-cz-auth="1"] body select option,
+html[data-cz-auth="1"] body select optgroup {
+    background: var(--theme-card-bg, #ffffff);
+    color: var(--theme-text-color, #171f2b);
+}
+html[data-cz-auth="1"] body .form-control:focus,
+html[data-cz-auth="1"] body input:focus,
+html[data-cz-auth="1"] body select:focus,
+html[data-cz-auth="1"] body textarea:focus {
+    border-color: var(--theme-primary, #2062c4);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--theme-primary, #2062c4) 22%, transparent);
+    outline: none;
+}
+html[data-cz-auth="1"] body input[type="checkbox"],
+html[data-cz-auth="1"] body input[type="radio"] { accent-color: var(--theme-primary, #2062c4); }
+
+/* Primary action: brand blue with white text (core's amber accent has weak
+   white-on-amber contrast); hover uses the dark primary token. */
+html[data-cz-auth="1"] body .btn-primary,
+html[data-cz-auth="1"] body button[type="submit"].btn,
+html[data-cz-auth="1"] body .login-box .btn-primary,
+html[data-cz-auth="1"] body .register-box .btn-primary {
+    background: var(--theme-primary, #2062c4) !important;
+    border-color: var(--theme-primary-dark, #154284) !important;
+    color: #fff !important;
+    font-weight: 700;
+}
+html[data-cz-auth="1"] body .btn-primary:hover,
+html[data-cz-auth="1"] body button[type="submit"].btn:hover {
+    background: var(--theme-primary-dark, #154284) !important;
+    border-color: var(--theme-primary-dark, #154284) !important;
+    color: #fff !important;
+}
+
+/* Alerts keep their semantic light-red surface but ensure readable text. */
+html[data-cz-auth="1"] body .alert { color: #7a2823; }
+html[data-theme="dark"][data-cz-auth="1"] body .alert {
+    background: rgba(220, 38, 38, .14);
+    border-color: rgba(220, 38, 38, .4);
+    color: #fca5a5;
+}
+
+/* Dark scheme: core hardcodes body/card/input hex; the var()-based rules above
+   already switch via the injected dark token block, but core's body element
+   background and a few inline surfaces need an explicit nudge. */
+html[data-theme="dark"][data-cz-auth="1"] body {
+    background-color: var(--theme-body-bg, #0d1117);
+    color: var(--theme-text-color, #e1e5ea);
+}
+html[data-theme="dark"][data-cz-auth="1"] body .card,
+html[data-theme="dark"][data-cz-auth="1"] body .card-body {
+    background: var(--theme-card-bg, #151b23);
+    border-color: var(--theme-border-color, #2b313b);
+}
+
+/* ── Auth contrast enforcement (both schemes) ────────────────────────────
+   Core auth views are light-only with hardcoded hex, while Cloudzy's injected
+   token block flips --theme-text-color / --theme-body-bg near-white and dark
+   under html[data-theme="dark"]. That produced a dark page + white card with
+   near-white agreement text. The standalone auth canvas is therefore pinned to
+   a single LIGHT, high-contrast branded surface in BOTH schemes. Constants (not
+   the scheme-flipping vars) guarantee contrast; !important beats core's inline
+   <style> and the dark token overrides above. Scoped to data-cz-auth so the
+   public homepage and client portal are never affected. */
+html[data-cz-auth="1"] body,
+html[data-theme="dark"][data-cz-auth="1"] body {
+    color-scheme: light !important;
+    background-color: #f5f7f9 !important;
+    color: #171f2b !important;
+}
+html[data-cz-auth="1"] body .login-box .card,
+html[data-cz-auth="1"] body .register-box .card,
+html[data-cz-auth="1"] body > .card,
+html[data-theme="dark"][data-cz-auth="1"] body .card,
+html[data-theme="dark"][data-cz-auth="1"] body .card-body {
+    background: #ffffff !important;
+    color: #171f2b !important;
+    border-color: #e0e4eb !important;
+}
+html[data-cz-auth="1"] body .form-label,
+html[data-cz-auth="1"] body label,
+html[data-cz-auth="1"] body label span,
+html[data-cz-auth="1"] body .login-link,
+html[data-cz-auth="1"] body .field-note,
+html[data-cz-auth="1"] body .form-check-label,
+html[data-cz-auth="1"] body .card-body,
+html[data-cz-auth="1"] body .card-body p {
+    color: #171f2b !important;
+}
+html[data-cz-auth="1"] body .field-note,
+html[data-cz-auth="1"] body .login-link,
+html[data-cz-auth="1"] body .text-muted,
+html[data-cz-auth="1"] body label span[style*="--muted"] {
+    color: #5a687c !important;
+}
+html[data-cz-auth="1"] body .form-control,
+html[data-cz-auth="1"] body input[type="text"],
+html[data-cz-auth="1"] body input[type="email"],
+html[data-cz-auth="1"] body input[type="password"],
+html[data-cz-auth="1"] body input[type="tel"],
+html[data-cz-auth="1"] body input[type="number"],
+html[data-cz-auth="1"] body select,
+html[data-cz-auth="1"] body textarea {
+    background: #ffffff !important;
+    color: #171f2b !important;
+    border-color: #d3dae4 !important;
+}
+html[data-cz-auth="1"] body .form-control::placeholder,
+html[data-cz-auth="1"] body input::placeholder,
+html[data-cz-auth="1"] body textarea::placeholder { color: #929caa !important; }
+html[data-cz-auth="1"] body select option,
+html[data-cz-auth="1"] body select optgroup { background: #ffffff !important; color: #171f2b !important; }
+html[data-theme="dark"][data-cz-auth="1"] body .alert {
+    background: #f2dede !important;
+    border-color: #ebccd1 !important;
+    color: #a94442 !important;
+}
 
 /* ─── 6 · Responsive and utilities ────────────────────────────────────── */
 
