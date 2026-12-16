@@ -3,7 +3,8 @@
      website.css — every colour from the theme tokens, so the Style Builder
      drives the public site — plus the small behaviour scripts the old
      stylesheet carried (nav mobile menu, scrolled state, FAQ accordion). --}}
-<link rel="stylesheet" href="{{ ($activeThemeAssets ?? '').'/css/website.css' }}?v=1.1.5">
+<link rel="stylesheet" href="{{ ($activeThemeAssets ?? '').'/css/website.css' }}?v=1.2.0">
+<script src="{{ ($activeThemeAssets ?? '').'/js/website-motion.js' }}?v=1.2.0" defer></script>
 <script>
 (function () {
     'use strict';

@@ -2,19 +2,23 @@
  * Cloudzy Studio — Website builder (parent admin page).
  *
  * The editor is a three-pane builder:
- *   left    widget palette + structure outline,
+ *   left    tabbed panel: widget palette / section presets / layers outline,
  *   center  a live iframe canvas rendering the REAL page document in edit mode,
- *   right   inspector for the selected section / column / widget.
+ *   right   inspector for the selected section / column / widget, with a
+ *           Content tab (structure + widget fields) and a Style tab
+ *           (curated presets + a collapsible Advanced section).
  *
  * The document is the single source of truth here. Structural changes are
  * posted to the draft endpoint, which returns a session-bound preview token;
- * the canvas iframe renders that draft server-side. Inline text edits update
- * the document without a reload (the iframe DOM already matches). Explicit
- * Save publishes to addon_settings; Reset / Re-seed work as before.
+ * the canvas iframe renders that draft server-side. Inline text edits and
+ * style tweaks update the document without a reload (the iframe DOM already
+ * matches for text; style overrides are pushed live as custom properties).
+ * Explicit Save publishes to addon_settings; Reset / Re-seed work as before.
  *
  * Document shape:
  *   { schema, sections: [{ id, layout, padding, background, anchor, class,
- *                          columns: [{ width, widgets: [{ id, type, props }] }] }] }
+ *                          style, columns: [{ width, widgets: [
+ *                          { id, type, props, style }] }] }] }
  */
 (function () {
     'use strict';
@@ -34,18 +38,41 @@
     var inspectorTitle = root.querySelector('[data-cz-inspector-title]');
     var inspectorHint = root.querySelector('[data-cz-inspector-hint]');
     var inspectorFields = root.querySelector('[data-cz-inspector-fields]');
+    var inspectorBreadcrumb = root.querySelector('[data-cz-inspector-breadcrumb]');
     var statusEl = root.querySelector('[data-cz-page-status]');
+    var statusPill = root.querySelector('[data-cz-status-pill]');
+    var toastEl = root.querySelector('[data-cz-toast]');
     var errorEl = root.querySelector('[data-cz-page-error]');
     var canvasFrame = root.querySelector('[data-cz-canvas-frame]');
     var canvasWrap = root.querySelector('[data-cz-canvas-wrap]');
 
     var LAYOUT_COLUMNS = { full: 1, half: 2, thirds: 3, quarters: 4 };
     var LAYOUT_SPANS = { full: [12], half: [6, 6], thirds: [4, 4, 4], quarters: [3, 3, 3, 3] };
-    var WIDGET_LABELS = {
-        heading: 'Heading', text: 'Text', button: 'Button', image: 'Image', spacer: 'Spacer',
-        hero: 'Hero', features: 'Features', steps: 'Steps', faq: 'FAQ', cta: 'Call to action',
-        'domain-search': 'Domain search', 'hosting-plans': 'Hosting plans', html: 'HTML',
-    };
+    var sectionPresets = {};
+    try {
+        var presetNode = document.getElementById('cza-section-presets');
+        sectionPresets = presetNode ? JSON.parse(presetNode.textContent) : {};
+    } catch (e) { sectionPresets = {}; }
+
+    var pageTemplates = {};
+    try {
+        var templateNode = document.getElementById('cza-page-templates');
+        pageTemplates = templateNode ? JSON.parse(templateNode.textContent) : {};
+    } catch (e) { pageTemplates = {}; }
+
+    // Widget registry from the server: label, icon, fields, items, variants.
+    var widgetRegistry = {};
+    try {
+        var registryNode = document.getElementById('cza-widget-registry');
+        widgetRegistry = registryNode ? JSON.parse(registryNode.textContent) : {};
+    } catch (e) { widgetRegistry = {}; }
+
+    // Labels come from the registry, so this must run after it is loaded.
+    var WIDGET_LABELS = {};
+    Object.keys(widgetRegistry).forEach(function (type) { WIDGET_LABELS[type] = widgetRegistry[type].label; });
+
+    var motionOptions = [['none', 'None'], ['fade', 'Fade'], ['rise', 'Rise'], ['zoom', 'Zoom'], ['slide-left', 'Slide left'], ['slide-right', 'Slide right'], ['stagger', 'Stagger']];
+    var decorOptions = [['none', 'None'], ['contour', 'Contour rings'], ['orbs', 'Soft orbs'], ['grid', 'Hairline grid'], ['glow', 'Brand glow'], ['noise', 'Subtle noise']];
 
     function uid(prefix) { return (prefix || 'id') + '-' + Math.random().toString(36).slice(2, 9); }
 
@@ -61,14 +88,19 @@
     }
 
     var doc = parseDocument();
-    var savedJson = JSON.stringify(doc);
+    var savedJson = snapshot();
     var selected = null; // { kind: 'section'|'column'|'widget', sectionId, columnId?, widgetId? }
+    var inspectorTab = 'content';
     var draftToken = null;
     var canvasReady = false;
     var reloadTimer = null;
-    var history = [JSON.stringify(doc)];
+    var draftTimer = null;
+    var history = [snapshot()];
     var historyIndex = 0;
-    var inlineEditSession = null;
+    var coalesceKey = null;
+    var coalesceTimer = null;
+    var toastTimer = null;
+    var previewMode = false;
 
     /* ── small helpers ─────────────────────────────────────────────────── */
 
@@ -81,11 +113,35 @@
 
     function setStatus(text) { if (statusEl) { statusEl.textContent = text; } }
 
-    function isDirty() { return JSON.stringify(doc) !== savedJson; }
+    function isDirty() { return snapshot() !== savedJson; }
+
+    // The server stores an empty style as [] (PHP array) while this editor
+    // works with {} objects; both mean "no overrides", so the comparison
+    // drops empty style entries to keep the dirty state honest.
+    function snapshot() {
+        return JSON.stringify(doc, function (key, value) {
+            if (key === 'style' && value && typeof value === 'object' && Object.keys(value).length === 0) { return undefined; }
+            return value;
+        });
+    }
 
     function markDirty() {
-        setStatus(isDirty() ? 'Unsaved changes — Save to publish.' : 'All changes saved.');
+        var dirty = isDirty();
+        setStatus(dirty ? 'Unsaved changes' : 'All changes saved');
+        if (statusPill) {
+            statusPill.textContent = dirty ? 'Unsaved changes' : 'All changes saved';
+            statusPill.classList.toggle('is-warn', dirty);
+            statusPill.classList.toggle('is-ok', !dirty);
+        }
         updateUndoButtons();
+    }
+
+    function toast(message, kind) {
+        if (!toastEl) { return; }
+        toastEl.textContent = message;
+        toastEl.className = 'cza-toast is-on' + (kind === 'error' ? ' cza-toast--error' : '');
+        if (toastTimer) { clearTimeout(toastTimer); }
+        toastTimer = setTimeout(function () { toastEl.classList.remove('is-on'); }, 3200);
     }
 
     function ensureColumns(section) {
@@ -105,29 +161,26 @@
     }
 
     function defaultProps(type) {
-        switch (type) {
-            case 'heading': return { text: 'Heading', level: '2', align: 'left' };
-            case 'text': return { text: 'Write something…', align: 'left' };
-            case 'button': return { label: 'Learn more', url: '#', style: 'primary', align: 'left' };
-            case 'image': return { src: '', alt: '' };
-            case 'spacer': return { size: 'md' };
-            case 'hero': return { title: 'Your hosting, simplified', subtitle: '', button_label: 'Get started', button_url: '/client/register', align: 'center' };
-            case 'features': return { title: 'Everything included', subtitle: '', items: [{ icon: 'ri-check-line', title: 'Feature', desc: '' }] };
-            case 'steps': return { title: 'Get started', items: [{ title: 'Step one', desc: '' }] };
-            case 'faq': return { title: 'FAQ', items: [{ question: 'Question?', answer: 'Answer.' }] };
-            case 'cta': return { title: 'Ready to start?', subtitle: '', button_label: 'Sign up', button_url: '/client/register' };
-            case 'domain-search': return { title: 'Find your domain', subtitle: '' };
-            case 'hosting-plans': return { title: 'Hosting plans', subtitle: '' };
-            case 'html': return { html: '<p></p>' };
-            default: return {};
+        var def = widgetRegistry[type];
+        if (!def) { return {}; }
+        var props = {};
+        (def.fields || []).forEach(function (f) {
+            props[f.key] = f.default !== undefined ? f.default : (f.type === 'select' && f.options && f.options.length ? f.options[0][0] : '');
+        });
+        if (def.variants && def.variants.length) { props.variant = def.variants[0]; }
+        if (def.items) {
+            var blank = {};
+            def.items.keys.forEach(function (k) { blank[k] = ''; });
+            props.items = [blank];
         }
+        return props;
     }
 
     function newSection() {
-        return { id: uid('sec'), layout: 'full', padding: 'lg', background: 'default', anchor: '', class: '', columns: [{ width: 12, widgets: [] }] };
+        return { id: uid('sec'), layout: 'full', padding: 'lg', background: 'default', anchor: '', class: '', style: {}, columns: [{ width: 12, widgets: [] }] };
     }
 
-    function newWidget(type) { return { id: uid('w'), type: type, props: defaultProps(type) }; }
+    function newWidget(type) { return { id: uid('w'), type: type, props: defaultProps(type), style: {} }; }
 
     function colIndexFromId(columnId, section) {
         if (!columnId) { return 0; }
@@ -171,7 +224,7 @@
     /* ── history ───────────────────────────────────────────────────────── */
 
     function pushHistory() {
-        var snap = JSON.stringify(doc);
+        var snap = snapshot();
         if (history[historyIndex] === snap) { return; }
         history = history.slice(0, historyIndex + 1);
         history.push(snap);
@@ -180,8 +233,17 @@
         updateUndoButtons();
     }
 
+    // Rapid typing in one control collapses into a single history entry.
+    function coalescedHistory(key) {
+        if (coalesceKey !== key) {
+            pushHistory();
+            coalesceKey = key;
+        }
+        if (coalesceTimer) { clearTimeout(coalesceTimer); }
+        coalesceTimer = setTimeout(function () { coalesceKey = null; coalesceTimer = null; }, 700);
+    }
+
     function restoreFromHistory() {
-        doc = parseDocument(); // reset guard
         doc = JSON.parse(history[historyIndex]);
         selected = null;
         renderAll();
@@ -206,6 +268,16 @@
         var r = root.querySelector('[data-cz-redo]');
         if (u) { u.disabled = historyIndex <= 0; }
         if (r) { r.disabled = historyIndex >= history.length - 1; }
+    }
+
+    /* ── mutation helpers ─────────────────────────────────────────────── */
+
+    function mutate(fn, opts) {
+        fn();
+        pushHistory();
+        renderAll();
+        markDirty();
+        if (!(opts && opts.noReload)) { reloadCanvas(); }
     }
 
     /* ── outline (left structure tree) ─────────────────────────────────── */
@@ -284,7 +356,66 @@
         });
     }
 
-    /* ── inspector (right panel) ───────────────────────────────────────── */
+    /* ── selection, breadcrumb, inspector tabs ─────────────────────────── */
+
+    function selectOnCanvas(sel, opts) {
+        selected = sel;
+        if (!sel) { inspectorTab = 'content'; }
+        renderAll();
+        if (!(opts && opts.fromCanvas)) {
+            postToCanvas({ type: 'select', kind: sel ? sel.kind : 'none', id: sel ? (sel.widgetId || sel.columnId || sel.sectionId) : '' });
+        }
+    }
+
+    function clearSelection() { selectOnCanvas(null); }
+
+    function breadcrumbParts() {
+        if (!selected) { return []; }
+        var parts = [];
+        var found = findSection(selected.sectionId);
+        if (found) { parts.push({ label: 'Section ' + (found.index + 1), sel: { kind: 'section', sectionId: selected.sectionId } }); }
+        if (selected.columnId) {
+            var col = findColumnLocation(selected.sectionId, selected.columnId);
+            if (col) { parts.push({ label: 'Column ' + (col.c + 1), sel: { kind: 'column', sectionId: selected.sectionId, columnId: selected.columnId } }); }
+        }
+        if (selected.widgetId) {
+            var wl = findWidgetLocation(selected.widgetId);
+            if (wl) { parts.push({ label: WIDGET_LABELS[wl.widget.type] || wl.widget.type, sel: { kind: 'widget', sectionId: selected.sectionId, columnId: selected.columnId, widgetId: selected.widgetId } }); }
+        }
+        return parts;
+    }
+
+    function renderBreadcrumb() {
+        if (!inspectorBreadcrumb) { return; }
+        inspectorBreadcrumb.innerHTML = '';
+        var parts = breadcrumbParts();
+        if (!parts.length) { inspectorBreadcrumb.hidden = true; return; }
+        inspectorBreadcrumb.hidden = false;
+        parts.forEach(function (part, i) {
+            if (i > 0) {
+                var sep = document.createElement('span');
+                sep.className = 'cza-breadcrumb__sep';
+                sep.textContent = '›';
+                inspectorBreadcrumb.appendChild(sep);
+            }
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'cza-breadcrumb__item';
+            btn.textContent = part.label;
+            btn.addEventListener('click', function () { selectOnCanvas(part.sel); });
+            inspectorBreadcrumb.appendChild(btn);
+        });
+    }
+
+    function setInspectorTab(tab) {
+        inspectorTab = tab === 'style' ? 'style' : 'content';
+        root.querySelectorAll('[data-cz-inspector-tab]').forEach(function (btn) {
+            btn.classList.toggle('is-active', btn.getAttribute('data-cz-inspector-tab') === inspectorTab);
+        });
+        renderInspector();
+    }
+
+    /* ── inspector controls ───────────────────────────────────────────── */
 
     function field(label, input) {
         var wrap = document.createElement('div');
@@ -293,6 +424,7 @@
         lab.textContent = label;
         wrap.appendChild(lab);
         wrap.appendChild(input);
+        if (input && input.setAttribute) { input.setAttribute('data-field', label); }
         return wrap;
     }
 
@@ -300,7 +432,12 @@
         var input = document.createElement('input');
         input.type = 'text';
         input.value = value || '';
-        input.addEventListener('input', function () { onChange(input.value); scheduleReload(); });
+        input.addEventListener('input', function () {
+            onChange(input.value);
+            markDirty();
+            coalescedHistory('field:' + (input.getAttribute('data-field') || 'text'));
+            scheduleReload();
+        });
         return input;
     }
 
@@ -308,7 +445,12 @@
         var input = document.createElement('textarea');
         input.rows = rows || 4;
         input.value = value || '';
-        input.addEventListener('input', function () { onChange(input.value); scheduleReload(); });
+        input.addEventListener('input', function () {
+            onChange(input.value);
+            markDirty();
+            coalescedHistory('field:' + (input.getAttribute('data-field') || 'text'));
+            scheduleReload();
+        });
         return input;
     }
 
@@ -324,6 +466,29 @@
         return select;
     }
 
+    function chipRow(label, chips, current, onPick) {
+        var wrap = document.createElement('div');
+        wrap.className = 'cza-field';
+        var lab = document.createElement('label');
+        lab.textContent = label;
+        wrap.appendChild(lab);
+        var row = document.createElement('div');
+        row.className = 'cza-chips';
+        chips.forEach(function (chip) {
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'cza-chip' + (String(current) === String(chip[0]) ? ' is-active' : '');
+            btn.textContent = chip[1];
+            btn.addEventListener('click', function () {
+                row.querySelectorAll('.cza-chip').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+                onPick(chip[0]);
+            });
+            row.appendChild(btn);
+        });
+        wrap.appendChild(row);
+        return wrap;
+    }
+
     function renderItemsEditor(items, keys, onChange) {
         var wrap = document.createElement('div');
         wrap.style.display = 'flex'; wrap.style.flexDirection = 'column'; wrap.style.gap = '10px';
@@ -332,9 +497,7 @@
             wrap.innerHTML = '';
             items.forEach(function (item, index) {
                 var card = document.createElement('div');
-                card.style.border = '1px solid var(--cza-line)';
-                card.style.borderRadius = '6px'; card.style.padding = '10px';
-                card.style.display = 'flex'; card.style.flexDirection = 'column'; card.style.gap = '6px';
+                card.className = 'cza-item-card';
                 keys.forEach(function (key) {
                     var input = (key === 'answer' || key === 'desc')
                         ? textArea(item[key] || '', function (v) { item[key] = v; }, 2)
@@ -363,79 +526,454 @@
         return wrap;
     }
 
-    function renderWidgetFields(widget) {
+    /* ── style helpers (mirror Page::styleVars / styleClasses) ─────────── */
+
+    function ensureStyle(target) {
+        if (!target.style || typeof target.style !== 'object' || Array.isArray(target.style)) { target.style = {}; }
+        return target.style;
+    }
+
+    function styleVars(style) {
+        var map = {
+            color: '--czw-el-color', bg: '--czw-el-bg', fs: '--czw-el-fs', lh: '--czw-el-lh',
+            ls: '--czw-el-ls', fw: '--czw-el-fw', ta: '--czw-el-ta', tt: '--czw-el-tt',
+            gap: '--czw-el-gap', max: '--czw-el-max', min_h: '--czw-el-min-h',
+            radius: '--czw-el-radius', opacity: '--czw-el-opacity'
+        };
+        var out = '';
+        Object.keys(map).forEach(function (key) {
+            if (style[key]) { out += map[key] + ':' + style[key] + ';'; }
+        });
+        ['pad', 'mar'].forEach(function (key) {
+            var box = style[key];
+            if (!Array.isArray(box) || box.length !== 4) { return; }
+            var prefix = key === 'pad' ? '--czw-el-pad' : '--czw-el-mar';
+            ['t', 'r', 'b', 'l'].forEach(function (side, i) {
+                if (box[i]) { out += prefix + '-' + side + ':' + box[i] + ';'; }
+            });
+        });
+        var hover = style.hover || {};
+        ['color', 'bg', 'lift', 'scale'].forEach(function (key) {
+            if (hover[key]) { out += '--czw-el-hover-' + key + ':' + hover[key] + ';'; }
+        });
+        return out;
+    }
+
+    function styleClasses(style) {
+        var classes = [];
+        var hover = style.hover || {};
+        if (hover.bg) { classes.push('czw-el-hover-bg'); }
+        if (hover.color) { classes.push('czw-el-hover-color'); }
+        if (hover.lift || hover.scale) { classes.push('czw-el-hover-move'); }
+        if (style.shadow) { classes.push('czw-el-shadow-' + style.shadow); }
+        ['fs', 'fw', 'lh', 'ls', 'tt', 'color', 'ta', 'gap', 'max', 'min_h', 'radius', 'opacity', 'pad', 'mar'].forEach(function (key) {
+            if (style[key] && (!Array.isArray(style[key]) || style[key].length)) {
+                classes.push('czw-el-' + key.replace(/_/g, '-'));
+            }
+        });
+        if (style.bg) { classes.push('czw-el-bg'); }
+        return classes.join(' ');
+    }
+
+    function styleTargetKind(target) {
+        return target && target.type ? 'widget' : 'section';
+    }
+
+    function pushStyle(target) {
+        if (!selected) { return; }
+        var id = target.type ? selected.widgetId : selected.sectionId;
+        if (!id) { return; }
+        postToCanvas({
+            type: 'style',
+            kind: target.type ? 'widget' : 'section',
+            id: id,
+            vars: styleVars(target.style || {}),
+            classes: styleClasses(target.style || {})
+        });
+    }
+
+    function applyStyle(target, key, value) {
+        var style = ensureStyle(target);
+        if (key.indexOf('hover.') === 0) {
+            var hkey = key.slice(6);
+            if (!style.hover || typeof style.hover !== 'object') { style.hover = {}; }
+            if (value === '' || value === null) { delete style.hover[hkey]; } else { style.hover[hkey] = value; }
+            if (Object.keys(style.hover).length === 0) { delete style.hover; }
+        } else if (value === '' || value === null) {
+            delete style[key];
+        } else {
+            style[key] = value;
+        }
+        markDirty();
+        coalescedHistory('style:' + key);
+        pushStyle(target);
+        scheduleDraftSync();
+    }
+
+    function applyBox(target, key, values) {
+        var style = ensureStyle(target);
+        var filled = values.map(function (v) { return String(v || '').trim(); });
+        if (filled.every(function (v) { return v === ''; })) {
+            delete style[key];
+        } else {
+            style[key] = filled.map(function (v) { return v === '' ? '0px' : v; });
+        }
+        markDirty();
+        coalescedHistory('style:' + key);
+        pushStyle(target);
+        scheduleDraftSync();
+    }
+
+    function resetStyle(target) {
+        // Keep the key (the sanitizer always returns an object): the dirty
+        // check compares JSON, so deleting it would read as a change forever.
+        mutate(function () { target.style = {}; });
+        pushStyle(target);
+        renderInspector();
+    }
+
+    /* ── advanced style controls ──────────────────────────────────────── */
+
+    function colorRow(label, target, key) {
+        var style = target.style || {};
+        var current = key.indexOf('hover.') === 0
+            ? ((style.hover || {})[key.slice(6)] || '')
+            : (style[key] || '');
+        var row = document.createElement('div');
+        row.className = 'cza-field';
+        var lab = document.createElement('label');
+        lab.textContent = label;
+        row.appendChild(lab);
+        var line = document.createElement('div');
+        line.className = 'cza-color-line';
+        var picker = document.createElement('input');
+        picker.type = 'color';
+        picker.value = /^#[0-9a-f]{6}$/i.test(current) ? current : '#2062c4';
+        var text = document.createElement('input');
+        text.type = 'text';
+        text.placeholder = 'Theme default';
+        text.value = current;
+        var reset = document.createElement('button');
+        reset.type = 'button'; reset.className = 'cza-var__reset'; reset.title = 'Reset'; reset.textContent = '↺';
+        picker.addEventListener('input', function () { text.value = picker.value; applyStyle(target, key, picker.value); });
+        text.addEventListener('input', function () {
+            var v = text.value.trim();
+            applyStyle(target, key, /^#[0-9a-f]{3,8}$/i.test(v) ? v : '');
+        });
+        reset.addEventListener('click', function () {
+            text.value = ''; picker.value = '#2062c4';
+            applyStyle(target, key, '');
+        });
+        line.appendChild(picker); line.appendChild(text); line.appendChild(reset);
+        row.appendChild(line);
+        return row;
+    }
+
+    function lengthRow(label, target, key, placeholder, hint) {
+        var style = target.style || {};
+        var current = key.indexOf('hover.') === 0
+            ? ((style.hover || {})[key.slice(6)] || '')
+            : (style[key] || '');
+        var input = document.createElement('input');
+        input.type = 'text';
+        input.placeholder = placeholder || '';
+        input.value = current;
+        input.addEventListener('input', function () { applyStyle(target, key, input.value.trim()); });
+        var wrap = field(label, input);
+        if (hint) {
+            var h = document.createElement('span');
+            h.className = 'cza-hint';
+            h.textContent = hint;
+            wrap.appendChild(h);
+        }
+        return wrap;
+    }
+
+    function selectStyleRow(label, target, key, options) {
+        var style = target.style || {};
+        var current = style[key] || '';
+        var wrap = field(label, selectInput(current, options, function (v) { applyStyle(target, key, v); }));
+        return wrap;
+    }
+
+    function boxEditor(label, target, key) {
+        var style = target.style || {};
+        var box = Array.isArray(style[key]) ? style[key].slice() : ['', '', '', ''];
+        var wrap = document.createElement('div');
+        wrap.className = 'cza-field';
+        var lab = document.createElement('label');
+        lab.textContent = label;
+        wrap.appendChild(lab);
+        var grid = document.createElement('div');
+        grid.className = 'cza-box-model';
+        var inputs = [];
+        ['Top', 'Right', 'Bottom', 'Left'].forEach(function (side, i) {
+            var cell = document.createElement('div');
+            cell.className = 'cza-box-model__cell';
+            var s = document.createElement('span');
+            s.textContent = side;
+            var input = document.createElement('input');
+            input.type = 'text';
+            input.placeholder = '0';
+            input.value = box[i] || '';
+            input.addEventListener('input', function () {
+                applyBox(target, key, inputs.map(function (inp) { return inp.value.trim(); }));
+            });
+            inputs.push(input);
+            cell.appendChild(s); cell.appendChild(input);
+            grid.appendChild(cell);
+        });
+        wrap.appendChild(grid);
+        var link = document.createElement('label');
+        link.className = 'cza-check';
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        link.appendChild(cb);
+        link.appendChild(document.createTextNode(' Link all sides'));
+        cb.addEventListener('change', function () {
+            if (!cb.checked) { return; }
+            var v = inputs[0].value.trim();
+            inputs.forEach(function (inp) { inp.value = v; inp._value = v; });
+            applyBox(target, key, inputs.map(function () { return v; }));
+        });
+        wrap.appendChild(link);
+        return wrap;
+    }
+
+    function presetChips(target) {
+        var style = target.style || {};
+        var wrap = document.createElement('div');
+        wrap.className = 'cza-preset-chips';
+
+        wrap.appendChild(chipRow('Align', [
+            ['left', 'Left'], ['center', 'Center'], ['right', 'Right']
+        ], style.ta || '', function (v) { applyStyle(target, 'ta', v); }));
+        wrap.appendChild(chipRow('Text size', [
+            ['14px', 'S'], ['18px', 'M'], ['24px', 'L'], ['36px', 'XL']
+        ], style.fs || '', function (v) { applyStyle(target, 'fs', v); }));
+        wrap.appendChild(chipRow('Spacing', [
+            ['12px', 'Compact'], ['24px', 'Normal'], ['40px', 'Roomy']
+        ], Array.isArray(style.pad) ? style.pad[0] : '', function (v) { applyBox(target, 'pad', [v, v, v, v]); }));
+        wrap.appendChild(chipRow('Radius', [
+            ['0px', 'Square'], ['10px', 'Soft'], ['22px', 'Round']
+        ], style.radius || '', function (v) { applyStyle(target, 'radius', v); }));
+        return wrap;
+    }
+
+    function advancedPanel(target) {
+        var details = document.createElement('details');
+        details.className = 'cza-advanced';
+        var summary = document.createElement('summary');
+        summary.textContent = 'Advanced overrides';
+        details.appendChild(summary);
+        var body = document.createElement('div');
+        body.className = 'cza-advanced__body';
+
+        var group1 = document.createElement('div');
+        group1.className = 'cza-fieldset';
+        var h1 = document.createElement('h3');
+        h1.className = 'cza-fieldset__title';
+        h1.textContent = 'Colour';
+        group1.appendChild(h1);
+        group1.appendChild(colorRow('Text colour', target, 'color'));
+        group1.appendChild(colorRow('Background', target, 'bg'));
+        body.appendChild(group1);
+
+        var group2 = document.createElement('div');
+        group2.className = 'cza-fieldset';
+        var h2 = document.createElement('h3');
+        h2.className = 'cza-fieldset__title';
+        h2.textContent = 'Typography';
+        group2.appendChild(h2);
+        group2.appendChild(lengthRow('Font size', target, 'fs', '18px', 'px / rem / em'));
+        group2.appendChild(selectStyleRow('Weight', target, 'fw', [
+            ['', 'Default'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra bold']
+        ]));
+        group2.appendChild(lengthRow('Line height', target, 'lh', '1.4', 'Unitless or em'));
+        group2.appendChild(lengthRow('Letter spacing', target, 'ls', '0.02em', 'px / em'));
+        group2.appendChild(selectStyleRow('Transform', target, 'tt', [['', 'Default'], ['none', 'None'], ['uppercase', 'Uppercase']]));
+        body.appendChild(group2);
+
+        var group3 = document.createElement('div');
+        group3.className = 'cza-fieldset';
+        var h3 = document.createElement('h3');
+        h3.className = 'cza-fieldset__title';
+        h3.textContent = 'Spacing & size';
+        group3.appendChild(h3);
+        group3.appendChild(boxEditor('Padding', target, 'pad'));
+        group3.appendChild(boxEditor('Margin', target, 'mar'));
+        group3.appendChild(lengthRow('Gap', target, 'gap', '12px', 'Space between stacked items'));
+        group3.appendChild(lengthRow('Max width', target, 'max', '720px', 'px / rem / % / vw'));
+        group3.appendChild(lengthRow('Min height', target, 'min_h', '320px', 'px / rem / vh'));
+        body.appendChild(group3);
+
+        var group4 = document.createElement('div');
+        group4.className = 'cza-fieldset';
+        var h4 = document.createElement('h3');
+        h4.className = 'cza-fieldset__title';
+        h4.textContent = 'Decoration & hover';
+        group4.appendChild(h4);
+        group4.appendChild(selectStyleRow('Shadow', target, 'shadow', [
+            ['', 'Default'], ['none', 'None'], ['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large']
+        ]));
+        group4.appendChild(lengthRow('Opacity', target, 'opacity', '1', '0 – 1'));
+        group4.appendChild(colorRow('Hover background', target, 'hover.bg'));
+        group4.appendChild(colorRow('Hover text colour', target, 'hover.color'));
+        group4.appendChild(lengthRow('Hover lift', target, 'hover.lift', '2px', 'px'));
+        group4.appendChild(lengthRow('Hover scale', target, 'hover.scale', '1.02', '1 – 1.15'));
+        body.appendChild(group4);
+
+        var reset = document.createElement('button');
+        reset.type = 'button';
+        reset.className = 'cza-btn cza-btn--danger cza-btn--sm';
+        reset.textContent = 'Reset all overrides';
+        reset.addEventListener('click', function () { resetStyle(target); });
+        body.appendChild(reset);
+
+        details.appendChild(body);
+        return details;
+    }
+
+    /* ── inspector rendering ─────────────────────────────────────────── */
+
+    // Image field: path/URL text, file upload and the media-library picker.
+    function imageField(widget, props) {
+        var wrap = document.createElement('div');
+        wrap.className = 'cza-field';
+        var lab = document.createElement('label');
+        lab.textContent = 'Image';
+        wrap.appendChild(lab);
+        wrap.appendChild(textInput(props.src, function (v) { props.src = v; }));
+
+        var actions = document.createElement('div');
+        actions.className = 'cza-row';
+
+        var upload = document.createElement('input');
+        upload.type = 'file'; upload.accept = 'image/png,image/jpeg,image/webp';
+        upload.addEventListener('change', function () {
+            if (!upload.files || !upload.files[0]) { return; }
+            var body = new FormData(); body.append('image', upload.files[0]);
+            fetch(uploadUrl, { method: 'POST', body: body, headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' }, credentials: 'same-origin' })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                .then(function (res) {
+                    if (!res.ok || !res.data.src) { showError((res.data && res.data.message) || 'Upload failed.'); return; }
+                    mutate(function () { props.src = res.data.src; });
+                })
+                .catch(function () { showError('Upload failed.'); });
+        });
+        actions.appendChild(upload);
+
+        var library = document.createElement('button');
+        library.type = 'button';
+        library.className = 'cza-btn cza-btn--ghost cza-btn--sm';
+        library.textContent = 'Media library';
+        library.addEventListener('click', function () {
+            openMediaPicker(function (src) { mutate(function () { props.src = src; }); });
+        });
+        actions.appendChild(library);
+        wrap.appendChild(actions);
+        return wrap;
+    }
+
+    // Media library modal: lists uploaded images from the media endpoint.
+    function openMediaPicker(onPick) {
+        var mediaUrl = root.getAttribute('data-media-url') || '';
+        var backdrop = document.createElement('div');
+        backdrop.className = 'cza-modal';
+        var dialog = document.createElement('div');
+        dialog.className = 'cza-modal__dialog';
+        var head = document.createElement('div');
+        head.className = 'cza-modal__head';
+        head.innerHTML = '<strong>Media library</strong>';
+        var close = document.createElement('button');
+        close.type = 'button'; close.className = 'cza-inspector-close'; close.textContent = '✕'; close.title = 'Close';
+        head.appendChild(close);
+        var body = document.createElement('div');
+        body.className = 'cza-modal__body';
+        body.innerHTML = '<p class="cza-hint">Loading…</p>';
+        var grid = document.createElement('div');
+        grid.className = 'cza-media';
+        body.appendChild(grid);
+        dialog.appendChild(head);
+        dialog.appendChild(body);
+        backdrop.appendChild(dialog);
+        document.body.appendChild(backdrop);
+
+        function dismiss() { backdrop.remove(); }
+        close.addEventListener('click', dismiss);
+        backdrop.addEventListener('click', function (e) { if (e.target === backdrop) { dismiss(); } });
+
+        fetch(mediaUrl, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                body.querySelector('.cza-hint').remove();
+                var items = (data && data.items) || [];
+                if (!items.length) {
+                    body.innerHTML = '<p class="cza-hint">No images uploaded yet. Upload one from an image widget first.</p>';
+                    return;
+                }
+                items.forEach(function (item) {
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'cza-media__item';
+                    btn.title = item.name;
+                    var img = document.createElement('img');
+                    img.src = item.url; img.alt = item.name; img.loading = 'lazy';
+                    var name = document.createElement('span');
+                    name.textContent = item.name.length > 22 ? item.name.slice(0, 19) + '…' : item.name;
+                    btn.appendChild(img); btn.appendChild(name);
+                    btn.addEventListener('click', function () { onPick(item.src); dismiss(); });
+                    grid.appendChild(btn);
+                });
+            })
+            .catch(function () { body.innerHTML = '<p class="cza-hint">Could not load the media library.</p>'; });
+    }
+
+    // Fields come from the server registry (Widgets.php): one definition
+    // drives the sanitizer, this inspector and the theme renderer.
+    function widgetFields(widget) {
         var props = widget.props || (widget.props = {});
-        var type = widget.type;
+        var def = widgetRegistry[widget.type] || { fields: [], variants: [], items: null };
         function bind(label, input) { inspectorFields.appendChild(field(label, input)); }
 
-        if (type === 'heading') {
-            bind('Text', textInput(props.text, function (v) { props.text = v; }));
-            bind('Level', selectInput(props.level, [['1', 'H1'], ['2', 'H2'], ['3', 'H3']], function (v) { mutate(function () { props.level = v; }); }));
-            bind('Align', selectInput(props.align, [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], function (v) { mutate(function () { props.align = v; }); }));
-        } else if (type === 'text') {
-            bind('Text', textArea(props.text, function (v) { props.text = v; }, 5));
-            bind('Align', selectInput(props.align, [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], function (v) { mutate(function () { props.align = v; }); }));
-        } else if (type === 'button') {
-            bind('Label', textInput(props.label, function (v) { props.label = v; }));
-            bind('URL', textInput(props.url, function (v) { props.url = v; }));
-            bind('Style', selectInput(props.style, [['primary', 'Primary'], ['secondary', 'Secondary'], ['ghost', 'Ghost']], function (v) { mutate(function () { props.style = v; }); }));
-            bind('Align', selectInput(props.align, [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], function (v) { mutate(function () { props.align = v; }); }));
-        } else if (type === 'image') {
-            bind('Image path / URL', textInput(props.src, function (v) { props.src = v; }));
-            bind('Alt text', textInput(props.alt, function (v) { props.alt = v; }));
-            var upload = document.createElement('input');
-            upload.type = 'file'; upload.accept = 'image/png,image/jpeg,image/webp';
-            upload.addEventListener('change', function () {
-                if (!upload.files || !upload.files[0]) { return; }
-                var body = new FormData(); body.append('image', upload.files[0]);
-                fetch(uploadUrl, { method: 'POST', body: body, headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' }, credentials: 'same-origin' })
-                    .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
-                    .then(function (res) {
-                        if (!res.ok || !res.data.src) { showError((res.data && res.data.message) || 'Upload failed.'); return; }
-                        mutate(function () { props.src = res.data.src; });
-                    })
-                    .catch(function () { showError('Upload failed.'); });
-            });
-            inspectorFields.appendChild(field('Upload', upload));
-        } else if (type === 'spacer') {
-            bind('Size', selectInput(props.size, [['none', 'None'], ['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large'], ['xl', 'Extra large']], function (v) { mutate(function () { props.size = v; }); }));
-        } else if (type === 'hero' || type === 'cta') {
-            bind('Title', textInput(props.title, function (v) { props.title = v; }));
-            bind('Subtitle', textArea(props.subtitle, function (v) { props.subtitle = v; }, 3));
-            bind('Button label', textInput(props.button_label, function (v) { props.button_label = v; }));
-            bind('Button URL', textInput(props.button_url, function (v) { props.button_url = v; }));
-            if (type === 'hero') {
-                bind('Align', selectInput(props.align, [['left', 'Left'], ['center', 'Center'], ['right', 'Right']], function (v) { mutate(function () { props.align = v; }); }));
+        if (def.variants && def.variants.length > 1) {
+            bind('Preset', selectInput(props.variant || def.variants[0],
+                def.variants.map(function (v) { return [v, v.charAt(0).toUpperCase() + v.slice(1).replace(/-/g, ' ')]; }),
+                function (v) { mutate(function () { props.variant = v; }); }));
+        }
+
+        (def.fields || []).forEach(function (f) {
+            if (f.type === 'select') {
+                bind(f.label, selectInput(props[f.key], f.options, function (v) { mutate(function () { props[f.key] = v; }); }));
+            } else if (f.type === 'textarea') {
+                bind(f.label, textArea(props[f.key], function (v) { props[f.key] = v; }, f.rows || 3));
+            } else if (f.type === 'html') {
+                bind(f.label, textArea(props[f.key], function (v) { props[f.key] = v; }, 8));
+            } else if (f.type === 'image') {
+                inspectorFields.appendChild(imageField(widget, props));
+            } else {
+                bind(f.label, textInput(props[f.key], function (v) { props[f.key] = v; }));
             }
-        } else if (type === 'domain-search' || type === 'hosting-plans') {
-            bind('Title', textInput(props.title, function (v) { props.title = v; }));
-            bind('Subtitle', textArea(props.subtitle, function (v) { props.subtitle = v; }, 2));
-        } else if (type === 'features') {
-            bind('Title', textInput(props.title, function (v) { props.title = v; }));
-            bind('Subtitle', textArea(props.subtitle, function (v) { props.subtitle = v; }, 2));
+        });
+
+        if (def.items) {
             if (!Array.isArray(props.items)) { props.items = []; }
-            inspectorFields.appendChild(field('Items', renderItemsEditor(props.items, ['icon', 'title', 'desc'], function () { scheduleReload(); })));
-        } else if (type === 'steps') {
-            bind('Title', textInput(props.title, function (v) { props.title = v; }));
-            if (!Array.isArray(props.items)) { props.items = []; }
-            inspectorFields.appendChild(field('Items', renderItemsEditor(props.items, ['title', 'desc'], function () { scheduleReload(); })));
-        } else if (type === 'faq') {
-            bind('Title', textInput(props.title, function (v) { props.title = v; }));
-            if (!Array.isArray(props.items)) { props.items = []; }
-            inspectorFields.appendChild(field('Items', renderItemsEditor(props.items, ['question', 'answer'], function () { scheduleReload(); })));
-        } else if (type === 'html') {
-            bind('HTML', textArea(props.html, function (v) { props.html = v; }, 8));
+            inspectorFields.appendChild(field('Items', renderItemsEditor(props.items, def.items.keys, function () { scheduleReload(); })));
         }
     }
 
     function renderInspector() {
         if (!inspector || !inspectorFields) { return; }
         inspectorFields.innerHTML = '';
+        renderBreadcrumb();
+        inspector.hidden = false;
         if (!selected) {
             inspectorTitle.textContent = 'Select something';
-            inspectorHint.textContent = 'Click a section, column or widget on the canvas or in the structure tree.';
+            inspectorHint.textContent = 'Click a section, column or widget on the canvas, or pick one in Layers.';
+            root.querySelectorAll('[data-cz-inspector-tab]').forEach(function (btn) { btn.disabled = true; });
             return;
         }
+        root.querySelectorAll('[data-cz-inspector-tab]').forEach(function (btn) { btn.disabled = false; });
 
         if (selected.kind === 'section') {
             var found = findSection(selected.sectionId);
@@ -443,7 +981,14 @@
             var section = found.section;
             ensureColumns(section);
             inspectorTitle.textContent = 'Section ' + (found.index + 1);
-            inspectorHint.textContent = 'Layout, spacing, background and anchor.';
+            inspectorHint.textContent = inspectorTab === 'style' ? 'Presets first, then optional overrides.' : 'Layout, spacing, background and anchor.';
+            if (inspectorTab === 'style') {
+                inspectorFields.appendChild(presetChips(section));
+                inspectorFields.appendChild(chipRow('Motion', motionOptions, section.motion || 'none', function (v) { mutate(function () { section.motion = v; }); }));
+                inspectorFields.appendChild(chipRow('Decoration', decorOptions, section.decor || 'none', function (v) { mutate(function () { section.decor = v; }); }));
+                inspectorFields.appendChild(advancedPanel(section));
+                return;
+            }
             inspectorFields.appendChild(field('Layout', selectInput(section.layout, [
                 ['full', 'Full width'], ['half', 'Two columns'], ['thirds', 'Three columns'], ['quarters', 'Four columns'],
             ], function (v) {
@@ -475,6 +1020,8 @@
             spanInput.addEventListener('input', function () {
                 loc.column.width = parseInt(spanInput.value, 10);
                 spanVal.textContent = ' ' + loc.column.width + ' / 12';
+                markDirty();
+                coalescedHistory('column-width:' + loc.section.id + ':' + loc.c);
                 scheduleReload();
             });
             var spanWrap = document.createElement('div');
@@ -487,8 +1034,14 @@
             var wl = findWidgetLocation(selected.widgetId);
             if (!wl) { inspector.hidden = true; return; }
             inspectorTitle.textContent = WIDGET_LABELS[wl.widget.type] || wl.widget.type;
-            inspectorHint.textContent = 'Edits apply to the draft; Save publishes them.';
-            renderWidgetFields(wl.widget);
+            inspectorHint.textContent = inspectorTab === 'style' ? 'Presets first, then optional overrides.' : 'Edits apply to the draft; Save publishes them.';
+            if (inspectorTab === 'style') {
+                inspectorFields.appendChild(presetChips(wl.widget));
+                inspectorFields.appendChild(chipRow('Motion', motionOptions, wl.widget.motion || 'none', function (v) { mutate(function () { wl.widget.motion = v; }); }));
+                inspectorFields.appendChild(advancedPanel(wl.widget));
+                return;
+            }
+            widgetFields(wl.widget);
         }
     }
 
@@ -501,33 +1054,13 @@
         }
     }
 
-    function selectOnCanvas(sel) {
-        selected = sel;
-        renderAll();
-        postToCanvas({ type: 'select', kind: sel.kind, id: sel.widgetId || sel.columnId || sel.sectionId });
-    }
-
-    function mutate(fn) {
-        pushHistory();
-        fn();
-        renderAll();
-        markDirty();
-        reloadCanvas();
-    }
-
     function applyInlineEdit(widgetId, path, value) {
         var loc = findWidgetLocation(widgetId);
         if (!loc) { return; }
-        if (inlineEditSession !== widgetId) {
-            pushHistory();
-            inlineEditSession = widgetId;
-            setTimeout(function () { inlineEditSession = null; }, 1500);
-        }
         var target = loc.widget.props;
         var parts = String(path).split('.');
         for (var i = 0; i < parts.length - 1; i++) {
             var key = parts[i];
-            if (key === 'items' && /^\d+$/.test(parts[i + 1] || '')) { /* items.N.field */ }
             if (target == null) { return; }
             target = target[key];
         }
@@ -535,7 +1068,28 @@
             target[parts[parts.length - 1]] = value;
         }
         markDirty();
+        coalescedHistory('inline:' + widgetId + ':' + path);
         renderOutline();
+    }
+
+    function duplicateWidget(widgetId) {
+        var loc = findWidgetLocation(widgetId);
+        if (!loc) { return; }
+        mutate(function () {
+            var copy = JSON.parse(JSON.stringify(loc.widget));
+            copy.id = uid('w');
+            loc.column.widgets.splice(loc.w + 1, 0, copy);
+            selected = { kind: 'widget', sectionId: loc.section.id, columnId: loc.section.id + '-c' + loc.c, widgetId: copy.id };
+        });
+    }
+
+    function deleteWidget(widgetId) {
+        var loc = findWidgetLocation(widgetId);
+        if (!loc) { return; }
+        mutate(function () {
+            loc.column.widgets.splice(loc.w, 1);
+            selected = { kind: 'column', sectionId: loc.section.id, columnId: loc.section.id + '-c' + loc.c };
+        });
     }
 
     function moveWidget(from, to) {
@@ -546,7 +1100,6 @@
         mutate(function () {
             var moved = src.column.widgets.splice(src.w, 1)[0];
             var index = typeof to.index === 'number' ? to.index : dest.column.widgets.length;
-            // Adjust index if removing from the same column before the insertion point.
             if (src.s === dest.s && src.c === dest.c && src.w < index) { index--; }
             index = Math.max(0, Math.min(index, dest.column.widgets.length));
             dest.column.widgets.splice(index, 0, moved);
@@ -580,6 +1133,26 @@
             doc.sections.push(section);
             selected = { kind: 'widget', sectionId: section.id, columnId: section.id + '-c0', widgetId: widget.id };
         });
+    }
+
+    function insertSectionPreset(key) {
+        var preset = sectionPresets[key];
+        if (!preset || !preset.section) { return; }
+        mutate(function () {
+            var section = JSON.parse(JSON.stringify(preset.section));
+            section.id = uid('sec');
+            (section.columns || []).forEach(function (col) {
+                (col.widgets || []).forEach(function (widget) { widget.id = uid('w'); });
+            });
+            var index = doc.sections.length;
+            if (selected && selected.sectionId) {
+                var found = findSection(selected.sectionId);
+                if (found) { index = found.index + 1; }
+            }
+            doc.sections.splice(index, 0, section);
+            selected = { kind: 'section', sectionId: section.id };
+        });
+        toast('Section added.');
     }
 
     function moveSection(fromId, toId, before) {
@@ -621,14 +1194,12 @@
     function resizeColumn(sectionId, spans) {
         var found = findSection(sectionId);
         if (!found || !Array.isArray(spans)) { return; }
-        pushHistory();
-        ensureColumns(found.section);
-        spans.forEach(function (span, i) {
-            if (found.section.columns[i]) { found.section.columns[i].width = Math.max(1, Math.min(12, parseInt(span, 10) || 12)); }
+        mutate(function () {
+            ensureColumns(found.section);
+            spans.forEach(function (span, i) {
+                if (found.section.columns[i]) { found.section.columns[i].width = Math.max(1, Math.min(12, parseInt(span, 10) || 12)); }
+            });
         });
-        renderAll();
-        markDirty();
-        reloadCanvas();
     }
 
     window.addEventListener('message', function (event) {
@@ -641,15 +1212,30 @@
                 canvasReady = true;
                 break;
             case 'select':
-                selected = { kind: data.kind, sectionId: data.sectionId, columnId: data.columnId, widgetId: data.id };
-                if (data.kind === 'section') { selected = { kind: 'section', sectionId: data.id }; }
-                if (data.kind === 'column') { selected = { kind: 'column', sectionId: data.sectionId, columnId: data.id }; }
-                if (data.kind === 'widget') { selected = { kind: 'widget', sectionId: data.sectionId, columnId: data.columnId, widgetId: data.id }; }
+                if (data.kind === 'section') {
+                    selected = { kind: 'section', sectionId: data.id };
+                } else if (data.kind === 'column') {
+                    selected = { kind: 'column', sectionId: data.sectionId, columnId: data.id };
+                } else if (data.kind === 'widget') {
+                    var wl = findWidgetLocation(data.id);
+                    selected = {
+                        kind: 'widget',
+                        sectionId: data.sectionId || (wl ? wl.section.id : ''),
+                        columnId: data.columnId || (wl ? wl.section.id + '-c' + wl.c : ''),
+                        widgetId: data.id
+                    };
+                }
                 renderOutline();
                 renderInspector();
                 break;
             case 'inline-edit':
                 applyInlineEdit(data.widgetId, data.path, data.value);
+                break;
+            case 'widget-duplicate':
+                duplicateWidget(data.widgetId);
+                break;
+            case 'widget-delete':
+                deleteWidget(data.widgetId);
                 break;
             case 'widget-drop':
                 moveWidget(data.from, data.to);
@@ -755,7 +1341,24 @@
         reloadTimer = setTimeout(reloadCanvas, 450);
     }
 
-    /* ── toolbar / palette / device ────────────────────────────────────── */
+    // Style edits are applied live in the iframe, so only the stored draft
+    // needs refreshing (no canvas reload, no scroll jump).
+    function scheduleDraftSync() {
+        if (draftTimer) { clearTimeout(draftTimer); }
+        draftTimer = setTimeout(function () { syncDraft(); }, 1500);
+    }
+
+    /* ── toolbar / palette / device / preview ─────────────────────────── */
+
+    root.querySelectorAll('[data-cz-panel]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var name = btn.getAttribute('data-cz-panel');
+            root.querySelectorAll('[data-cz-panel]').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+            root.querySelectorAll('[data-cz-panel-view]').forEach(function (view) {
+                view.classList.toggle('is-active', view.getAttribute('data-cz-panel-view') === name);
+            });
+        });
+    });
 
     root.querySelectorAll('[data-cz-add-section]').forEach(function (btn) {
         // The toolbar "Add section" button (not the in-canvas strip).
@@ -771,7 +1374,6 @@
     root.querySelectorAll('[data-cz-add-widget]').forEach(function (button) {
         var type = button.getAttribute('data-cz-add-widget');
         button.addEventListener('click', function () {
-            pushHistory();
             if (!doc.sections || doc.sections.length === 0) { doc.sections = [newSection()]; }
             var sIndex = selected && typeof selected.sectionId === 'string'
                 ? (findSection(selected.sectionId) || { index: doc.sections.length - 1 }).index
@@ -783,9 +1385,10 @@
                 : 0;
             if (!section.columns[cIndex]) { cIndex = 0; }
             var widget = newWidget(type);
-            section.columns[cIndex].widgets.push(widget);
-            selected = { kind: 'widget', sectionId: section.id, columnId: section.id + '-c' + cIndex, widgetId: widget.id };
-            renderAll(); markDirty(); reloadCanvas();
+            mutate(function () {
+                section.columns[cIndex].widgets.push(widget);
+                selected = { kind: 'widget', sectionId: section.id, columnId: section.id + '-c' + cIndex, widgetId: widget.id };
+            });
         });
 
         // Palette drag into the canvas iframe.
@@ -797,30 +1400,116 @@
         }
     });
 
-    var saveBtn = root.querySelector('[data-cz-save]');
-    if (saveBtn) {
-        saveBtn.addEventListener('click', function () {
-            showError(''); setStatus('Saving…');
-            postJson(saveUrl, { document: doc }).then(function (res) {
-                if (!res.ok) {
-                    var msg = 'Could not save homepage.';
-                    if (res.data && res.data.message) { msg = res.data.message; }
-                    if (res.data && res.data.errors) {
-                        var first = Object.values(res.data.errors)[0];
-                        if (Array.isArray(first) && first[0]) { msg = first[0]; }
-                    }
-                    showError(msg); setStatus('Save failed.');
+    root.querySelectorAll('[data-cz-section-preset]').forEach(function (button) {
+        button.addEventListener('click', function () { insertSectionPreset(button.getAttribute('data-cz-section-preset')); });
+    });
+
+    // Full-page templates replace the whole document (with confirmation).
+    function insertPageTemplate(key) {
+        var template = pageTemplates[key];
+        if (!template || !template.document) { return; }
+        var hasContent = doc.sections && doc.sections.length > 0;
+        if (hasContent && !window.confirm('Replace the current homepage with “' + template.label + '”? You can undo this.')) { return; }
+        mutate(function () {
+            var copy = JSON.parse(JSON.stringify(template.document));
+            copy.sections.forEach(function (section) {
+                section.id = uid('sec');
+                (section.columns || []).forEach(function (col) {
+                    (col.widgets || []).forEach(function (widget) { widget.id = uid('w'); });
+                });
+            });
+            doc.sections = copy.sections;
+            selected = null;
+        });
+        toast(template.label + ' template loaded.');
+    }
+    root.querySelectorAll('[data-cz-page-template]').forEach(function (button) {
+        button.addEventListener('click', function () { insertPageTemplate(button.getAttribute('data-cz-page-template')); });
+    });
+
+    // History popover: saved-page snapshots from the revisions endpoint.
+    var historyPopover = root.querySelector('[data-cz-history]');
+    function refreshHistory() {
+        if (!historyPopover) { return; }
+        var list = historyPopover.querySelector('[data-cz-history-list]');
+        var revisionsUrl = root.getAttribute('data-revisions-url') || '';
+        fetch(revisionsUrl, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                var items = (data && data.items) || [];
+                list.innerHTML = '';
+                if (!items.length) {
+                    list.innerHTML = '<p class="cza-hint">No saved revisions yet. Each Save keeps the previous page here.</p>';
                     return;
                 }
-                if (res.data.document) { doc = res.data.document; }
-                savedJson = JSON.stringify(doc);
-                var banner = root.querySelector('[data-cz-seed-banner]');
-                if (banner) { banner.remove(); }
-                showError(''); setStatus('Homepage saved.');
-                renderAll();
-            }).catch(function () { showError('Could not save homepage.'); setStatus('Save failed.'); });
+                items.forEach(function (item) {
+                    var row = document.createElement('div');
+                    row.className = 'cza-history__row';
+                    var meta = document.createElement('div');
+                    meta.className = 'cza-history__meta';
+                    var when = item.at ? new Date(item.at) : null;
+                    meta.innerHTML = '<strong>' + escapeHtml(item.label) + '</strong><span>' + (when ? when.toLocaleString() : '') + '</span>';
+                    var restore = document.createElement('button');
+                    restore.type = 'button'; restore.className = 'cza-btn cza-btn--sm'; restore.textContent = 'Restore';
+                    restore.addEventListener('click', function () {
+                        postJson(root.getAttribute('data-restore-url').replace('__ID__', item.id), {}).then(function (res) {
+                            if (!res.ok || !res.data.document) { toast('Could not restore that revision.', 'error'); return; }
+                            doc = res.data.document;
+                            savedJson = snapshot();
+                            history = [snapshot()]; historyIndex = 0;
+                            selected = null;
+                            renderAll(); markDirty(); reloadCanvas();
+                            toast('Revision restored.');
+                            refreshHistory();
+                        });
+                    });
+                    var del = document.createElement('button');
+                    del.type = 'button'; del.className = 'cza-btn cza-btn--ghost cza-btn--sm'; del.textContent = '✕'; del.title = 'Delete revision';
+                    del.addEventListener('click', function () {
+                        postJson(root.getAttribute('data-delete-revision-url').replace('__ID__', item.id), {}).then(function () { refreshHistory(); });
+                    });
+                    row.appendChild(meta); row.appendChild(restore); row.appendChild(del);
+                    list.appendChild(row);
+                });
+            })
+            .catch(function () { list.innerHTML = '<p class="cza-hint">Could not load saved revisions.</p>'; });
+    }
+    if (historyPopover) {
+        historyPopover.addEventListener('toggle', function () { if (historyPopover.open) { refreshHistory(); } });
+    }
+
+    function escapeHtml(value) {
+        return String(value).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
     }
+
+    var saveBtn = root.querySelector('[data-cz-save]');
+    function saveDocument() {
+        if (!saveBtn) { return; }
+        showError(''); setStatus('Saving…');
+        postJson(saveUrl, { document: doc }).then(function (res) {
+            if (!res.ok) {
+                var msg = 'Could not save homepage.';
+                if (res.data && res.data.message) { msg = res.data.message; }
+                if (res.data && res.data.errors) {
+                    var first = Object.values(res.data.errors)[0];
+                    if (Array.isArray(first) && first[0]) { msg = first[0]; }
+                }
+                showError(msg); setStatus('Save failed.'); toast(msg, 'error');
+                return;
+            }
+            if (res.data.document) { doc = res.data.document; }
+            savedJson = snapshot();
+            var banner = root.querySelector('[data-cz-seed-banner]');
+            if (banner) { banner.remove(); }
+            showError('');
+            markDirty();
+            renderAll();
+            toast('Homepage saved.');
+        }).catch(function () { showError('Could not save homepage.'); setStatus('Save failed.'); toast('Could not save homepage.', 'error'); });
+    }
+    if (saveBtn) { saveBtn.addEventListener('click', saveDocument); }
 
     var resetBtn = root.querySelector('[data-cz-reset]');
     if (resetBtn) {
@@ -830,11 +1519,12 @@
             postJson(resetUrl, {}).then(function (res) {
                 if (!res.ok) { showError('Could not reset homepage.'); return; }
                 doc = (res.data && res.data.document) || { schema: 1, sections: [] };
-                savedJson = JSON.stringify(doc);
+                savedJson = snapshot();
                 selected = null;
-                history = [JSON.stringify(doc)]; historyIndex = 0;
+                history = [snapshot()]; historyIndex = 0;
                 renderAll(); markDirty(); reloadCanvas();
                 setStatus('Using PNLCS homepage sections.'); showError('');
+                toast('Reset to PNLCS homepage sections.');
             });
         });
     }
@@ -846,6 +1536,7 @@
                 if (!res.ok || !res.data.document) { showError('Could not seed from PNLCS sections.'); return; }
                 mutate(function () { doc = res.data.document; selected = null; });
                 setStatus('Draft seeded — Save to publish.'); showError('');
+                toast('Seeded from PNLCS homepage sections.');
             });
         });
     }
@@ -855,23 +1546,63 @@
     if (undoBtn) { undoBtn.addEventListener('click', undo); }
     if (redoBtn) { redoBtn.addEventListener('click', redo); }
 
+    var inspectorClose = root.querySelector('[data-cz-inspector-close]');
+    if (inspectorClose) { inspectorClose.addEventListener('click', clearSelection); }
+    root.querySelectorAll('[data-cz-inspector-tab]').forEach(function (btn) {
+        btn.addEventListener('click', function () { setInspectorTab(btn.getAttribute('data-cz-inspector-tab')); });
+    });
+
+    function deleteSelection() {
+        if (!selected) { return; }
+        if (selected.kind === 'widget' && selected.widgetId) { deleteWidget(selected.widgetId); }
+        else if (selected.kind === 'section' && selected.sectionId) { deleteSection(selected.sectionId); }
+    }
+
+    function duplicateSelection() {
+        if (!selected) { return; }
+        if (selected.kind === 'widget' && selected.widgetId) { duplicateWidget(selected.widgetId); }
+        else if (selected.kind === 'section' && selected.sectionId) { duplicateSection(selected.sectionId); }
+    }
+
     document.addEventListener('keydown', function (event) {
         var tag = (event.target && event.target.tagName) || '';
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || (event.target && event.target.isContentEditable)) { return; }
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+        var typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (event.target && event.target.isContentEditable);
+        var mod = event.ctrlKey || event.metaKey;
+        if (mod && event.key.toLowerCase() === 's') {
+            event.preventDefault(); saveDocument(); return;
+        }
+        if (typing) { return; }
+        if (mod && event.key.toLowerCase() === 'z') {
             event.preventDefault();
             if (event.shiftKey) { redo(); } else { undo(); }
-        } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
+        } else if (mod && event.key.toLowerCase() === 'y') {
             event.preventDefault(); redo();
+        } else if (mod && event.key.toLowerCase() === 'd') {
+            event.preventDefault(); duplicateSelection();
+        } else if (event.key === 'Delete' || event.key === 'Backspace') {
+            if (selected) { event.preventDefault(); deleteSelection(); }
+        } else if (event.key === 'Escape') {
+            clearSelection();
         }
     });
 
-    root.querySelectorAll('[data-cz-device-toggle] [data-cz-device]').forEach(function (btn) {
+    var deviceButtons = root.querySelectorAll('[data-cz-device-toggle] [data-cz-device]');
+    function setDevice(device) {
+        deviceButtons.forEach(function (b) { b.classList.toggle('is-active', b.getAttribute('data-cz-device') === device); });
+        if (canvasWrap) { canvasWrap.setAttribute('data-device', device); }
+        postToCanvas({ type: 'device', device: device });
+    }
+    deviceButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () { setDevice(btn.getAttribute('data-cz-device')); });
+    });
+
+    root.querySelectorAll('[data-cz-preview-toggle] [data-cz-view]').forEach(function (btn) {
         btn.addEventListener('click', function () {
-            var group = btn.closest('[data-cz-device-toggle]');
-            group.querySelectorAll('[data-cz-device]').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
-            var device = btn.getAttribute('data-cz-device');
-            if (canvasWrap) { canvasWrap.setAttribute('data-device', device); }
+            var view = btn.getAttribute('data-cz-view');
+            previewMode = view === 'preview';
+            root.querySelectorAll('[data-cz-preview-toggle] [data-cz-view]').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+            root.classList.toggle('is-preview', previewMode);
+            postToCanvas({ type: 'preview', on: previewMode });
         });
     });
 
@@ -889,6 +1620,7 @@
 
     renderAll();
     markDirty();
+    setInspectorTab('content');
 
     // Create the first draft and load the canvas.
     if (canvasFrame && draftUrl) {

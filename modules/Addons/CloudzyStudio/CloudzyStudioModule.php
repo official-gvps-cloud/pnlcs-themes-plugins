@@ -23,7 +23,7 @@ use Modules\Addons\CloudzyStudio\Support\Style;
 class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 {
     /** Cache-busting version for the asset route. Keep in step with getVersion(). */
-    public const VERSION = '1.1.1';
+    public const VERSION = '1.2.0';
 
     public function getName(): string
     {
@@ -42,7 +42,7 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function getVersion(): string
     {
-        return '1.1.1';
+        return '1.2.0';
     }
 
     public function getAuthor(): string

@@ -45,6 +45,10 @@ Route::middleware(['web', 'admin.auth', 'admin.2fa', 'admin.permission:manage_se
         Route::post('website/draft', [WebsiteController::class, 'draft'])->name('website.draft');
         Route::get('website/preview/{token}', [WebsiteController::class, 'preview'])->name('website.preview')->where('token', '[a-f0-9]{24}');
         Route::post('website/upload', [WebsiteController::class, 'upload'])->name('website.upload');
+        Route::get('website/media', [WebsiteController::class, 'media'])->name('website.media');
+        Route::get('website/revisions', [WebsiteController::class, 'revisions'])->name('website.revisions');
+        Route::post('website/revisions/{id}/restore', [WebsiteController::class, 'restoreRevision'])->name('website.revisions.restore')->where('id', '[a-f0-9]{12}');
+        Route::post('website/revisions/{id}/delete', [WebsiteController::class, 'deleteRevision'])->name('website.revisions.delete')->where('id', '[a-f0-9]{12}');
 
         // Brand — Studio identity plus the PNLCS white-label, logo and favicon
         // that used to live on Setup → Appearance.

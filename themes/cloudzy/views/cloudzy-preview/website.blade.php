@@ -10,7 +10,7 @@
     } catch (\Throwable) {
         $czAssets = null;
     }
-    $czAssetVersion = '1.1.5';
+    $czAssetVersion = '1.2.0';
     $products = $czProducts ?? collect();
     $domainPricing = $czDomainPricing ?? collect();
 
@@ -60,11 +60,6 @@
     <div class="czw-canvas-topbar">
         <strong>Website canvas</strong>
         <span>Draft — Save in the editor to publish</span>
-        <span class="czw-canvas-device" data-cz-device-toggle>
-            <button type="button" data-cz-device="desktop" class="is-active">Desktop</button>
-            <button type="button" data-cz-device="tablet">Tablet</button>
-            <button type="button" data-cz-device="mobile">Mobile</button>
-        </span>
     </div>
 
     <main class="czw-canvas-page" data-cz-canvas-page>
@@ -80,22 +75,5 @@
     @if($czAssets)
     <script src="{{ route('cloudzy.asset', ['asset' => 'page-canvas.js']) }}?v={{ \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION }}" defer></script>
     @endif
-    <script>
-    // Device width toggle: the editor's device switch narrows the page frame.
-    document.addEventListener('click', function (event) {
-        var btn = event.target.closest('[data-cz-device]');
-        if (!btn) { return; }
-        var group = btn.closest('[data-cz-device-toggle]');
-        if (!group) { return; }
-        group.querySelectorAll('[data-cz-device]').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
-        var width = btn.getAttribute('data-cz-device') === 'mobile' ? '390px'
-            : btn.getAttribute('data-cz-device') === 'tablet' ? '768px' : '100%';
-        var page = document.querySelector('[data-cz-canvas-page]');
-        if (page) {
-            page.style.maxWidth = width;
-            page.style.margin = '0 auto';
-        }
-    });
-    </script>
 </body>
 </html>

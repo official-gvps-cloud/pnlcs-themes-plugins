@@ -4,22 +4,22 @@
 @php
     $activeTab = 'website';
     $pageJson = json_encode($page, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP);
-    $widgetLabels = [
-        'heading' => 'Heading',
-        'text' => 'Text',
-        'button' => 'Button',
-        'image' => 'Image',
-        'spacer' => 'Spacer',
-        'hero' => 'Hero',
-        'features' => 'Features',
-        'steps' => 'Steps',
-        'faq' => 'FAQ',
-        'cta' => 'Call to action',
-        'domain-search' => 'Domain search',
-        'hosting-plans' => 'Hosting plans',
-        'html' => 'HTML',
-    ];
+    $presetsJson = json_encode($sectionPresets ?? [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP);
+    $templatesJson = json_encode($pageTemplates ?? [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP);
+    $registryJson = json_encode($widgetRegistry ?? [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP);
+    $widgetLabels = [];
+    $widgetIcons = [];
+    $widgetGroups = [];
+    foreach (($widgetRegistry ?? []) as $type => $definition) {
+        $widgetLabels[$type] = $definition['label'];
+        $widgetIcons[$type] = $definition['icon'];
+        $widgetGroups[$definition['category']][] = $type;
+    }
+    foreach (['Content', 'Marketing', 'Commerce'] as $category) {
+        $widgetGroups[$category] = $widgetGroups[$category] ?? [];
+    }
 @endphp
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css">
 
 <div class="cza-page-builder"
      id="cza-page-builder"
@@ -28,31 +28,46 @@
      data-seed-url="{{ route('cloudzy.admin.website.seed') }}"
      data-draft-url="{{ route('cloudzy.admin.website.draft') }}"
      data-upload-url="{{ route('cloudzy.admin.website.upload') }}"
+     data-media-url="{{ route('cloudzy.admin.website.media') }}"
+     data-revisions-url="{{ route('cloudzy.admin.website.revisions') }}"
+     data-restore-url="{{ route('cloudzy.admin.website.revisions.restore', ['id' => '__ID__']) }}"
+     data-delete-revision-url="{{ route('cloudzy.admin.website.revisions.delete', ['id' => '__ID__']) }}"
      data-seeded="{{ $seeded ? '1' : '0' }}">
     <script type="application/json" id="cza-page-document">{!! $pageJson !!}</script>
+    <script type="application/json" id="cza-section-presets">{!! $presetsJson !!}</script>
+    <script type="application/json" id="cza-page-templates">{!! $templatesJson !!}</script>
+    <script type="application/json" id="cza-widget-registry">{!! $registryJson !!}</script>
 
-    <div class="cza-toolbar">
-        <button type="button" class="cza-btn cza-btn--sm" data-cz-add-section>Add section</button>
-        <button type="button" class="cza-btn cza-btn--ghost cza-btn--sm" data-cz-undo title="Undo (Ctrl+Z)">Undo</button>
-        <button type="button" class="cza-btn cza-btn--ghost cza-btn--sm" data-cz-redo title="Redo (Ctrl+Shift+Z)">Redo</button>
-        <span class="cza-toolbar__sep" aria-hidden="true"></span>
+    <div class="cza-builder-bar">
+        <div class="cza-builder-bar__title">
+            <strong>Homepage</strong>
+            <span class="cza-status" data-cz-status-pill data-cz-page-status>All changes saved</span>
+        </div>
         <div class="cza-seg" data-cz-device-toggle role="group" aria-label="Canvas width">
             <button type="button" data-cz-device="desktop" class="is-active">Desktop</button>
             <button type="button" data-cz-device="tablet">Tablet</button>
             <button type="button" data-cz-device="mobile">Mobile</button>
         </div>
+        <div class="cza-seg" data-cz-preview-toggle role="group" aria-label="Builder view">
+            <button type="button" data-cz-view="edit" class="is-active">Edit</button>
+            <button type="button" data-cz-view="preview">Preview</button>
+        </div>
         <span class="cza-toolbar__spacer"></span>
-        <span class="cza-note" data-cz-page-status>
-            @if($seeded)
-                Draft seeded from the current homepage — Save to publish.
-            @elseif(!empty($page['sections']))
-                Editing the freeform homepage.
-            @else
-                No freeform page yet — add a section or seed from PNLCS.
-            @endif
-        </span>
-        <button type="button" class="cza-btn cza-btn--ghost cza-btn--sm" data-cz-seed>Re-seed from PNLCS</button>
-        <button type="button" class="cza-btn cza-btn--ghost cza-btn--sm" data-cz-reset data-cz-confirm="Clear the freeform page and return to PNLCS homepage sections?">Reset</button>
+        <button type="button" class="cza-btn cza-btn--ghost cza-btn--sm" data-cz-undo title="Undo (Ctrl+Z)">↶</button>
+        <button type="button" class="cza-btn cza-btn--ghost cza-btn--sm" data-cz-redo title="Redo (Ctrl+Shift+Z)">↷</button>
+        <details class="cza-menu">
+            <summary class="cza-btn cza-btn--ghost cza-btn--sm">More</summary>
+            <div class="cza-menu__body">
+                <button type="button" data-cz-seed>Re-seed from PNLCS</button>
+                <button type="button" data-cz-reset data-cz-confirm="Clear the freeform page and return to PNLCS homepage sections?">Reset page</button>
+            </div>
+        </details>
+        <details class="cza-menu" data-cz-history>
+            <summary class="cza-btn cza-btn--ghost cza-btn--sm">History</summary>
+            <div class="cza-menu__body cza-menu__body--wide">
+                <div class="cza-history" data-cz-history-list><p class="cza-hint">Loading…</p></div>
+            </div>
+        </details>
         <button type="button" class="cza-btn cza-btn--sm" data-cz-save>Save homepage</button>
     </div>
 
@@ -60,33 +75,63 @@
         <div class="cza-flash" data-cz-seed-banner>This is a draft taken from your enabled homepage sections. Save to switch the public homepage onto it; Reset discards the draft.</div>
     @endif
     <div class="cza-flash cza-flash--error" data-cz-page-error hidden></div>
+    <div class="cza-toast" data-cz-toast role="status" aria-live="polite"></div>
 
     <div class="cza-builder">
-        {{-- Left: palette + structure tree --}}
+        {{-- Left: widget palette / section presets / layers --}}
         <aside class="cza-builder__side">
-            <div class="cza-card cza-card--flush">
-                <div class="cza-card__head">
-                    <div>
-                        <h2 class="cza-card__title">Widgets</h2>
-                        <p class="cza-card__hint">Drag onto the canvas, or click to add into the selected column.</p>
+            <div class="cza-builder-tabs" role="tablist">
+                <button type="button" class="cza-builder-tab is-active" data-cz-panel="widgets">Widgets</button>
+                <button type="button" class="cza-builder-tab" data-cz-panel="sections">Sections</button>
+                <button type="button" class="cza-builder-tab" data-cz-panel="templates">Templates</button>
+                <button type="button" class="cza-builder-tab" data-cz-panel="layers">Layers</button>
+            </div>
+
+            <div class="cza-builder-panel is-active" data-cz-panel-view="widgets">
+                @foreach($widgetGroups as $groupLabel => $types)
+                    <div class="cza-palette-group">
+                        <h3 class="cza-palette-group__title">{{ $groupLabel }}</h3>
+                        <div class="cza-widget-palette">
+                            @foreach($types as $type)
+                                @if(isset($widgetLabels[$type]))
+                                    <button type="button" class="cza-palette__item" draggable="true" data-cz-palette="{{ $type }}" data-cz-add-widget="{{ $type }}">
+                                        <i class="{{ $widgetIcons[$type] ?? 'ri-add-line' }}" aria-hidden="true"></i>
+                                        <span>{{ $widgetLabels[$type] }}</span>
+                                    </button>
+                                @endif
+                            @endforeach
+                        </div>
                     </div>
-                </div>
-                <div class="cza-card__body">
-                    <div class="cza-widget-palette">
-                        @foreach($widgetLabels as $type => $label)
-                            <button type="button" class="cza-btn cza-btn--ghost cza-btn--sm" draggable="true" data-cz-palette="{{ $type }}" data-cz-add-widget="{{ $type }}">{{ $label }}</button>
-                        @endforeach
-                    </div>
+                @endforeach
+            </div>
+
+            <div class="cza-builder-panel" data-cz-panel-view="sections">
+                <p class="cza-hint">Insert a ready-made section after the selected one.</p>
+                <div class="cza-section-presets">
+                    @foreach(($sectionPresets ?? []) as $key => $preset)
+                        <button type="button" class="cza-section-preset" data-cz-section-preset="{{ $key }}">
+                            <i class="{{ $preset['icon'] ?? 'ri-add-line' }}" aria-hidden="true"></i>
+                            <span class="cza-section-preset__name">{{ $preset['label'] ?? $key }}</span>
+                            <span class="cza-section-preset__desc">{{ $preset['description'] ?? '' }}</span>
+                        </button>
+                    @endforeach
                 </div>
             </div>
 
-            <div class="cza-card cza-card--flush" style="margin-top:14px;">
-                <div class="cza-card__head">
-                    <div>
-                        <h2 class="cza-card__title">Structure</h2>
-                        <p class="cza-card__hint">Click any row to select it on the canvas.</p>
-                    </div>
+            <div class="cza-builder-panel" data-cz-panel-view="templates">
+                <p class="cza-hint">Load a full starter page. This replaces the current homepage (undoable).</p>
+                <div class="cza-section-presets">
+                    @foreach(($pageTemplates ?? []) as $key => $template)
+                        <button type="button" class="cza-section-preset cza-section-preset--template" data-cz-page-template="{{ $key }}">
+                            <i class="ri-layout-masonry-line" aria-hidden="true"></i>
+                            <span class="cza-section-preset__name">{{ $template['label'] ?? $key }}</span>
+                            <span class="cza-section-preset__desc">{{ $template['description'] ?? '' }}</span>
+                        </button>
+                    @endforeach
                 </div>
+            </div>
+
+            <div class="cza-builder-panel" data-cz-panel-view="layers">
                 <div data-cz-outline class="cza-outline"></div>
             </div>
         </aside>
@@ -98,7 +143,7 @@
                         referrerpolicy="same-origin"></iframe>
             </div>
             <p class="cza-note" style="margin-top:8px;">
-                The canvas renders the real page document. Drag widgets or sections on the canvas, edit text in place, then Save to publish.
+                Drag widgets or sections on the canvas, edit text in place, then Save to publish.
             </p>
         </div>
 
@@ -106,10 +151,16 @@
         <aside class="cza-builder__inspector">
             <div class="cza-card" data-cz-inspector>
                 <div class="cza-card__head">
-                    <div>
+                    <div style="min-width:0;">
+                        <div class="cza-breadcrumb" data-cz-inspector-breadcrumb hidden></div>
                         <h2 class="cza-card__title" data-cz-inspector-title>Select something</h2>
-                        <p class="cza-card__hint" data-cz-inspector-hint>Click a section, column or widget on the canvas or in the structure tree.</p>
+                        <p class="cza-card__hint" data-cz-inspector-hint>Click a section, column or widget on the canvas, or pick one in Layers.</p>
                     </div>
+                    <button type="button" class="cza-inspector-close" data-cz-inspector-close title="Clear selection">✕</button>
+                </div>
+                <div class="cza-inspector-tabs">
+                    <button type="button" class="cza-inspector-tab is-active" data-cz-inspector-tab="content">Content</button>
+                    <button type="button" class="cza-inspector-tab" data-cz-inspector-tab="style">Style</button>
                 </div>
                 <div class="cza-card__body" data-cz-inspector-fields></div>
             </div>

@@ -139,4 +139,117 @@ class PageTest extends TestCase
 
         $this->assertCount(3, $clean['sections'][0]['columns']);
     }
+
+    public function test_style_overrides_are_whitelisted_and_clamped(): void
+    {
+        $clean = Page::sanitize([
+            'sections' => [[
+                'layout' => 'full',
+                'style' => [
+                    'color' => '#FF0000',
+                    'fs' => '200px',          // out of range
+                    'max' => '720px',
+                    'pad' => ['10px', '10px', '10px', '10px'],
+                    'fw' => '999',            // not an allowed weight
+                    'ta' => 'center',
+                    'opacity' => 1.5,         // clamped to 1
+                    'unknown' => 'x',         // dropped
+                ],
+                'columns' => [[
+                    'widgets' => [[
+                        'type' => 'heading',
+                        'props' => ['text' => 'Hi'],
+                        'style' => ['bg' => '#00FF00', 'radius' => '12px', 'hover' => ['lift' => '4px', 'color' => '#123456']],
+                    ]],
+                ]],
+            ]],
+        ]);
+
+        $section = $clean['sections'][0];
+        $this->assertSame('#ff0000', $section['style']['color']);
+        $this->assertArrayNotHasKey('fs', $section['style']);
+        $this->assertSame('720px', $section['style']['max']);
+        $this->assertSame(['10px', '10px', '10px', '10px'], $section['style']['pad']);
+        $this->assertArrayNotHasKey('fw', $section['style']);
+        $this->assertSame('center', $section['style']['ta']);
+        $this->assertSame('1', $section['style']['opacity']);
+        $this->assertArrayNotHasKey('unknown', $section['style']);
+
+        $widgetStyle = $section['columns'][0]['widgets'][0]['style'];
+        $this->assertSame('#00ff00', $widgetStyle['bg']);
+        $this->assertSame('12px', $widgetStyle['radius']);
+        $this->assertSame('4px', $widgetStyle['hover']['lift']);
+        $this->assertSame('#123456', $widgetStyle['hover']['color']);
+    }
+
+    public function test_style_rejects_injection_payloads(): void
+    {
+        $clean = Page::sanitize([
+            'sections' => [[
+                'layout' => 'full',
+                'style' => [
+                    'fs' => '18px;background:url(javascript:alert(1))',
+                    'color' => 'red;}body{display:none',
+                    'pad' => ['1px', '2px', '3px', '4px;position:fixed'],
+                    'bg' => 'url(https://evil.example/x.png)',
+                ],
+                'columns' => [[
+                    'widgets' => [[
+                        'type' => 'heading',
+                        'props' => ['text' => 'Hi'],
+                        'style' => ['hover' => ['bg' => 'expression(alert(1))', 'color' => 'javascript:alert(1)']],
+                    ]],
+                ]],
+            ]],
+        ]);
+
+        $this->assertSame([], $clean['sections'][0]['style']);
+        $this->assertSame([], $clean['sections'][0]['columns'][0]['widgets'][0]['style']);
+    }
+
+    public function test_style_vars_and_classes_only_emit_known_output(): void
+    {
+        $style = Page::sanitizeStyle([
+            'color' => '#112233',
+            'pad' => ['4px', '8px', '4px', '8px'],
+            'ta' => 'center',
+            'shadow' => 'md',
+            'hover' => ['bg' => '#445566', 'lift' => '2px'],
+        ]);
+
+        $vars = Page::styleVars($style);
+        $this->assertStringContainsString('--czw-el-color:#112233;', $vars);
+        $this->assertStringContainsString('--czw-el-pad-t:4px;', $vars);
+        $this->assertStringContainsString('--czw-el-pad-r:8px;', $vars);
+        $this->assertStringContainsString('--czw-el-hover-bg:#445566;', $vars);
+        $this->assertStringContainsString('--czw-el-hover-lift:2px;', $vars);
+
+        $classes = Page::styleClasses($style);
+        $this->assertStringContainsString('czw-el-color', $classes);
+        $this->assertStringContainsString('czw-el-ta', $classes);
+        $this->assertStringContainsString('czw-el-shadow-md', $classes);
+        $this->assertStringContainsString('czw-el-hover-bg', $classes);
+        $this->assertStringContainsString('czw-el-hover-move', $classes);
+    }
+
+    public function test_widget_variant_is_whitelisted(): void
+    {
+        $clean = Page::sanitize([
+            'sections' => [[
+                'layout' => 'full',
+                'columns' => [[
+                    'widgets' => [
+                        ['type' => 'hero', 'props' => ['title' => 'A', 'variant' => 'split']],
+                        ['type' => 'hero', 'props' => ['title' => 'B', 'variant' => 'evil']],
+                        ['type' => 'text', 'props' => ['text' => 'C']],
+                    ],
+                ]],
+            ]],
+        ]);
+
+        $widgets = $clean['sections'][0]['columns'][0]['widgets'];
+        $this->assertSame('split', $widgets[0]['props']['variant']);
+        $this->assertSame('centered', $widgets[1]['props']['variant']);
+        $this->assertArrayNotHasKey('variant', $widgets[2]['props']);
+    }
 }

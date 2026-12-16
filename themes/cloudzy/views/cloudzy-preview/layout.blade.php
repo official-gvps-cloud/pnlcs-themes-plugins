@@ -44,7 +44,7 @@
     } catch (\Throwable) {
         $czAssets = null;
     }
-    $czAssetVersion = '1.1.5';
+    $czAssetVersion = '1.2.0';
 
     // The shared topbar would otherwise derive its crumb from the admin
     // preview route name ("Cloudzy Admin Style Preview"). Give it a clean

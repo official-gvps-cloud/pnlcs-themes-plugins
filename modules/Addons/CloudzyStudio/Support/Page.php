@@ -44,25 +44,38 @@ final class Page
     /** Grid width of a section's columns. */
     public const GRID_COLUMNS = 12;
 
-    /** @var array<int, string> */
-    public const WIDGETS = [
-        'heading',
-        'text',
-        'button',
-        'image',
-        'spacer',
-        'hero',
-        'features',
-        'steps',
-        'faq',
-        'cta',
-        'domain-search',
-        'hosting-plans',
-        'html',
-    ];
+    /**
+     * Every widget type the document may contain. Derived from the registry
+     * so a new widget is declared once, in Widgets.php.
+     *
+     * @return array<int, string>
+     */
+    public static function widgets(): array
+    {
+        return Widgets::types();
+    }
 
     /** @var array<int, string> */
     public const PADDING = ['none', 'sm', 'md', 'lg', 'xl'];
+
+    /**
+     * Curated look per widget type, kept for callers that read the constant;
+     * the registry (Widgets.php) is the source of truth.
+     *
+     * @return array<string, array<int, string>>
+     */
+    public static function variants(): array
+    {
+        $out = [];
+        foreach (Widgets::all() as $type => $def) {
+            if (! empty($def['variants'])) {
+                $out[$type] = $def['variants'];
+            }
+        }
+
+        return $out;
+    }
+
 
     /** Tags allowed inside an html widget (everything else is stripped). */
     private const HTML_ALLOWED = '<p><br><strong><em><b><i><u><a><ul><ol><li><h2><h3><h4><span>';
@@ -200,6 +213,10 @@ final class Page
             'background' => $background,
             'anchor' => self::sanitizeId((string) ($section['anchor'] ?? ''), ''),
             'class' => self::sanitizeClass((string) ($section['class'] ?? '')),
+            'style' => self::sanitizeStyle($section['style'] ?? []),
+            'motion' => Motion::sanitize($section['motion'] ?? 'none'),
+            'decor' => Decor::sanitize($section['decor'] ?? 'none'),
+            'overlap' => ! empty($section['overlap']),
             'columns' => $columns,
         ];
     }
@@ -245,7 +262,7 @@ final class Page
     private static function sanitizeWidget(array $widget, string $fallbackId): ?array
     {
         $type = (string) ($widget['type'] ?? '');
-        if (! in_array($type, self::WIDGETS, true)) {
+        if (! in_array($type, self::widgets(), true)) {
             return null;
         }
         $propsIn = is_array($widget['props'] ?? null) ? $widget['props'] : [];
@@ -255,77 +272,65 @@ final class Page
             'id' => self::sanitizeId((string) ($widget['id'] ?? ''), $fallbackId),
             'type' => $type,
             'props' => $props,
+            'style' => self::sanitizeStyle($widget['style'] ?? []),
+            'motion' => Motion::sanitize($widget['motion'] ?? 'none'),
         ];
     }
 
     /**
+     * Props are sanitized field by field from the widget registry, so the
+     * schema a widget accepts is declared exactly once (Widgets.php).
+     *
      * @param  array<string, mixed>  $props
      * @return array<string, mixed>
      */
     private static function sanitizeProps(string $type, array $props): array
     {
-        return match ($type) {
-            'heading' => [
-                'text' => self::text($props['text'] ?? '', 200),
-                'level' => in_array((string) ($props['level'] ?? '2'), ['1', '2', '3'], true) ? (string) $props['level'] : '2',
-                'align' => self::align($props['align'] ?? 'left'),
-            ],
-            'text' => [
-                'text' => self::text($props['text'] ?? '', 4000),
-                'align' => self::align($props['align'] ?? 'left'),
-            ],
-            'button' => [
-                'label' => self::text($props['label'] ?? 'Learn more', 80),
-                'url' => self::url($props['url'] ?? '#'),
-                'style' => in_array($props['style'] ?? '', ['primary', 'secondary', 'ghost'], true) ? (string) $props['style'] : 'primary',
-                'align' => self::align($props['align'] ?? 'left'),
-            ],
-            'image' => [
-                'src' => self::imageSrc((string) ($props['src'] ?? '')),
-                'alt' => self::text($props['alt'] ?? '', 160),
-            ],
-            'spacer' => [
-                'size' => in_array($props['size'] ?? '', self::PADDING, true) ? (string) $props['size'] : 'md',
-            ],
-            'hero' => [
-                'title' => self::text($props['title'] ?? '', 160),
-                'subtitle' => self::text($props['subtitle'] ?? '', 400),
-                'button_label' => self::text($props['button_label'] ?? '', 80),
-                'button_url' => self::url($props['button_url'] ?? '#'),
-                'align' => self::align($props['align'] ?? 'left'),
-            ],
-            'features' => [
-                'title' => self::text($props['title'] ?? '', 160),
-                'subtitle' => self::text($props['subtitle'] ?? '', 400),
-                'items' => self::sanitizeItems($props['items'] ?? [], ['icon', 'title', 'desc'], 12),
-            ],
-            'steps' => [
-                'title' => self::text($props['title'] ?? '', 160),
-                'items' => self::sanitizeItems($props['items'] ?? [], ['title', 'desc'], 8),
-            ],
-            'faq' => [
-                'title' => self::text($props['title'] ?? '', 160),
-                'items' => self::sanitizeItems($props['items'] ?? [], ['question', 'answer'], 20),
-            ],
-            'cta' => [
-                'title' => self::text($props['title'] ?? '', 160),
-                'subtitle' => self::text($props['subtitle'] ?? '', 400),
-                'button_label' => self::text($props['button_label'] ?? '', 80),
-                'button_url' => self::url($props['button_url'] ?? '#'),
-            ],
-            'domain-search' => [
-                'title' => self::text($props['title'] ?? '', 160),
-                'subtitle' => self::text($props['subtitle'] ?? '', 400),
-            ],
-            'hosting-plans' => [
-                'title' => self::text($props['title'] ?? '', 160),
-                'subtitle' => self::text($props['subtitle'] ?? '', 400),
-            ],
-            'html' => [
-                'html' => self::sanitizeHtml((string) ($props['html'] ?? '')),
-            ],
-            default => [],
-        };
+        $definition = Widgets::all()[$type] ?? null;
+        if ($definition === null) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($definition['fields'] as $field) {
+            $key = $field['key'];
+            $value = $props[$key] ?? ($field['default'] ?? '');
+            $out[$key] = match ($field['type']) {
+                'select' => self::option($value, $field['options'] ?? []),
+                'url' => self::url($value),
+                'image' => self::imageSrc((string) $value),
+                'html' => self::sanitizeHtml((string) $value),
+                'textarea' => self::text($value, (int) ($field['max'] ?? 400)),
+                default => self::text($value, (int) ($field['max'] ?? 160)),
+            };
+        }
+
+        if (! empty($definition['items'])) {
+            $out['items'] = self::sanitizeItems(
+                $props['items'] ?? [],
+                $definition['items']['keys'],
+                (int) $definition['items']['max']
+            );
+        }
+
+        if (! empty($definition['variants'])) {
+            $out = ['variant' => self::variant($type, $props['variant'] ?? '')] + $out;
+        }
+
+        return $out;
+    }
+
+    /**
+     * One of a select field's declared option values, else the first option.
+     *
+     * @param  array<int, array{0: string, 1: string}>  $options
+     */
+    private static function option(mixed $value, array $options): string
+    {
+        $allowed = array_map(static fn ($opt) => (string) $opt[0], $options);
+        $value = (string) $value;
+
+        return in_array($value, $allowed, true) ? $value : ($allowed[0] ?? '');
     }
 
     /**
@@ -428,6 +433,249 @@ final class Page
         $hex = Palette::normalize($value);
 
         return $hex ?? 'default';
+    }
+
+    /* ── Freeform style overrides ─────────────────────────────────────── */
+
+    /**
+     * Optional per-element style overrides from the builder's Advanced panel.
+     * Every key is whitelisted, every value is validated and range-clamped;
+     * the renderer only maps them onto CSS custom properties, so nothing the
+     * admin types can become arbitrary CSS.
+     *
+     * @return array<string, mixed>
+     */
+    public static function sanitizeStyle(mixed $raw): array
+    {
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $style = [];
+        foreach (['color', 'bg'] as $key) {
+            $hex = Palette::normalize((string) ($raw[$key] ?? ''));
+            if ($hex !== null) {
+                $style[$key] = $hex;
+            }
+        }
+
+        // key => allowed unit => [min, max] (units differ in natural scale)
+        $lengths = [
+            'fs' => ['px' => [8, 96], 'rem' => [0.5, 6], 'em' => [0.5, 6]],
+            'lh' => ['' => [0.8, 3], 'em' => [0.8, 3]],
+            'ls' => ['px' => [-2, 10], 'em' => [-0.2, 1]],
+            'gap' => ['px' => [0, 96], 'rem' => [0, 6]],
+            'max' => ['px' => [120, 2400], 'rem' => [10, 150], '%' => [10, 100], 'vw' => [10, 100]],
+            'min_h' => ['px' => [0, 2000], 'rem' => [0, 120], 'vh' => [0, 100]],
+            'radius' => ['px' => [0, 80], 'rem' => [0, 5], '%' => [0, 50]],
+        ];
+        foreach ($lengths as $key => $ranges) {
+            $value = self::length($raw[$key] ?? null, $ranges);
+            if ($value !== null) {
+                $style[$key] = $value;
+            }
+        }
+
+        foreach (['pad', 'mar'] as $key) {
+            $box = self::box($raw[$key] ?? null);
+            if ($box !== null) {
+                $style[$key] = $box;
+            }
+        }
+
+        $fw = (string) ($raw['fw'] ?? '');
+        if (in_array($fw, ['300', '400', '500', '600', '700', '800', '900'], true)) {
+            $style['fw'] = $fw;
+        }
+        $ta = (string) ($raw['ta'] ?? '');
+        if (in_array($ta, ['left', 'center', 'right'], true)) {
+            $style['ta'] = $ta;
+        }
+        $tt = (string) ($raw['tt'] ?? '');
+        if (in_array($tt, ['none', 'uppercase'], true)) {
+            $style['tt'] = $tt;
+        }
+        $shadow = (string) ($raw['shadow'] ?? '');
+        if (in_array($shadow, ['none', 'sm', 'md', 'lg'], true)) {
+            $style['shadow'] = $shadow;
+        }
+        if (isset($raw['opacity']) && is_numeric($raw['opacity'])) {
+            $style['opacity'] = (string) round(max(0.0, min(1.0, (float) $raw['opacity'])), 2);
+        }
+
+        $hoverRaw = is_array($raw['hover'] ?? null) ? $raw['hover'] : [];
+        $hover = [];
+        foreach (['color', 'bg'] as $key) {
+            $hex = Palette::normalize((string) ($hoverRaw[$key] ?? ''));
+            if ($hex !== null) {
+                $hover[$key] = $hex;
+            }
+        }
+        $lift = self::length($hoverRaw['lift'] ?? null, ['px' => [0, 16]]);
+        if ($lift !== null) {
+            $hover['lift'] = $lift;
+        }
+        if (isset($hoverRaw['scale']) && is_numeric($hoverRaw['scale'])) {
+            $hover['scale'] = (string) round(max(1.0, min(1.15, (float) $hoverRaw['scale'])), 2);
+        }
+        if ($hover !== []) {
+            $style['hover'] = $hover;
+        }
+
+        return $style;
+    }
+
+    /**
+     * A CSS length in one of the allowed units, range-checked per unit.
+     *
+     * @param  array<string, array{0: float|int, 1: float|int}>  $ranges
+     */
+    private static function length(mixed $value, array $ranges): ?string
+    {
+        if (! is_scalar($value)) {
+            return null;
+        }
+        $value = trim((string) $value);
+        if ($value === '' || preg_match('/^(-?\d{1,4}(?:\.\d{1,2})?)(px|rem|em|%|vw|vh)?$/', $value, $m) !== 1) {
+            return null;
+        }
+        $unit = $m[2] ?? '';
+        if (! isset($ranges[$unit])) {
+            return null;
+        }
+        [$min, $max] = $ranges[$unit];
+        $number = (float) $m[1];
+        if ($number < $min || $number > $max) {
+            return null;
+        }
+        $num = $m[1];
+        if (str_contains($num, '.')) {
+            $num = rtrim(rtrim($num, '0'), '.');
+        }
+        if ($num === '' || $num === '-') {
+            $num = '0';
+        }
+
+        return $num.$unit;
+    }
+
+    /**
+     * Four-sided spacing (top right bottom left); one value expands.
+     *
+     * @return array<int, string>|null
+     */
+    private static function box(mixed $value): ?array
+    {
+        if (is_string($value)) {
+            $value = preg_split('/\s+/', trim($value)) ?: [];
+        }
+        if (! is_array($value)) {
+            return null;
+        }
+        $parts = array_values($value);
+        if (count($parts) === 1) {
+            $parts = array_fill(0, 4, $parts[0]);
+        }
+        if (count($parts) !== 4) {
+            return null;
+        }
+        $out = [];
+        foreach ($parts as $part) {
+            $len = self::length($part, ['px' => [0, 160], 'rem' => [0, 10]]);
+            if ($len === null) {
+                return null;
+            }
+            $out[] = $len;
+        }
+
+        return $out;
+    }
+
+    private static function variant(string $type, mixed $value): string
+    {
+        $options = Widgets::variants($type);
+        $value = (string) $value;
+
+        return in_array($value, $options, true) ? $value : ($options[0] ?? '');
+    }
+
+    /**
+     * A sanitized style array as CSS custom properties for a style attribute.
+     * Names are fixed here, so only whitelisted values are ever printed.
+     *
+     * @param  array<string, mixed>  $style
+     */
+    public static function styleVars(array $style): string
+    {
+        $map = [
+            'color' => '--czw-el-color',
+            'bg' => '--czw-el-bg',
+            'fs' => '--czw-el-fs',
+            'lh' => '--czw-el-lh',
+            'ls' => '--czw-el-ls',
+            'fw' => '--czw-el-fw',
+            'ta' => '--czw-el-ta',
+            'tt' => '--czw-el-tt',
+            'gap' => '--czw-el-gap',
+            'max' => '--czw-el-max',
+            'min_h' => '--czw-el-min-h',
+            'radius' => '--czw-el-radius',
+            'opacity' => '--czw-el-opacity',
+        ];
+        $out = '';
+        foreach ($map as $key => $var) {
+            if (isset($style[$key]) && $style[$key] !== '') {
+                $out .= $var.':'.$style[$key].';';
+            }
+        }
+        foreach (['pad' => '--czw-el-pad', 'mar' => '--czw-el-mar'] as $key => $prefix) {
+            $box = $style[$key] ?? null;
+            if (is_array($box) && count($box) === 4) {
+                $out .= $prefix.'-t:'.$box[0].';'.$prefix.'-r:'.$box[1].';'.$prefix.'-b:'.$box[2].';'.$prefix.'-l:'.$box[3].';';
+            }
+        }
+        $hover = is_array($style['hover'] ?? null) ? $style['hover'] : [];
+        foreach (['color' => '--czw-el-hover-color', 'bg' => '--czw-el-hover-bg', 'lift' => '--czw-el-hover-lift', 'scale' => '--czw-el-hover-scale'] as $key => $var) {
+            if (isset($hover[$key])) {
+                $out .= $var.':'.$hover[$key].';';
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Classes that switch on the style features which are not plain custom
+     * properties (hover transitions, shadow presets, guarded typography).
+     *
+     * @param  array<string, mixed>  $style
+     */
+    public static function styleClasses(array $style): string
+    {
+        $classes = [];
+        $hover = is_array($style['hover'] ?? null) ? $style['hover'] : [];
+        if (isset($hover['bg'])) {
+            $classes[] = 'czw-el-hover-bg';
+        }
+        if (isset($hover['color'])) {
+            $classes[] = 'czw-el-hover-color';
+        }
+        if (isset($hover['lift']) || isset($hover['scale'])) {
+            $classes[] = 'czw-el-hover-move';
+        }
+        if (($style['shadow'] ?? '') !== '') {
+            $classes[] = 'czw-el-shadow-'.$style['shadow'];
+        }
+        foreach (['fs', 'fw', 'lh', 'ls', 'tt', 'color', 'ta', 'gap', 'max', 'min_h', 'radius', 'opacity', 'pad', 'mar'] as $key) {
+            if (isset($style[$key]) && $style[$key] !== '' && $style[$key] !== []) {
+                $classes[] = 'czw-el-'.str_replace('_', '-', $key);
+            }
+        }
+        if (isset($style['bg']) && $style['bg'] !== '') {
+            $classes[] = 'czw-el-bg';
+        }
+
+        return implode(' ', $classes);
     }
 
     private static function sanitizeId(string $id, string $fallback): string

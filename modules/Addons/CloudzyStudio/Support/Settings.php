@@ -43,6 +43,13 @@ final class Settings
 
     private const KEY_PAGE = 'page';
 
+    private const KEY_PAGE_REVISIONS = 'page_revisions';
+
+    private const KEY_PAGE_LIBRARY = 'page_library';
+
+    /** How many saved-page snapshots are kept for the History popover. */
+    public const MAX_PAGE_REVISIONS = 20;
+
     private const KEY_NAV_PROMO = 'nav_promo';
 
     private const KEY_FOOTER = 'footer';
@@ -571,6 +578,132 @@ final class Settings
         } catch (\Throwable) {
             self::writeJson(self::KEY_PAGE, Page::empty());
         }
+    }
+
+    /* ── Page revisions (History popover) ────────────────────────────── */
+
+    /**
+     * Snapshot the current page before it is replaced. Newest first, capped.
+     *
+     * @return array<int, array{id: string, at: string, label: string, document: array<string, mixed>}>
+     */
+    public static function pageRevisions(): array
+    {
+        $raw = self::readJson(self::KEY_PAGE_REVISIONS);
+        $rows = is_array($raw['items'] ?? null) ? $raw['items'] : [];
+        $out = [];
+        foreach ($rows as $row) {
+            if (! is_array($row) || ! is_array($row['document'] ?? null)) {
+                continue;
+            }
+            $out[] = [
+                'id' => (string) ($row['id'] ?? ''),
+                'at' => (string) ($row['at'] ?? ''),
+                'label' => (string) ($row['label'] ?? 'Saved page'),
+                'document' => $row['document'],
+            ];
+        }
+
+        return array_slice($out, 0, self::MAX_PAGE_REVISIONS);
+    }
+
+    /**
+     * @param  array<string, mixed>  $document
+     */
+    public static function pushPageRevision(array $document, string $label = 'Saved page'): void
+    {
+        if (! Page::isActive($document)) {
+            return;
+        }
+        $rows = self::pageRevisions();
+        $encoded = json_encode($document, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        foreach ($rows as $index => $row) {
+            if (json_encode($row['document'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) === $encoded) {
+                array_splice($rows, $index, 1);
+                break;
+            }
+        }
+        array_unshift($rows, [
+            'id' => bin2hex(random_bytes(6)),
+            'at' => date('c'),
+            'label' => mb_substr($label, 0, 60),
+            'document' => Page::sanitize($document),
+        ]);
+        self::writeJson(self::KEY_PAGE_REVISIONS, ['schema' => 1, 'items' => array_slice($rows, 0, self::MAX_PAGE_REVISIONS)]);
+    }
+
+    public static function deletePageRevision(string $id): void
+    {
+        $rows = array_values(array_filter(
+            self::pageRevisions(),
+            static fn (array $row): bool => $row['id'] !== $id
+        ));
+        self::writeJson(self::KEY_PAGE_REVISIONS, ['schema' => 1, 'items' => $rows]);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public static function pageRevision(string $id): ?array
+    {
+        foreach (self::pageRevisions() as $row) {
+            if ($row['id'] === $id) {
+                return $row;
+            }
+        }
+
+        return null;
+    }
+
+    /* ── Saved pages (Library) ──────────────────────────────────────── */
+
+    /**
+     * @return array<string, array{label: string, saved_at: string, document: array<string, mixed>}>
+     */
+    public static function pageLibrary(): array
+    {
+        $raw = self::readJson(self::KEY_PAGE_LIBRARY);
+        $out = [];
+        foreach ($raw as $name => $row) {
+            if (! is_array($row) || ! is_array($row['document'] ?? null)) {
+                continue;
+            }
+            $out[(string) $name] = [
+                'label' => (string) ($row['label'] ?? $name),
+                'saved_at' => (string) ($row['saved_at'] ?? ''),
+                'document' => $row['document'],
+            ];
+        }
+
+        return $out;
+    }
+
+    public static function savePageToLibrary(string $name, array $document): void
+    {
+        $name = mb_substr(trim($name), 0, 60);
+        if ($name === '') {
+            $name = 'Page '.date('Y-m-d H:i');
+        }
+        $library = self::pageLibrary();
+        $library[$name] = ['label' => $name, 'saved_at' => date('c'), 'document' => Page::sanitize($document)];
+        self::writeJson(self::KEY_PAGE_LIBRARY, $library);
+    }
+
+    public static function deletePageFromLibrary(string $name): void
+    {
+        $library = self::pageLibrary();
+        unset($library[$name]);
+        self::writeJson(self::KEY_PAGE_LIBRARY, $library);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public static function pageFromLibrary(string $name): ?array
+    {
+        $library = self::pageLibrary();
+
+        return $library[$name]['document'] ?? null;
     }
 
     /**

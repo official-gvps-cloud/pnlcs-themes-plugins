@@ -7,8 +7,10 @@
  *   - dragging a widget or section inside the canvas tells the parent where
  *     it was dropped;
  *   - contenteditable fields report their new text to the parent;
- *   - the column resizers report the requested span split.
- * The parent re-renders the canvas after every accepted change.
+ *   - the column resizers report the requested span split;
+ *   - the parent can push live style overrides, a device width and a
+ *     preview mode without reloading the frame.
+ * The parent re-renders the canvas after every accepted structural change.
  */
 (function () {
     'use strict';
@@ -16,6 +18,8 @@
     if (!document.querySelector('[data-cz-section-id]') && !document.querySelector('[data-cz-add-section]')) {
         return;
     }
+
+    var previewMode = false;
 
     function post(message) {
         message.__czCanvas = true;
@@ -48,23 +52,28 @@
     }
 
     document.addEventListener('click', function (event) {
+        if (previewMode) { return; }
         if (event.target.closest('[data-cz-edit]')) {
             // Inline editing: select the widget, do not treat as a navigation click.
             event.preventDefault();
             var w = closestWidget(event.target);
-            if (w) { post({ type: 'select', kind: 'widget', id: w.getAttribute('data-cz-widget-id') }); }
+            if (w) { postSelectWidget(w); }
             return;
         }
         var widget = closestWidget(event.target);
         if (widget) {
             event.preventDefault();
-            post({ type: 'select', kind: 'widget', id: widget.getAttribute('data-cz-widget-id') });
+            postSelectWidget(widget);
             return;
         }
         var col = closestColumn(event.target);
         if (col) {
             event.preventDefault();
-            post({ type: 'select', kind: 'column', id: col.getAttribute('data-cz-col-id') });
+            var colSection = closestSection(col);
+            post({
+                type: 'select', kind: 'column', id: col.getAttribute('data-cz-col-id'),
+                sectionId: colSection ? colSection.getAttribute('data-cz-section-id') : ''
+            });
             return;
         }
         var section = closestSection(event.target);
@@ -74,8 +83,19 @@
         }
     });
 
+    function postSelectWidget(widget) {
+        var section = closestSection(widget);
+        var col = closestColumn(widget);
+        post({
+            type: 'select', kind: 'widget', id: widget.getAttribute('data-cz-widget-id'),
+            sectionId: section ? section.getAttribute('data-cz-section-id') : '',
+            columnId: col ? col.getAttribute('data-cz-col-id') : ''
+        });
+    }
+
     /* Links inside the canvas must never navigate away while editing. */
     document.addEventListener('click', function (event) {
+        if (previewMode) { return; }
         var a = event.target.closest('a[href]');
         if (a) { event.preventDefault(); }
     }, true);
@@ -83,6 +103,7 @@
     /* ── Inline editing ────────────────────────────────────────────────── */
     document.querySelectorAll('[data-cz-edit]').forEach(function (el) {
         el.addEventListener('input', function () {
+            if (previewMode) { return; }
             var widget = closestWidget(el);
             if (!widget) { return; }
             post({
@@ -98,6 +119,27 @@
                 el.blur();
             }
         });
+    });
+
+    /* ── Widget hover toolbar ─────────────────────────────────────────── */
+    document.querySelectorAll('[data-cz-widget-id]').forEach(function (widget) {
+        var bar = widget.querySelector(':scope > .czw-edit-widget-bar');
+        if (!bar) { return; }
+        var dup = bar.querySelector('[data-cz-widget-dup]');
+        var del = bar.querySelector('[data-cz-widget-del]');
+        var id = widget.getAttribute('data-cz-widget-id');
+        if (dup) {
+            dup.addEventListener('click', function (event) {
+                event.stopPropagation(); event.preventDefault();
+                post({ type: 'widget-duplicate', widgetId: id });
+            });
+        }
+        if (del) {
+            del.addEventListener('click', function (event) {
+                event.stopPropagation(); event.preventDefault();
+                post({ type: 'widget-delete', widgetId: id });
+            });
+        }
     });
 
     /* ── Drag & drop inside the canvas ─────────────────────────────────── */
@@ -117,6 +159,7 @@
     document.querySelectorAll('[data-cz-widget-id]').forEach(function (widget) {
         widget.setAttribute('draggable', 'true');
         widget.addEventListener('dragstart', function (event) {
+            if (previewMode) { event.preventDefault(); return; }
             dragPayload = widgetPayload(widget);
             event.dataTransfer.setData('application/x-cz-widget', JSON.stringify(dragPayload));
             event.dataTransfer.effectAllowed = 'move';
@@ -135,6 +178,7 @@
         var bar = section.querySelector(':scope > .czw-edit-section-bar');
         if (!bar) { return; }
         bar.addEventListener('dragstart', function (event) {
+            if (previewMode) { event.preventDefault(); return; }
             dragPayload = { kind: 'section', sectionId: section.getAttribute('data-cz-section-id') };
             event.dataTransfer.setData('application/x-cz-section', JSON.stringify(dragPayload));
             event.dataTransfer.effectAllowed = 'move';
@@ -181,6 +225,7 @@
 
     document.querySelectorAll('[data-cz-col-id]').forEach(function (col) {
         col.addEventListener('dragover', function (event) {
+            if (previewMode) { return; }
             if (!dragPayload && !hasType(event, 'application/x-cz-widget') && !hasType(event, 'application/x-cz-palette')) { return; }
             event.preventDefault();
             event.dataTransfer.dropEffect = hasType(event, 'application/x-cz-palette') ? 'copy' : 'move';
@@ -217,6 +262,7 @@
     var addStrip = document.querySelector('[data-cz-add-section]');
     if (addStrip) {
         addStrip.addEventListener('dragover', function (event) {
+            if (previewMode) { return; }
             if (dragPayload && dragPayload.kind === 'widget') { event.preventDefault(); }
             else if (hasType(event, 'application/x-cz-palette')) { event.preventDefault(); }
         });
@@ -265,6 +311,7 @@
     /* ── Column resizers ───────────────────────────────────────────────── */
     document.querySelectorAll('[data-cz-resize]').forEach(function (handle) {
         handle.addEventListener('mousedown', function (event) {
+            if (previewMode) { return; }
             event.preventDefault();
             event.stopPropagation();
             var col = handle.closest('[data-cz-col-id]');
@@ -303,6 +350,44 @@
         });
     });
 
+    /* ── Live style overrides pushed by the parent ─────────────────────── */
+    function applyStyleMessage(data) {
+        var el = data.kind === 'section'
+            ? document.querySelector('[data-cz-section-id="' + cssEscape(data.id) + '"]')
+            : document.querySelector('[data-cz-widget-id="' + cssEscape(data.id) + '"]');
+        if (!el) { return; }
+        Array.from(el.classList).forEach(function (cls) {
+            if (cls.indexOf('czw-el-') === 0) { el.classList.remove(cls); }
+        });
+        String(data.classes || '').split(' ').forEach(function (cls) {
+            if (cls) { el.classList.add(cls); }
+        });
+        Array.from(el.style).forEach(function (prop) {
+            if (prop.indexOf('--czw-el-') === 0) { el.style.removeProperty(prop); }
+        });
+        String(data.vars || '').split(';').forEach(function (decl) {
+            var i = decl.indexOf(':');
+            if (i > 0) { el.style.setProperty(decl.slice(0, i).trim(), decl.slice(i + 1).trim()); }
+        });
+    }
+
+    /* ── Device width + preview mode ──────────────────────────────────── */
+    function applyDevice(device) {
+        var page = document.querySelector('[data-cz-canvas-page]');
+        if (!page) { return; }
+        page.style.maxWidth = device === 'tablet' ? '768px' : device === 'mobile' ? '390px' : '100%';
+        page.style.marginInline = 'auto';
+    }
+
+    function applyPreview(on) {
+        previewMode = !!on;
+        document.body.classList.toggle('czw-preview-mode', previewMode);
+        if (previewMode) { clearSelection(); }
+        document.querySelectorAll('[data-cz-edit]').forEach(function (el) {
+            el.setAttribute('contenteditable', previewMode ? 'false' : 'true');
+        });
+    }
+
     /* ── Messages from the parent ──────────────────────────────────────── */
     window.addEventListener('message', function (event) {
         if (event.origin !== window.location.origin) { return; }
@@ -313,9 +398,12 @@
             select(data.kind, data.id);
         } else if (data.type === 'clear-selection') {
             clearSelection();
-        } else if (data.type === 'highlight-drop') {
-            // The parent is dragging from its palette: highlight the column
-            // under the pointer (handled by the parent's own hover tracking).
+        } else if (data.type === 'style') {
+            applyStyleMessage(data);
+        } else if (data.type === 'device') {
+            applyDevice(data.device);
+        } else if (data.type === 'preview') {
+            applyPreview(data.on);
         }
     });
 

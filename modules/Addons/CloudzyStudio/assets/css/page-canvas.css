@@ -36,6 +36,24 @@
 .czw-edit-widget [contenteditable="true"] { cursor: text; }
 .czw-edit-widget [contenteditable="true"]:focus { outline: 2px solid #93c5fd; outline-offset: 2px; border-radius: 4px; }
 
+/* Widget hover toolbar (label + duplicate/delete) */
+.czw-edit-widget-bar {
+    position: absolute; top: -10px; right: 8px; z-index: 18;
+    display: flex; align-items: center; gap: 2px;
+    background: #0f172a; color: #fff; border-radius: 7px; padding: 2px 3px;
+    font: 600 10.5px/1 Inter, system-ui, sans-serif;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, .28);
+    opacity: 0; pointer-events: none; transition: opacity .12s;
+}
+.czw-edit-widget:hover > .czw-edit-widget-bar,
+.czw-edit-widget.czw-is-selected > .czw-edit-widget-bar { opacity: 1; pointer-events: auto; }
+.czw-edit-widget-bar__label { padding: 0 6px 0 4px; text-transform: uppercase; letter-spacing: .06em; color: #cbd5e1; }
+.czw-edit-widget-bar button {
+    all: unset; cursor: pointer; width: 20px; height: 20px; border-radius: 5px;
+    display: grid; place-items: center; color: #e2e8f0; font-size: 11px;
+}
+.czw-edit-widget-bar button:hover { background: rgba(255, 255, 255, .16); color: #fff; }
+
 .czw-edit-drop {
     display: none; margin: 8px 0; padding: 14px;
     border: 2px dashed rgba(37, 99, 235, .5); border-radius: 8px;
@@ -43,6 +61,7 @@
     font: 600 12px/1 Inter, system-ui, sans-serif; text-align: center;
 }
 .czw-page-col.czw-is-drop-target > .czw-edit-drop { display: block; }
+.czw-page-col.czw-is-drop-target { outline: 2px dashed rgba(37, 99, 235, .55); outline-offset: 4px; background: rgba(37, 99, 235, .04); border-radius: 8px; }
 .czw-edit-widget + .czw-edit-drop { display: none; }
 .czw-page-col:empty > .czw-edit-drop,
 .czw-page-col.czw-is-drop-target > .czw-edit-drop { display: block; }
@@ -74,3 +93,16 @@
 
 /* While a drag is in progress the whole canvas shows a grabbing cursor. */
 body.czw-is-dragging, body.czw-is-dragging * { cursor: grabbing !important; user-select: none; }
+
+/* Preview mode: no editor chrome, links behave like the published page. */
+body.czw-preview-mode [data-cz-section-id],
+body.czw-preview-mode [data-cz-section-id]:hover,
+body.czw-preview-mode [data-cz-col-id],
+body.czw-preview-mode [data-cz-col-id]:hover,
+body.czw-preview-mode .czw-edit-widget,
+body.czw-preview-mode .czw-edit-widget:hover { outline: none !important; }
+body.czw-preview-mode .czw-edit-section-bar,
+body.czw-preview-mode .czw-edit-widget-bar,
+body.czw-preview-mode .czw-edit-drop,
+body.czw-preview-mode .czw-edit-resizer,
+body.czw-preview-mode .czw-edit-add-section { display: none !important; }

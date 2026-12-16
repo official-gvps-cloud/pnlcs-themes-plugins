@@ -9,9 +9,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
 use Modules\Addons\CloudzyStudio\Support\Branding;
 use Modules\Addons\CloudzyStudio\Support\Draft;
+use Modules\Addons\CloudzyStudio\Support\Media;
 use Modules\Addons\CloudzyStudio\Support\Page;
+use Modules\Addons\CloudzyStudio\Support\PageTemplates;
+use Modules\Addons\CloudzyStudio\Support\SectionPresets;
 use Modules\Addons\CloudzyStudio\Support\Settings;
 use Modules\Addons\CloudzyStudio\Support\Takeover;
+use Modules\Addons\CloudzyStudio\Support\Widgets;
 
 /**
  * The Website tab: freeform homepage builder (sections → columns → widgets).
@@ -32,9 +36,12 @@ class WebsiteController
         return view('cloudzy-studio::admin.website', [
             'page' => $page,
             'seeded' => $seeded,
-            'widgets' => Page::WIDGETS,
+            'widgets' => Page::widgets(),
             'layouts' => Page::LAYOUTS,
             'paddings' => Page::PADDING,
+            'sectionPresets' => SectionPresets::all(),
+            'pageTemplates' => PageTemplates::all(),
+            'widgetRegistry' => Widgets::forBuilder(),
         ]);
     }
 
@@ -49,6 +56,12 @@ class WebsiteController
         ]);
 
         $document = Page::sanitize(is_array($data['document'] ?? null) ? $data['document'] : []);
+        // Keep the previous page as a revision before it is replaced, so the
+        // builder's History popover can restore it.
+        $previous = Settings::page();
+        if (Page::isActive($previous)) {
+            Settings::pushPageRevision($previous, 'Before save');
+        }
         Settings::savePage($document);
 
         if ($request->expectsJson() || $request->ajax()) {
@@ -184,5 +197,60 @@ class WebsiteController
             'src' => $path,
             'url' => Branding::assetUrl($path),
         ]);
+    }
+
+    /**
+     * The media library: images already stored in the upload folder.
+     */
+    public function media()
+    {
+        return response()->json([
+            'success' => true,
+            'items' => Media::all(),
+        ]);
+    }
+
+    /**
+     * Saved-page snapshots for the History popover.
+     */
+    public function revisions()
+    {
+        return response()->json([
+            'success' => true,
+            'items' => array_map(static fn (array $row): array => [
+                'id' => $row['id'],
+                'at' => $row['at'],
+                'label' => $row['label'],
+            ], Settings::pageRevisions()),
+        ]);
+    }
+
+    /**
+     * Restore one saved snapshot as the current page.
+     */
+    public function restoreRevision(Request $request, string $id)
+    {
+        $row = Settings::pageRevision($id);
+        if ($row === null) {
+            return response()->json(['success' => false, 'message' => 'That revision no longer exists.'], 404);
+        }
+        $current = Settings::page();
+        if (Page::isActive($current)) {
+            Settings::pushPageRevision($current, 'Saved before restore');
+        }
+        Settings::savePage($row['document']);
+
+        return response()->json([
+            'success' => true,
+            'document' => Settings::page(),
+            'message' => 'Revision restored.',
+        ]);
+    }
+
+    public function deleteRevision(string $id)
+    {
+        Settings::deletePageRevision($id);
+
+        return response()->json(['success' => true, 'items' => Settings::pageRevisions()]);
     }
 }

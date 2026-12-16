@@ -3,17 +3,18 @@
     $p = $widget['props'] ?? [];
     $align = $p['align'] ?? 'left';
     $alignStyle = 'text-align:'.$align.';';
+    $variant = (string) ($p['variant'] ?? '');
     $czEdit = !empty($czEdit);
 @endphp
 
 @if($type === 'heading')
     @php $level = in_array((string) ($p['level'] ?? '2'), ['1', '2', '3'], true) ? (string) $p['level'] : '2'; @endphp
     @if($level === '1')
-        <h1 class="czw-page-heading" style="{{ $alignStyle }}" @if($czEdit) data-cz-edit="text" contenteditable="true" spellcheck="false" @endif>{{ $p['text'] ?? '' }}</h1>
+        <h1 class="czw-page-heading {{ $variant !== '' ? 'czw-page-heading--'.$variant : '' }}" style="{{ $alignStyle }}" @if($czEdit) data-cz-edit="text" contenteditable="true" spellcheck="false" @endif>{{ $p['text'] ?? '' }}</h1>
     @elseif($level === '3')
-        <h3 class="czw-page-heading" style="{{ $alignStyle }}" @if($czEdit) data-cz-edit="text" contenteditable="true" spellcheck="false" @endif>{{ $p['text'] ?? '' }}</h3>
+        <h3 class="czw-page-heading {{ $variant !== '' ? 'czw-page-heading--'.$variant : '' }}" style="{{ $alignStyle }}" @if($czEdit) data-cz-edit="text" contenteditable="true" spellcheck="false" @endif>{{ $p['text'] ?? '' }}</h3>
     @else
-        <h2 class="czw-page-heading" style="{{ $alignStyle }}" @if($czEdit) data-cz-edit="text" contenteditable="true" spellcheck="false" @endif>{{ $p['text'] ?? '' }}</h2>
+        <h2 class="czw-page-heading {{ $variant !== '' ? 'czw-page-heading--'.$variant : '' }}" style="{{ $alignStyle }}" @if($czEdit) data-cz-edit="text" contenteditable="true" spellcheck="false" @endif>{{ $p['text'] ?? '' }}</h2>
     @endif
 
 @elseif($type === 'text')
@@ -29,7 +30,7 @@
         };
     @endphp
     <div class="czw-page-btn-wrap" style="{{ $alignStyle }}">
-        <a class="{{ $btnClass }}" href="{{ $p['url'] ?? '#' }}" @if($czEdit) data-cz-edit="label" @endif>{{ $p['label'] ?? 'Learn more' }}</a>
+        <a class="{{ $btnClass }}" href="{{ $p['url'] ?? '#' }}"><span @if($czEdit) data-cz-edit="label" contenteditable="true" spellcheck="false" @endif>{{ $p['label'] ?? 'Learn more' }}</span></a>
     </div>
 
 @elseif($type === 'image')
@@ -58,7 +59,7 @@
     <div class="czw-page-spacer czw-page-spacer--{{ $p['size'] ?? 'md' }}" aria-hidden="true"></div>
 
 @elseif($type === 'hero')
-    <div class="czw-page-hero" style="{{ $alignStyle }}">
+    <div class="czw-page-hero czw-page-hero--{{ $variant !== '' ? $variant : 'centered' }}" style="{{ $alignStyle }}">
         @if(($p['title'] ?? '') !== '' || $czEdit)
             <h1 class="czw-page-hero__title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h1>
         @endif
@@ -66,7 +67,7 @@
             <p class="czw-page-hero__sub" @if($czEdit) data-cz-edit="subtitle" contenteditable="true" spellcheck="false" @endif>{{ $p['subtitle'] ?? '' }}</p>
         @endif
         @if(($p['button_label'] ?? '') !== '')
-            <a class="czw-btn" href="{{ $p['button_url'] ?? '#' }}" @if($czEdit) data-cz-edit="button_label" @endif>{{ $p['button_label'] }}</a>
+            <a class="czw-btn" href="{{ $p['button_url'] ?? '#' }}"><span @if($czEdit) data-cz-edit="button_label" contenteditable="true" spellcheck="false" @endif>{{ $p['button_label'] }}</span></a>
         @endif
     </div>
 
@@ -77,7 +78,7 @@
     @if(($p['subtitle'] ?? '') !== '' || $czEdit)
         <p class="section-subtitle" @if($czEdit) data-cz-edit="subtitle" contenteditable="true" spellcheck="false" @endif>{{ $p['subtitle'] ?? '' }}</p>
     @endif
-    <div class="czw-features__grid">
+    <div class="czw-features__grid czw-features__grid--{{ $variant !== '' ? $variant : 'grid' }}">
         @foreach(($p['items'] ?? []) as $item)
             <div class="czw-feature">
                 <i class="{{ $item['icon'] ?? 'ri-check-line' }}" aria-hidden="true"></i>
@@ -91,7 +92,7 @@
     @if(($p['title'] ?? '') !== '' || $czEdit)
         <h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>
     @endif
-    <div class="czw-steps__grid" style="margin-top:34px;">
+    <div class="czw-steps__grid czw-steps__grid--{{ $variant !== '' ? $variant : 'default' }}" style="margin-top:34px;">
         @foreach(($p['items'] ?? []) as $index => $item)
             <div class="czw-step">
                 <span class="czw-step__num">{{ $index + 1 }}</span>
@@ -105,7 +106,7 @@
     @if(($p['title'] ?? '') !== '' || $czEdit)
         <h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>
     @endif
-    <div class="faq" style="max-width:760px;margin:24px auto 0;">
+    <div class="faq faq--{{ $variant !== '' ? $variant : 'simple' }}" style="max-width:760px;margin:24px auto 0;">
         @foreach(($p['items'] ?? []) as $item)
             <div class="faq__item">
                 <button type="button" class="faq__question" @if($czEdit) data-cz-edit="items.{{ $loop->index }}.question" contenteditable="true" spellcheck="false" @endif>{{ $item['question'] ?? '' }}</button>
@@ -115,7 +116,7 @@
     </div>
 
 @elseif($type === 'cta')
-    <div class="czw-page-cta" style="text-align:center;">
+    <div class="czw-page-cta czw-page-cta--{{ $variant !== '' ? $variant : 'banner' }}" style="text-align:center;">
         @if(($p['title'] ?? '') !== '' || $czEdit)
             <h2 class="czw-page-cta__title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>
         @endif
@@ -123,7 +124,7 @@
             <p class="czw-page-cta__sub" @if($czEdit) data-cz-edit="subtitle" contenteditable="true" spellcheck="false" @endif>{{ $p['subtitle'] ?? '' }}</p>
         @endif
         @if(($p['button_label'] ?? '') !== '')
-            <a class="czw-btn" href="{{ $p['button_url'] ?? '#' }}" @if($czEdit) data-cz-edit="button_label" @endif>{{ $p['button_label'] }}</a>
+            <a class="czw-btn" href="{{ $p['button_url'] ?? '#' }}"><span @if($czEdit) data-cz-edit="button_label" contenteditable="true" spellcheck="false" @endif>{{ $p['button_label'] }}</span></a>
         @endif
     </div>
 
@@ -155,7 +156,7 @@
             $czTlds = collect(['.com', '.net', '.org', '.io', '.co', '.dev', '.app', '.online']);
         }
     @endphp
-    <div class="czw-page-embed">
+    <div class="czw-page-embed czw-page-embed--domain czw-page-embed--{{ $variant !== '' ? $variant : 'default' }}">
         @if(($p['title'] ?? '') !== '' || $czEdit)<h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>@endif
         @if(($p['subtitle'] ?? '') !== '' || $czEdit)<p class="section-subtitle" @if($czEdit) data-cz-edit="subtitle" contenteditable="true" spellcheck="false" @endif>{{ $p['subtitle'] ?? '' }}</p>@endif
         <form class="czw-page-domain" action="{{ url('/client/domain-search') }}" method="get" @if($czEdit) onsubmit="return false;" @endif>
@@ -175,10 +176,10 @@
     </div>
 
 @elseif($type === 'hosting-plans')
-    <div class="czw-page-embed">
+    <div class="czw-page-embed czw-page-embed--plans">
         @if(($p['title'] ?? '') !== '' || $czEdit)<h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>@endif
         @if(($p['subtitle'] ?? '') !== '' || $czEdit)<p class="section-subtitle" @if($czEdit) data-cz-edit="subtitle" contenteditable="true" spellcheck="false" @endif>{{ $p['subtitle'] ?? '' }}</p>@endif
-        <div class="czw-page-plans">
+        <div class="czw-page-plans czw-page-plans--{{ $variant !== '' ? $variant : 'cards' }}">
             @forelse(($products ?? collect())->take(6) as $product)
                 <div class="czw-page-plan">
                     <h3>{{ $product->name ?? '' }}</h3>
@@ -191,6 +192,152 @@
                 <p class="czw-page-text" style="text-align:center;">No plans available.</p>
             @endforelse
         </div>
+    </div>
+
+@elseif($type === 'gallery')
+    @php $czCols = in_array((string) ($p['cols'] ?? '3'), ['2', '3', '4'], true) ? (string) $p['cols'] : '3'; @endphp
+    @if(($p['title'] ?? '') !== '' || $czEdit)
+        <h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>
+    @endif
+    <div class="czw-gallery czw-gallery--{{ $czCols }}">
+        @foreach(($p['items'] ?? []) as $item)
+            @php
+                $gSrc = (string) ($item['src'] ?? '');
+                $gUrl = $gSrc === '' ? '' : (preg_match('#^https?://#i', $gSrc) === 1
+                    ? $gSrc
+                    : (class_exists(\Modules\Addons\CloudzyStudio\Support\Branding::class) ? \Modules\Addons\CloudzyStudio\Support\Branding::assetUrl($gSrc) : ''));
+            @endphp
+            @if($gUrl !== '')
+                <figure class="czw-gallery__item"><img src="{{ $gUrl }}" alt="{{ $item['alt'] ?? '' }}" loading="lazy"></figure>
+            @elseif($czEdit)
+                <figure class="czw-gallery__item czw-edit-empty-image"><span>Image</span></figure>
+            @endif
+        @endforeach
+    </div>
+
+@elseif($type === 'testimonials')
+    @if(($p['title'] ?? '') !== '' || $czEdit)
+        <h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>
+    @endif
+    <div class="czw-testimonials czw-testimonials--{{ $variant !== '' ? $variant : 'cards' }}">
+        @foreach(($p['items'] ?? []) as $item)
+            <figure class="czw-testimonial">
+                <blockquote @if($czEdit) data-cz-edit="items.{{ $loop->index }}.quote" contenteditable="true" spellcheck="false" @endif>{{ $item['quote'] ?? '' }}</blockquote>
+                <figcaption>
+                    <strong @if($czEdit) data-cz-edit="items.{{ $loop->index }}.name" contenteditable="true" spellcheck="false" @endif>{{ $item['name'] ?? '' }}</strong>
+                    <span @if($czEdit) data-cz-edit="items.{{ $loop->index }}.role" contenteditable="true" spellcheck="false" @endif>{{ $item['role'] ?? '' }}</span>
+                </figcaption>
+            </figure>
+        @endforeach
+    </div>
+
+@elseif($type === 'stats')
+    @if(($p['title'] ?? '') !== '' || $czEdit)
+        <h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>
+    @endif
+    <div class="czw-stats czw-stats--{{ $variant !== '' ? $variant : 'row' }}">
+        @foreach(($p['items'] ?? []) as $item)
+            <div class="czw-stat">
+                <strong @if($czEdit) data-cz-edit="items.{{ $loop->index }}.value" contenteditable="true" spellcheck="false" @endif>{{ $item['value'] ?? '' }}</strong>
+                <span @if($czEdit) data-cz-edit="items.{{ $loop->index }}.label" contenteditable="true" spellcheck="false" @endif>{{ $item['label'] ?? '' }}</span>
+            </div>
+        @endforeach
+    </div>
+
+@elseif($type === 'logos')
+    @if(($p['title'] ?? '') !== '' || $czEdit)
+        <h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>
+    @endif
+    <div class="czw-logos">
+        @foreach(($p['items'] ?? []) as $item)
+            @php
+                $lSrc = (string) ($item['src'] ?? '');
+                $lUrl = $lSrc === '' ? '' : (preg_match('#^https?://#i', $lSrc) === 1
+                    ? $lSrc
+                    : (class_exists(\Modules\Addons\CloudzyStudio\Support\Branding::class) ? \Modules\Addons\CloudzyStudio\Support\Branding::assetUrl($lSrc) : ''));
+            @endphp
+            @if($lUrl !== '')
+                <img src="{{ $lUrl }}" alt="{{ $item['alt'] ?? '' }}" loading="lazy">
+            @endif
+        @endforeach
+    </div>
+
+@elseif($type === 'tabs')
+    @if(($p['title'] ?? '') !== '' || $czEdit)
+        <h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>
+    @endif
+    <div class="czw-tabs">
+        @foreach(($p['items'] ?? []) as $index => $item)
+            <details class="czw-tab" @if($index === 0) open @endif>
+                <summary @if($czEdit) data-cz-edit="items.{{ $index }}.title" contenteditable="true" spellcheck="false" @endif>{{ $item['title'] ?? '' }}</summary>
+                <div class="czw-tab__body" @if($czEdit) data-cz-edit="items.{{ $index }}.body" contenteditable="true" spellcheck="false" @endif>{{ $item['body'] ?? '' }}</div>
+            </details>
+        @endforeach
+    </div>
+
+@elseif($type === 'video')
+    @php
+        $vUrl = (string) ($p['url'] ?? '');
+        $embed = '';
+        if (preg_match('#(?:youtube\.com/watch\?v=|youtu\.be/)([A-Za-z0-9_-]{6,20})#', $vUrl, $m) === 1) {
+            $embed = 'https://www.youtube-nocookie.com/embed/'.$m[1];
+        } elseif (preg_match('#vimeo\.com/(\d{4,12})#', $vUrl, $m) === 1) {
+            $embed = 'https://player.vimeo.com/video/'.$m[1];
+        }
+    @endphp
+    @if($embed !== '')
+        <figure class="czw-page-video">
+            <div class="czw-page-video__frame">
+                <iframe src="{{ $embed }}" title="{{ $p['title'] ?? 'Video' }}" loading="lazy" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+            </div>
+            @if(($p['title'] ?? '') !== '')
+                <figcaption>{{ $p['title'] }}</figcaption>
+            @endif
+        </figure>
+    @elseif($czEdit)
+        <div class="czw-edit-empty-image"><span>Video — paste a YouTube or Vimeo URL</span></div>
+    @endif
+
+@elseif($type === 'pricing-compare')
+    <div class="czw-page-embed czw-page-embed--compare">
+        @if(($p['title'] ?? '') !== '' || $czEdit)<h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>@endif
+        @if(($p['subtitle'] ?? '') !== '' || $czEdit)<p class="section-subtitle" @if($czEdit) data-cz-edit="subtitle" contenteditable="true" spellcheck="false" @endif>{{ $p['subtitle'] ?? '' }}</p>@endif
+        <div class="czw-compare">
+            @foreach(($p['items'] ?? []) as $index => $item)
+                <div class="czw-compare__col">
+                    <h3 @if($czEdit) data-cz-edit="items.{{ $index }}.plan" contenteditable="true" spellcheck="false" @endif>{{ $item['plan'] ?? '' }}</h3>
+                    <div class="czw-compare__price" @if($czEdit) data-cz-edit="items.{{ $index }}.price" contenteditable="true" spellcheck="false" @endif>{{ $item['price'] ?? '' }}</div>
+                    <ul>
+                        @foreach(array_filter(array_map('trim', explode('|', (string) ($item['features'] ?? '')))) as $feature)
+                            <li>{{ $feature }}</li>
+                        @endforeach
+                    </ul>
+                    <a class="czw-btn czw-btn--ghost" href="{{ url('/client/store') }}">Choose</a>
+                </div>
+            @endforeach
+        </div>
+    </div>
+
+@elseif($type === 'contact-form')
+    <div class="czw-page-form">
+        @if(($p['title'] ?? '') !== '' || $czEdit)<h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>@endif
+        @if(($p['subtitle'] ?? '') !== '' || $czEdit)<p class="section-subtitle" @if($czEdit) data-cz-edit="subtitle" contenteditable="true" spellcheck="false" @endif>{{ $p['subtitle'] ?? '' }}</p>@endif
+        <form action="{{ url('/client/contact') }}" method="get" @if($czEdit) onsubmit="return false;" @endif>
+            <input type="text" name="name" placeholder="Your name" aria-label="Your name" required>
+            <input type="email" name="email" placeholder="Email address" aria-label="Email address" required>
+            <textarea name="message" rows="4" placeholder="How can we help?" aria-label="Message" required></textarea>
+            <button type="submit" class="czw-btn">{{ $p['button_label'] ?? 'Send message' }}</button>
+        </form>
+    </div>
+
+@elseif($type === 'newsletter')
+    <div class="czw-page-newsletter">
+        @if(($p['title'] ?? '') !== '' || $czEdit)<h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>@endif
+        @if(($p['subtitle'] ?? '') !== '' || $czEdit)<p class="section-subtitle" @if($czEdit) data-cz-edit="subtitle" contenteditable="true" spellcheck="false" @endif>{{ $p['subtitle'] ?? '' }}</p>@endif
+        <form class="czw-page-newsletter__form" action="{{ url('/client/register') }}" method="get" @if($czEdit) onsubmit="return false;" @endif>
+            <input type="email" name="email" placeholder="you@example.com" aria-label="Email address" required>
+            <button type="submit" class="czw-btn">{{ $p['button_label'] ?? 'Subscribe' }}</button>
+        </form>
     </div>
 
 @elseif($type === 'html')
