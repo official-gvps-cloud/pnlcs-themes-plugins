@@ -37,6 +37,19 @@ final class StyleControllerTest extends TestCase
         }
     }
 
+    public function test_active_preview_sanitizes_both_token_schemes(): void
+    {
+        $tokens = StyleController::sanitizeDraftSchemes([
+            'light' => ['primary' => '#2062C4', 'body_bg' => 'red; } body { display:none'],
+            'dark' => ['primary' => 'red; } body { display:none', 'text_color' => '#FFFFFF'],
+            'unknown' => ['custom' => 'ignored'],
+        ]);
+
+        $this->assertSame(['primary' => '#2062C4'], $tokens['light']);
+        $this->assertSame(['text_color' => '#FFFFFF'], $tokens['dark']);
+        $this->assertArrayNotHasKey('unknown', $tokens);
+    }
+
     public function test_draft_preview_preserves_valid_token_values(): void
     {
         $draft = [

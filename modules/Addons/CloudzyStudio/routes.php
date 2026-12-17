@@ -34,6 +34,7 @@ Route::middleware(['web', 'admin.auth', 'admin.2fa', 'admin.permission:manage_se
         Route::post('style', [StyleController::class, 'save'])->name('style.save');
         Route::post('style/reset', [StyleController::class, 'reset'])->name('style.reset');
         Route::post('style/tokens', [StyleController::class, 'tokens'])->name('style.tokens');
+        Route::post('style/preview-tokens', [StyleController::class, 'previewTokens'])->name('style.preview-tokens');
         Route::post('style/darkmode', [StyleController::class, 'darkMode'])->name('style.darkmode');
         Route::get('preview/{page}', [StyleController::class, 'preview'])->name('style.preview')->where('page', '[a-z]+');
 
@@ -50,6 +51,7 @@ Route::middleware(['web', 'admin.auth', 'admin.2fa', 'admin.permission:manage_se
             ->where('name', '[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}')
             ->name('website.media.delete');
         Route::get('website/revisions', [WebsiteController::class, 'revisions'])->name('website.revisions');
+        Route::post('website/revisions/{id}/preview', [WebsiteController::class, 'previewRevision'])->name('website.revisions.preview')->where('id', '[a-f0-9]{12}');
         Route::post('website/revisions/{id}/restore', [WebsiteController::class, 'restoreRevision'])->name('website.revisions.restore')->where('id', '[a-f0-9]{12}');
         Route::post('website/revisions/{id}/delete', [WebsiteController::class, 'deleteRevision'])->name('website.revisions.delete')->where('id', '[a-f0-9]{12}');
 
@@ -73,6 +75,7 @@ Route::middleware(['web', 'admin.auth', 'admin.2fa', 'admin.permission:manage_se
         Route::get('library', [LibraryController::class, 'index'])->name('library');
         Route::post('library/styles', [LibraryController::class, 'save'])->name('library.styles.save');
         Route::post('library/styles/apply', [LibraryController::class, 'apply'])->name('library.styles.apply');
+        Route::post('library/seo', [LibraryController::class, 'saveSeo'])->name('library.seo.save');
         Route::post('library/pages/apply', [LibraryController::class, 'applyPage'])->name('library.pages.apply');
         Route::post('library/pages/save', [LibraryController::class, 'savePage'])->name('library.pages.save');
         Route::post('library/pages/delete', [LibraryController::class, 'deletePage'])->name('library.pages.delete');

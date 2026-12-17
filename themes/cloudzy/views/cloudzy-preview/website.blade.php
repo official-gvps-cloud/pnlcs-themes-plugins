@@ -3,7 +3,7 @@
      (no client layout): the real page.document partial renders inside, with
      edit-mode hooks, the canvas script and the canvas stylesheet. --}}
 @php
-    $czEdit = true;
+    $czEdit = (bool) ($czEdit ?? true);
     $czAssets = null;
     try {
         $czAssets = app(\App\Services\ThemeManager::class)->getAssetUrl();
@@ -30,12 +30,14 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Website preview</title>
+    <title>{{ $czEdit ? 'Website preview' : 'Saved revision preview' }}</title>
     <style id="cloudzy-vars">{!! $czVarsCss !!}</style>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css">
     @if($czAssets)
     <link rel="stylesheet" href="{{ $czAssets }}/css/website.css?v={{ $czAssetVersion }}">
+    @if($czEdit)
     <link rel="stylesheet" href="{{ route('cloudzy.asset', ['asset' => 'page-canvas.css']) }}?v={{ \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION }}">
+    @endif
     @endif
     <style>
         /* The canvas is the page itself: the edit chrome never adds scrollbars. */
@@ -58,24 +60,26 @@
 </head>
 <body class="czw-canvas">
     <div class="czw-canvas-topbar">
-        <strong>Website canvas</strong>
-        <span>Draft — Save in the editor to publish</span>
+        <strong>{{ $czEdit ? 'Website canvas' : 'Revision preview' }}</strong>
+        <span>{{ $czEdit ? 'Draft — Save in the editor to publish' : 'Read-only saved revision' }}</span>
     </div>
 
     <main class="czw-canvas-page" data-cz-canvas-page>
         @if(! empty($czPage['sections']))
-            @include('page.document', ['czPage' => $czPage, 'czEdit' => true])
+            @include('page.document', ['czPage' => $czPage, 'czEdit' => $czEdit])
         @else
             <div class="czw-edit-empty-page" style="padding:48px;text-align:center;color:#64748b;font:600 13px/1.5 Inter,system-ui,sans-serif;">
-                This page has no sections yet. Use “Add section” in the editor, or drop a widget here.
+                {{ $czEdit ? 'This page has no sections yet. Use “Add section” in the editor, or drop a widget here.' : 'This saved revision has no sections.' }}
             </div>
         @endif
     </main>
 
     @if($czAssets)
     <script src="{{ $czAssets }}/js/website-motion.js?v={{ $czAssetVersion }}" defer></script>
+    @if($czEdit)
     <script src="{{ route('cloudzy.asset', ['asset' => 'page-canvas-style.js']) }}?v={{ \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION }}" defer></script>
     <script src="{{ route('cloudzy.asset', ['asset' => 'page-canvas.js']) }}?v={{ \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION }}" defer></script>
+    @endif
     @endif
 </body>
 </html>

@@ -2,7 +2,7 @@
 
 The admin half of the **Cloudzy** theme for [PNLCS](https://pnlcs.com): a Style Builder that generates the whole design from brand inputs, a homepage builder, brand identity fields and a style library — modeled on the workflow of [Lagom's Style Builder](https://lagom.rsstudio.net/style-builder/).
 
-Version 1.1.0 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for previewing (editing works regardless).
+Version 1.3.1 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for live previews (the Website screen explains when its canvas is unavailable).
 
 ## Requirements
 
@@ -18,11 +18,11 @@ Version 1.1.0 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy 
 
 ## Screens
 
-- **Style** — the builder. Toolbar: navigation layout (Sidebar/Topbar), side, rail, density, condensed, sticky, footer, boxed. Quick panel: style preset + brand colours + fonts + radius base + shadow feel, plus a theme-wide background style (Default, None, Contour/Swirl, Aurora, Mesh, Orbs, Grid, Glow, Noise) stored separately from the 56 tokens. Variables panel: per-token exceptions per scheme with "modified" badges and per-token reset. Dark-mode toggle for the client area. Preview: real client pages (dashboard, services, invoice, store, sign-in) with desktop/mobile and light/dark toggles.
-- **Website** — a live drag-and-drop canvas homepage builder (sections → columns → widgets). Drag widgets from the palette onto the canvas, reorder sections and widgets, resize columns on a 12-column grid, edit text in place, use the structure tree and inspector, undo/redo, and preview at desktop/tablet/mobile widths. The draft autosaves to a session-bound preview token; **Save homepage** publishes one JSON row in `addon_settings`. An empty/reset document falls back to PNLCS's HomepageSection loop, and the first open can seed from enabled PNLCS sections.
+- **Style** — the builder. Toolbar: Sidebar/Topbar navigation, side, Sidebar mode (Full/Rail/Collapsed/Dual), density, condensed rhythm, footer and boxed content; the sidebar stays sticky. Quick panel: style preset + brand colours + fonts + radius base + shadow feel, plus a theme-wide background style (Default, None, Contour/Swirl, Aurora, Mesh, Orbs, Grid, Glow, Noise) stored separately from the 56 tokens. Variables panel: per-token exceptions per scheme with "modified" badges and per-token reset. Dark-mode toggle for the client area. Preview: real client pages (dashboard, services, invoice, store, sign-in) with desktop/mobile and light/dark toggles.
+- **Website** — a live drag-and-drop canvas homepage builder (sections → columns → widgets). Drag widgets from the palette onto the canvas, reorder sections and widgets, resize columns on a 12-column grid, edit text in place, use the structure tree and inspector, undo/redo, and preview at desktop/tablet/mobile widths. The draft autosaves to a session-bound preview token; **Save homepage** publishes one JSON row in `addon_settings`. History offers revision preview and restore; deleting a revision requires confirmation, and Undo after restore returns to the previously published page as an unpublished draft. An empty/reset document falls back to PNLCS's HomepageSection loop, and the first open can seed from enabled PNLCS sections.
 - **Brand** — Studio identity (name, mark, tagline, logo) plus the PNLCS white-label fields (company name, URL, support email, copyright, remove branding), the site logo and favicon, the Hosting mega-menu promotion editor, and the **footer manager** (description, contact/support emails, website label/URL, copyright override, and Domains/Hosting/Support/GitHub/payment visibility toggles). These write the same core settings the old Appearance tabs did, so the admin bar, emails, invoices and setup checklist keep reading them.
 - **Theme** — installed themes: activate, upload a theme ZIP (full administrator only), download or delete. Activating a theme other than Cloudzy returns Setup → Appearance to PNLCS.
-- **Library** — saved styles (apply/export/import), full configuration export/import, diagnostics, and the reset switch (type `RESET`).
+- **Library** — saved styles, pages and sections (apply/export/import), per-page SEO overrides for PNLCS route families, full configuration export/import, diagnostics, and the reset switch (type `RESET`).
 
 The public Hosting/Servers mega menus are data-driven: `Support/Catalog.php` lists the real visible product groups and active products with store configure deep links (server products detected by module type or VPS/dedicated/cloud keywords), and the Hosting promo card is editable on the Brand screen (text, button label/URL, on/off; stored as `nav_promo`, included in export/import). With the addon absent the theme falls back to the core hardcoded links and promo.
 
@@ -35,9 +35,8 @@ While the Cloudzy theme is the active theme, Cloudzy Studio **fully replaces** S
 
 ## Security notes
 
-- Token values are validated against the same rule set PNLCS's `ThemeService::isValidTokenValue()` uses before anything is printed into a style block; CSS injection has no path in.
+- Saved and live-preview token values are checked with the PNLCS-equivalent `Style::tokenIsValid()` rules before they are printed into a style block; the preview frame accepts messages only from its same-origin parent.
 - Logo uploads are name-randomised, extension-whitelisted and only served from the `branding/cloudzy` folder; stored paths are checked for traversal.
-- The live preview pushes values with `postMessage` scoped to the same origin.
 
 ## Upgrade from an earlier build
 
@@ -50,6 +49,8 @@ Support/Style.php        the design engine (inputs → 56 tokens, both schemes)
 Support/Decoration.php   fixed, non-token theme-wide background choices
 Support/Palette.php      colour math (HSL, contrast)
 Support/Page.php         freeform homepage document sanitiser + seeder
+Support/Pages.php        PNLCS route families for per-page SEO
+Support/Widgets.php      widget registry, fields and variants
 Support/Draft.php        session-bound Website canvas draft tokens
 Support/Settings.php     schema-2 storage, legacy migration, view model
 Support/Takeover.php     single "Cloudzy owns Appearance" route/hash map
@@ -61,11 +62,15 @@ resources/views/admin/*  the five screens (Style, Website, Brand, Theme, Library
 assets/css/admin.css     the studio skin + three-pane builder layout
 assets/css/page-canvas.css  canvas edit-mode chrome (iframe only)
 assets/js/builder.js     Style Builder behaviour
+assets/js/page-builder-state.js  pure editor history/save helpers
+assets/js/page-builder-tour.js   five-step first-run tour
+assets/js/page-template-operations.js safe template append/replace
 assets/js/page-builder.js Website builder parent (palette, outline, inspector, history)
+assets/js/page-canvas-style.js  canvas-only style allowlist
 assets/js/page-canvas.js Website canvas iframe (selection, drag/drop, inline edit, resize)
 database/migrations/*    schema-2 flattening of the old tables
-tests/                   unit tests over the engine, page sanitiser, takeover map, branding
-hooks.php                ClientAreaHeadOutput + admin Appearance nav retarget
+tests/                   unit tests for engines, sanitizers, page state, and integration maps
+hooks.php                client/admin head/footer assets and Appearance navigation retarget
 ```
 
 ## Compatibility
@@ -75,6 +80,20 @@ hooks.php                ClientAreaHeadOutput + admin Appearance nav retarget
 - Studio only intercepts Appearance while the Cloudzy theme is active and an admin with `manage_settings` is signed in. Switching themes or deactivating the addon restores PNLCS's core Appearance editor and routes.
 
 ## Changelog
+
+### 1.3.1 — 2026-12-17
+
+- Bust cached Studio assets for the Website canvas, revision preview, Style preview and tour fixes.
+
+### 1.3.0 — 2026-12-17
+
+- Add per-page SEO controls, revision previews, delete confirmation, and undo history after restoring a revision.
+- Validate active Style preview tokens on the server and restrict iframe messages to the same-origin parent.
+- Refresh the Website canvas with a cache-busted session URL; clarify the inactive-theme preview state and correct Library/Style reset copy.
+
+### 1.2.0 — 2026-12-17
+
+- Add PNLCS palette presets, explicit sidebar modes, theme-wide decorations, the footer/promotion managers, and expanded Library/Website tools.
 
 ### 1.1.0 — 2026-12-15
 

@@ -619,6 +619,12 @@
 .cza-history__meta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .cza-history__meta strong { font-size: 12.5px; color: var(--cza-ink); }
 .cza-history__meta span { font-size: 11px; color: var(--cza-muted); }
+.cza-seo-list { display: grid; gap: 8px; }
+.cza-seo-item { border: 1px solid var(--cza-line); border-radius: var(--cza-radius); background: var(--cza-surface); padding: 10px 12px; }
+.cza-seo-item > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; font-weight: 600; }
+.cza-seo-form { display: grid; gap: 10px; margin-top: 12px; }
+.cza-seo-field { display: grid; gap: 5px; color: var(--cza-muted); font-size: 12px; font-weight: 600; }
+.cza-seo-field input, .cza-seo-field textarea { width: 100%; box-sizing: border-box; }
 .cza-section-preset--template i { color: var(--cza-primary); }
 .cza-template-item { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .cza-template-item > .cza-section-preset { width: 100%; box-sizing: border-box; }
@@ -631,6 +637,7 @@
     background: rgba(15, 23, 42, .45);
     padding: 24px;
 }
+.cza-modal[hidden] { display: none; }
 .cza-modal__dialog {
     width: min(720px, 100%); max-height: min(80vh, 640px);
     display: flex; flex-direction: column;
@@ -644,6 +651,9 @@
     font-size: 14px;
 }
 .cza-modal__body { padding: 14px; overflow-y: auto; }
+.cza-revision-preview__dialog { width: min(1200px, 100%); height: min(86vh, 840px); max-height: 86vh; }
+.cza-revision-preview__body { flex: 1 1 auto; min-height: 0; padding: 0; }
+.cza-revision-preview__body iframe { display: block; width: 100%; height: 100%; border: 0; background: var(--cza-surface); }
 .cza-media { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
 .cza-media__item {
     all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 5px;
@@ -684,7 +694,7 @@
     position: fixed; z-index: 0; pointer-events: none; border: 3px solid #60a5fa;
     border-radius: 8px; box-shadow: 0 0 0 3px #fff, 0 0 0 100vmax rgba(15, 23, 42, .48), 0 4px 16px rgba(15, 23, 42, .4);
 }
-.cza-tour__connector:not([hidden]) { position: fixed; inset: 0; z-index: 1; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
+.cza-tour__connector:not([hidden]) { display: block !important; position: fixed; inset: 0; z-index: 1; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
 .cza-tour__connector path { fill: none; stroke: var(--cza-primary, #2563eb); stroke-width: 2.5; stroke-linecap: round; filter: drop-shadow(0 1px 2px rgba(15, 23, 42, .35)); }
 .cza-tour__connector marker path { fill: var(--cza-primary, #2563eb); stroke: none; filter: none; }
 .cza-tour__card {

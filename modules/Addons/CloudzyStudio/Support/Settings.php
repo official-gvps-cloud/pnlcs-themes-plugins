@@ -1325,9 +1325,9 @@ final class Settings
 
     /**
      * @param  array<string, mixed>  $fields
-     * @return array{title: string, description: string, image: string}
+     * @return array{title: string, description: string, image: string}|array{}
      */
-    private static function sanitizeSeoFields(array $fields): array
+    public static function sanitizeSeoFields(array $fields): array
     {
         $entry = ['title' => '', 'description' => '', 'image' => ''];
         $title = is_scalar($fields['title'] ?? null) ? trim((string) $fields['title']) : '';
@@ -1339,8 +1339,13 @@ final class Settings
         if ($description !== '') {
             $entry['description'] = mb_substr($description, 0, 300);
         }
-        if ($image !== '' && (preg_match('#^https?://#i', $image) === 1 || str_starts_with($image, '/'))) {
+        $isHttpImage = preg_match('#^https?://#i', $image) === 1;
+        $isLocalImage = str_starts_with($image, '/') && ! str_starts_with($image, '//');
+        if ($image !== '' && ($isHttpImage || $isLocalImage)) {
             $entry['image'] = mb_substr($image, 0, 500);
+        }
+        if ($entry['title'] === '' && $entry['description'] === '' && $entry['image'] === '') {
+            return [];
         }
 
         return $entry;

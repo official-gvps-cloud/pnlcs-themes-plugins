@@ -85,6 +85,7 @@ class StyleController
     public function reset()
     {
         Settings::saveStyle('clearwater', [], [], []);
+        Settings::saveLayout(Settings::LAYOUT_DEFAULTS);
         Settings::saveDecoration('default');
 
         return back()->with('success', 'Style reset to the shipped Clearwater look.');
@@ -118,6 +119,22 @@ class StyleController
     }
 
     /**
+     * Sanitize the active Style Builder's live preview payload before it is
+     * sent to the theme iframe. The iframe is same-origin, but never trusts
+     * raw form values as CSS custom properties.
+     */
+    public function previewTokens(Request $request)
+    {
+        $data = $request->validate([
+            'tokens' => ['required', 'array'],
+            'tokens.light' => ['required', 'array', 'max:56'],
+            'tokens.dark' => ['required', 'array', 'max:56'],
+        ]);
+
+        return response()->json(self::sanitizeDraftSchemes($data['tokens']));
+    }
+
+    /**
      * A representative client page rendered with the SAVED style, shown in
      * the builder's iframe. The views come from the theme itself, so the
      * preview uses exactly the classes the real portal uses.
@@ -138,25 +155,34 @@ class StyleController
         if (is_string($draft) && $draft !== '') {
             $decoded = json_decode(base64_decode($draft, true), true);
             if (is_array($decoded['light'] ?? null) && is_array($decoded['dark'] ?? null)) {
-                $tokens = [
-                    'light' => self::sanitizeDraftTokens($decoded['light']),
-                    'dark' => self::sanitizeDraftTokens($decoded['dark']),
-                ];
+                $tokens = self::sanitizeDraftSchemes($decoded);
             }
         }
         $style = Settings::style();
 
-        return view('cloudzy-preview.'.$page, [
+        return response()->view('cloudzy-preview.'.$page, [
             'czTokens' => $tokens ?? $style['tokens'],
             'czLayoutData' => Settings::layout(),
             'czBrand' => Settings::branding(),
             'czDecoration' => Settings::decoration(),
-                        'czPreviewAuth' => $page === 'login',
+            'czPreviewAuth' => $page === 'login',
             // The real client layout gets this from the core ThemeComposer;
             // the preview view is an admin route, so pass it explicitly or
             // the dark-mode toggle disappears from the previewed shell.
             'darkModeEnabled' => (string) Setting::get('dark_mode_enabled', '0') === '1',
-        ]);
+        ])->header('Cache-Control', 'no-store, private');
+    }
+
+    /**
+     * @param  array<string, mixed>  $tokens
+     * @return array{light: array<string, string>, dark: array<string, string>}
+     */
+    public static function sanitizeDraftSchemes(array $tokens): array
+    {
+        return [
+            'light' => self::sanitizeDraftTokens(is_array($tokens['light'] ?? null) ? $tokens['light'] : []),
+            'dark' => self::sanitizeDraftTokens(is_array($tokens['dark'] ?? null) ? $tokens['dark'] : []),
+        ];
     }
 
     /**

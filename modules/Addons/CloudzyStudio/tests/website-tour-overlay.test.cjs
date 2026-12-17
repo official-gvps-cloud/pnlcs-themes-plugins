@@ -10,6 +10,7 @@ const view = fs.readFileSync(path.join(addonRoot, 'resources', 'views', 'admin',
 test('tour spotlight dims around the target without blocking page controls', () => {
     assert.match(css, /\.cza-tour:not\(\[hidden\]\)\s*\{[^}]*pointer-events:\s*none/s);
     assert.match(css, /\.cza-tour__spotlight:not\(\[hidden\]\)\s*\{[^}]*pointer-events:\s*none/s);
+    assert.match(css, /\.cza-tour__connector:not\(\[hidden\]\)\s*\{[^}]*display:\s*block/s);
     assert.match(css, /\.cza-tour__connector:not\(\[hidden\]\)\s*\{[^}]*pointer-events:\s*none/s);
     assert.match(css, /\.cza-tour__connector path\s*\{[^}]*stroke:/s);
     assert.match(css, /\.cza-tour__card\s*\{[^}]*pointer-events:\s*auto/s);

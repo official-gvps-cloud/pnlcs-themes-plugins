@@ -23,7 +23,7 @@ use Modules\Addons\CloudzyStudio\Support\Style;
 class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 {
     /** Cache-busting version for the asset route. Keep in step with getVersion(). */
-    public const VERSION = '1.2.0';
+    public const VERSION = '1.3.1';
 
     public function getName(): string
     {
@@ -42,7 +42,7 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function getVersion(): string
     {
-        return '1.2.0';
+        return '1.3.1';
     }
 
     public function getAuthor(): string
@@ -56,6 +56,33 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
     public function changelog(): array
     {
         return [
+            [
+                'version' => '1.3.1',
+                'date' => '2026-12-17',
+                'changes' => [
+                    'Refresh the Studio asset cache-busting version for the Website canvas, revision preview, Style preview and tour fixes.',
+                ],
+            ],
+            [
+                'version' => '1.3.0',
+                'date' => '2026-12-17',
+                'changes' => [
+                    'Add per-page SEO controls to the Library using the existing PNLCS route-family map and sanitized addon_settings storage.',
+                    'Add session-bound revision previews, confirmation before revision deletion, and an Undo step back to the previously published page after restore.',
+                    'Validate active Style preview tokens through the server token validator and accept preview messages only from the same-origin parent.',
+                    'Bust the Website canvas preview URL after draft changes, show a clear inactive-theme preview state, make Style reset clear layout with the Style defaults, and align Library copy with actual draft behavior.',
+                    'Fix the CTA renderer fallback to match the registered plain/box variants and keep the tour connector visible above the spotlight.',
+                ],
+            ],
+            [
+                'version' => '1.2.0',
+                'date' => '2026-12-17',
+                'changes' => [
+                    'Add built-in PNLCS palette presets, Full/Rail/Collapsed/Dual sidebar modes, and theme-wide decorations.',
+                    'Expand Brand, Theme and Library tooling; complete the Cloudzy-only Appearance takeover and footer/promotion managers.',
+                    'Add the freeform Website canvas, templates, session-bound drafts, revisions, media library and page/section Library handoff.',
+                ],
+            ],
             [
                 'version' => '1.1.0',
                 'date' => '2026-12-15',

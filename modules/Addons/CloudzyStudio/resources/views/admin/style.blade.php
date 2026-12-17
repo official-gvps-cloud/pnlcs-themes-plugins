@@ -2,6 +2,7 @@
 
 @section('studio')
 <input type="hidden" id="cza-tokens-url" value="{{ route('cloudzy.admin.style.tokens') }}">
+<input type="hidden" id="cza-preview-tokens-url" value="{{ route('cloudzy.admin.style.preview-tokens') }}">
 <form method="POST" action="{{ route('cloudzy.admin.style.save') }}" id="cza-style-form">
     @csrf
     {{-- Scheme tabs drive both the variables panel and the preview. --}}

@@ -34,6 +34,7 @@
     // request (slow or serialized server) is dropped instead of posting a
     // stale token set over a fresh one.
     var requestSeq = 0;
+    var previewSeq = 0;
 
     function collectInputs() {
         var inputs = {};
@@ -65,14 +66,10 @@
         }
     }
 
-    // Apply the fetched tokens to the live preview: the base set is exactly
-    // what the server derived for the CURRENT inputs, plus any variable
-    // exception the admin has typed. Stateless on purpose — a handler always
-    // posts the data IT fetched, so two interleaved chains can never post a
-    // stale set over a fresh one.
+    // Apply the fetched tokens to the live preview only after the server has
+    // applied the same key/value allowlist used for persisted styles.
     function postTokens(base) {
-        var win = iframeWindow();
-        if (!win || !base || !base.light) { return; }
+        if (!iframeWindow() || !base || !base.light) { return; }
         var tokens = { light: {}, dark: {} };
         ['light', 'dark'].forEach(function (mode) {
             Object.keys(base[mode] || {}).forEach(function (key) {
@@ -88,7 +85,28 @@
                 tokens[mode][key] = field.value;
             }
         });
-        win.postMessage({ type: 'cloudzy-style', tokens: tokens, theme: scheme }, window.location.origin);
+
+        var url = form.getAttribute('data-preview-tokens-url') || '';
+        if (!url) { return; }
+        var seq = ++previewSeq;
+        fetch(url, {
+            method: 'POST',
+            body: JSON.stringify({ tokens: tokens }),
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': token(),
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            credentials: 'same-origin'
+        })
+            .then(function (response) { return response.ok ? response.json() : null; })
+            .then(function (safeTokens) {
+                if (!safeTokens || seq !== previewSeq || !safeTokens.light || !safeTokens.dark) { return; }
+                var win = iframeWindow();
+                if (win) { win.postMessage({ type: 'cloudzy-style', tokens: safeTokens, theme: scheme }, window.location.origin); }
+            })
+            .catch(function () { /* keep the last server-validated preview */ });
     }
 
     function pushToPreview() {
@@ -364,6 +382,10 @@
     var tokensUrlInput = document.getElementById('cza-tokens-url');
     if (tokensUrlInput) {
         form.setAttribute('data-tokens-url', tokensUrlInput.value);
+    }
+    var previewTokensUrlInput = document.getElementById('cza-preview-tokens-url');
+    if (previewTokensUrlInput) {
+        form.setAttribute('data-preview-tokens-url', previewTokensUrlInput.value);
     }
 
     // Seed a preview that finished loading before this deferred script ran;

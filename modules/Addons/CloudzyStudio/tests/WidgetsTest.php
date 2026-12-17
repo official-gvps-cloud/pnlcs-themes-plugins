@@ -120,6 +120,21 @@ class WidgetsTest extends TestCase
         $this->assertSame('none', $clean['sections'][0]['columns'][0]['widgets'][0]['motion']);
     }
 
+    public function test_cta_default_variant_matches_the_registered_plain_variant(): void
+    {
+        $clean = Page::sanitize(['sections' => [[
+            'layout' => 'full',
+            'columns' => [['widgets' => [[
+                'type' => 'cta',
+                'props' => ['title' => 'Ready?'],
+            ]]]],
+        ]]]);
+
+        $widget = $clean['sections'][0]['columns'][0]['widgets'][0];
+        $this->assertSame(['plain', 'box'], Widgets::variants('cta'));
+        $this->assertSame('plain', $widget['props']['variant']);
+    }
+
     public function test_section_presets_are_valid_documents(): void
     {
         $presets = SectionPresets::all();

@@ -96,7 +96,7 @@
                     <table class="cza-table"><thead><tr><th>Page</th><th>Saved</th><th style="text-align:right;">Actions</th></tr></thead><tbody>
                     @foreach($pages as $name => $saved)
                         <tr><td><strong>{{ $saved['label'] }}</strong></td><td class="cza-note">{{ \Illuminate\Support\Str::limit($saved['saved_at'], 24) }}</td><td><div class="cza-row" style="justify-content:flex-end;flex-wrap:wrap;">
-                            <form method="POST" action="{{ route('cloudzy.admin.library.pages.apply') }}">@csrf<input type="hidden" name="name" value="{{ $name }}"><button type="submit" class="cza-btn cza-btn--sm">Prepare draft (editor hookup pending)</button></form>
+                            <form method="POST" action="{{ route('cloudzy.admin.library.pages.apply') }}">@csrf<input type="hidden" name="name" value="{{ $name }}"><button type="submit" class="cza-btn cza-btn--sm">Open as draft</button></form>
                             <a class="cza-btn cza-btn--ghost cza-btn--sm" href="{{ route('cloudzy.admin.library.pages.export', ['name' => $name]) }}">Export</a>
                             <form method="POST" action="{{ route('cloudzy.admin.library.pages.delete') }}" data-cz-confirm="Delete saved page “{{ $name }}”?">@csrf<input type="hidden" name="name" value="{{ $name }}"><button type="submit" class="cza-btn cza-btn--danger cza-btn--sm">Delete</button></form>
                         </div></td></tr>
@@ -123,13 +123,13 @@
                     <table class="cza-table"><thead><tr><th>Section</th><th>Saved</th><th style="text-align:right;">Actions</th></tr></thead><tbody>
                     @foreach($sections as $name => $saved)
                         <tr><td><strong>{{ $saved['label'] }}</strong></td><td class="cza-note">{{ \Illuminate\Support\Str::limit($saved['saved_at'], 24) }}</td><td><div class="cza-row" style="justify-content:flex-end;flex-wrap:wrap;">
-                            <form method="POST" action="{{ route('cloudzy.admin.library.sections.load') }}">@csrf<input type="hidden" name="name" value="{{ $name }}"><button type="submit" class="cza-btn cza-btn--sm">Prepare draft (no insertion)</button></form>
+                            <form method="POST" action="{{ route('cloudzy.admin.library.sections.load') }}">@csrf<input type="hidden" name="name" value="{{ $name }}"><button type="submit" class="cza-btn cza-btn--sm">Append as draft</button></form>
                             <a class="cza-btn cza-btn--ghost cza-btn--sm" href="{{ route('cloudzy.admin.library.sections.export', ['name' => $name]) }}">Export</a>
                             <form method="POST" action="{{ route('cloudzy.admin.library.sections.delete') }}" data-cz-confirm="Delete saved section “{{ $name }}”?">@csrf<input type="hidden" name="name" value="{{ $name }}"><button type="submit" class="cza-btn cza-btn--danger cza-btn--sm">Delete</button></form>
                         </div></td></tr>
                     @endforeach
                     </tbody></table>
-                    <p class="cza-note">Prepare-draft creates a session-bound one-section draft only; the Website editor does not yet load it or insert the section.</p>
+                    <p class="cza-note">This adds the saved section to an unpublished Website draft; the public homepage changes only when you save it in the editor.</p>
                 @else
                     <p class="cza-note">No saved sections yet.</p>
                 @endif
@@ -178,6 +178,30 @@
 
     <div>
         <div class="cza-card">
+            <div class="cza-card__head">
+                <div>
+                    <h2 class="cza-card__title">Page SEO</h2>
+                    <p class="cza-card__hint">Optional title, description and social image overrides for known PNLCS page families. Save all fields blank to clear an override.</p>
+                </div>
+            </div>
+            <div class="cza-card__body cza-seo-list">
+                @foreach(($seoPages ?? []) as $seoPage)
+                    <details class="cza-seo-item">
+                        <summary><span>{{ $seoPage['label'] }}</span><span class="cza-note">{{ ucfirst($seoPage['area']) }}</span></summary>
+                        <form method="POST" action="{{ route('cloudzy.admin.library.seo.save') }}" class="cza-seo-form">
+                            @csrf
+                            <input type="hidden" name="page_key" value="{{ $seoPage['key'] }}">
+                            <label class="cza-seo-field"><span>Title</span><input type="text" name="title" maxlength="160" value="{{ $seoOverrides[$seoPage['key']]['title'] ?? '' }}"></label>
+                            <label class="cza-seo-field"><span>Description</span><textarea name="description" maxlength="300" rows="3">{{ $seoOverrides[$seoPage['key']]['description'] ?? '' }}</textarea></label>
+                            <label class="cza-seo-field"><span>Social image URL or path</span><input type="text" name="image" maxlength="500" value="{{ $seoOverrides[$seoPage['key']]['image'] ?? '' }}"></label>
+                            <button type="submit" class="cza-btn cza-btn--ghost cza-btn--sm">Save SEO</button>
+                        </form>
+                    </details>
+                @endforeach
+            </div>
+        </div>
+
+        <div class="cza-card" style="margin-top:16px;">
             <div class="cza-card__head">
                 <div>
                     <h2 class="cza-card__title">Full configuration</h2>

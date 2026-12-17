@@ -72,11 +72,27 @@
         return Math.max(0, Math.min(maximum, Math.round(parsed)));
     }
 
+    function cacheBustUrl(url, stamp) {
+        var value = String(url || '');
+        if (!value) { return value; }
+        var separator = value.indexOf('?') === -1 ? '?' : '&';
+        return value + separator + '_cz_reload=' + encodeURIComponent(String(stamp));
+    }
+
+    function revisionHistory(previousJson, restoredJson) {
+        if (previousJson === restoredJson) {
+            return { entries: [restoredJson], index: 0 };
+        }
+        return { entries: [previousJson, restoredJson], index: 1 };
+    }
+
     return {
         createHistory: createHistory,
         initialHistory: initialHistory,
         reconcileSave: reconcileSave,
         confirmDirtyAction: confirmDirtyAction,
-        boundedMilliseconds: boundedMilliseconds
+        boundedMilliseconds: boundedMilliseconds,
+        cacheBustUrl: cacheBustUrl,
+        revisionHistory: revisionHistory
     };
 }));

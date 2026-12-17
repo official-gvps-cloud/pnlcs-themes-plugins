@@ -32,6 +32,28 @@ test('dirty revision restore requires confirmation and leaves a clean restore un
     assert.equal(promptCount, 2);
 });
 
+test('preview reload URLs bypass cached session-draft documents', () => {
+    assert.equal(
+        state.cacheBustUrl('/admin/cloudzy/website/preview/abc', 123),
+        '/admin/cloudzy/website/preview/abc?_cz_reload=123'
+    );
+    assert.equal(
+        state.cacheBustUrl('/admin/cloudzy/preview/dashboard?mode=dark', 456),
+        '/admin/cloudzy/preview/dashboard?mode=dark&_cz_reload=456'
+    );
+});
+
+test('revision restore keeps the previous published document available to Undo', () => {
+    assert.deepEqual(state.revisionHistory('before restore', 'restored'), {
+        entries: ['before restore', 'restored'],
+        index: 1
+    });
+    assert.deepEqual(state.revisionHistory('same', 'same'), {
+        entries: ['same'],
+        index: 0
+    });
+});
+
 test('save response adopts the server document only when the editor stayed unchanged', () => {
     const sent = { sections: [{ title: 'saved' }] };
     const server = { sections: [{ title: 'saved', normalized: true }] };

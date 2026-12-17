@@ -127,7 +127,7 @@
     </div>
 
 @elseif($type === 'cta')
-    <div class="czw-page-cta czw-page-cta--{{ $variant !== '' ? $variant : 'banner' }}" style="text-align:center;">
+    <div class="czw-page-cta czw-page-cta--{{ $variant !== '' ? $variant : 'plain' }}" style="text-align:center;">
         @if(($p['title'] ?? '') !== '' || $czEdit)
             <h2 class="czw-page-cta__title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>
         @endif

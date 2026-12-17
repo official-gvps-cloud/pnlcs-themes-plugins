@@ -32,10 +32,12 @@
      data-media-url="{{ route('cloudzy.admin.website.media') }}"
      data-media-delete-url="{{ route('cloudzy.admin.website.media.delete', ['name' => '__NAME__']) }}"
      data-revisions-url="{{ route('cloudzy.admin.website.revisions') }}"
+     data-preview-revision-url="{{ route('cloudzy.admin.website.revisions.preview', ['id' => '__ID__']) }}"
      data-restore-url="{{ route('cloudzy.admin.website.revisions.restore', ['id' => '__ID__']) }}"
      data-delete-revision-url="{{ route('cloudzy.admin.website.revisions.delete', ['id' => '__ID__']) }}"
      data-seeded="{{ $seeded ? '1' : '0' }}"
-     data-loaded-library-draft="{{ !empty($loadedLibraryDraft) ? '1' : '0' }}">
+     data-loaded-library-draft="{{ !empty($loadedLibraryDraft) ? '1' : '0' }}"
+     data-theme-active="{{ ($themeActive ?? true) ? '1' : '0' }}">
     <script type="application/json" id="cza-page-document">{!! $pageJson !!}</script>
     <script type="application/json" id="cza-published-page-document">{!! $publishedPageJson !!}</script>
     <script type="application/json" id="cza-section-presets">{!! $presetsJson !!}</script>
@@ -96,6 +98,18 @@
                 <button type="button" class="cza-btn cza-btn--ghost cza-btn--sm" data-cz-tour-skip>Skip tour</button>
                 <span class="cza-tour__spacer"></span>
                 <button type="button" class="cza-btn cza-btn--sm" data-cz-tour-next>Next</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="cza-modal cza-revision-preview" data-cz-revision-preview hidden>
+        <div class="cza-modal__dialog cza-revision-preview__dialog" role="dialog" aria-modal="true" aria-labelledby="cza-revision-preview-title">
+            <div class="cza-modal__head">
+                <strong id="cza-revision-preview-title">Revision preview</strong>
+                <button type="button" class="cza-inspector-close" data-cz-revision-preview-close aria-label="Close revision preview">Close</button>
+            </div>
+            <div class="cza-modal__body cza-revision-preview__body">
+                <iframe title="Saved revision preview" data-cz-revision-preview-frame src="about:blank" loading="lazy"></iframe>
             </div>
         </div>
     </div>
@@ -164,13 +178,20 @@
 
         {{-- Center: live canvas (iframe of the real page document, edit mode) --}}
         <div class="cza-builder__canvas">
-            <div class="cza-canvas-frame" data-cz-canvas-wrap data-device="desktop">
-                <iframe src="about:blank" title="Website canvas" data-cz-canvas-frame
-                        referrerpolicy="same-origin"></iframe>
-            </div>
-            <p class="cza-note" style="margin-top:8px;">
-                Drag widgets or sections on the canvas, edit text in place, then Save to publish.
-            </p>
+            @if($themeActive ?? true)
+                <div class="cza-canvas-frame" data-cz-canvas-wrap data-device="desktop">
+                    <iframe src="about:blank" title="Website canvas" data-cz-canvas-frame
+                            referrerpolicy="same-origin"></iframe>
+                </div>
+                <p class="cza-note" style="margin-top:8px;">
+                    Drag widgets or sections on the canvas, edit text in place, then Save to publish.
+                </p>
+            @else
+                <div class="cza-card cza-preview-unavailable" role="status">
+                    <h2 class="cza-card__title">Live canvas preview unavailable</h2>
+                    <p class="cza-card__hint">Activate the Cloudzy theme to use the visual canvas. The Website editor can still open and save drafts, but the live preview needs the theme's page renderer.</p>
+                </div>
+            @endif
         </div>
 
         {{-- Right: inspector for the selection --}}

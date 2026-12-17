@@ -8,6 +8,13 @@ const repoRoot = path.resolve(__dirname, '..', '..', '..', '..');
 const motionSource = fs.readFileSync(path.join(repoRoot, 'themes', 'cloudzy', 'assets', 'js', 'website-motion.js'), 'utf8');
 const previewSource = fs.readFileSync(path.join(repoRoot, 'themes', 'cloudzy', 'views', 'cloudzy-preview', 'website.blade.php'), 'utf8');
 const tourSource = fs.readFileSync(path.join(__dirname, '..', 'assets', 'js', 'page-builder-tour.js'), 'utf8');
+const styleBuilderSource = fs.readFileSync(path.join(__dirname, '..', 'assets', 'js', 'builder.js'), 'utf8');
+const styleControllerSource = fs.readFileSync(path.join(__dirname, '..', 'Http', 'Controllers', 'StyleController.php'), 'utf8');
+const stylePreviewSource = fs.readFileSync(path.join(repoRoot, 'themes', 'cloudzy', 'views', 'cloudzy-preview', 'layout.blade.php'), 'utf8');
+const websiteControllerSource = fs.readFileSync(path.join(__dirname, '..', 'Http', 'Controllers', 'WebsiteController.php'), 'utf8');
+const routesSource = fs.readFileSync(path.join(__dirname, '..', 'routes.php'), 'utf8');
+const pageBuilderSource = fs.readFileSync(path.join(__dirname, '..', 'assets', 'js', 'page-builder.js'), 'utf8');
+const websiteEditorViewSource = fs.readFileSync(path.join(__dirname, '..', 'resources', 'views', 'admin', 'website.blade.php'), 'utf8');
 
 function classes() {
     const values = new Set();
@@ -58,6 +65,20 @@ function runMotion(elements, options = {}) {
     vm.runInNewContext(motionSource, { document, window, IntersectionObserver: window.IntersectionObserver });
     return { rootClasses, observerLog };
 }
+
+test('live Style preview sanitizes tokens and accepts messages only from its parent', () => {
+    assert.match(styleBuilderSource, /data-preview-tokens-url/);
+    assert.match(styleControllerSource, /sanitizeDraftSchemes/);
+    assert.match(stylePreviewSource, /event\.source !== window\.parent/);
+});
+
+test('revision preview uses a session draft and a read-only iframe modal', () => {
+    assert.ok(routesSource.includes("website/revisions/{id}/preview"));
+    assert.match(websiteControllerSource, /public function previewRevision/);
+    assert.match(websiteControllerSource, /Draft::put\(\$row\['document'\]\)/);
+    assert.match(websiteEditorViewSource, /data-cz-revision-preview-frame/);
+    assert.match(pageBuilderSource, /Delete this saved revision\? This cannot be undone\./);
+});
 
 test('canvas preview loads the existing motion observer', () => {
     assert.match(previewSource, /\/js\/website-motion\.js/);
@@ -171,7 +192,7 @@ test('first-run tour advances and can be skipped without repeating', () => {
     assert.equal(spotlight.style.left, '4px');
     assert.equal(spotlight.style.top, '14px');
     assert.equal(spotlight.style.width, '112px');
-    assert.equal(connector.hidden, false);
+    assert.equal(connector.getAttribute('hidden'), null);
     assert.equal(connectorPath.getAttribute('d'), 'M 300 416 L 60 40');
 
     deviceTarget.rect = { left: 200, top: 120, right: 300, bottom: 160, width: 100, height: 40 };
@@ -190,7 +211,7 @@ test('first-run tour advances and can be skipped without repeating', () => {
     skip.click();
     assert.equal(tour.hidden, true);
     assert.equal(spotlight.hidden, true);
-    assert.equal(connector.hidden, true);
+    assert.equal(connector.getAttribute('hidden'), '');
     assert.equal(returnFocus.focused, true);
     assert.equal(store.get('cloudzy-studio.website-tour.v1'), '1');
 });

@@ -1,8 +1,8 @@
 # Cloudzy for PNLCS
 
-A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. One navigation layout, one design-token system, light and dark — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
+A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. Sidebar or topbar navigation, an optional dual context column, one design-token system, and light/dark schemes — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.1.0 · Requires PNLCS `>=1.37 <2`.
+Version 1.1.1 · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
@@ -45,12 +45,14 @@ While Cloudzy and Cloudzy Studio are both active, Studio fully replaces Setup �
 |---|---|---|
 | Navigation | Sidebar · Topbar | A persistent column, or a horizontal navbar with dropdowns |
 | Side | Left · Right | Which side the sidebar sits on |
-| Rail | On · Off | Let visitors collapse the sidebar to an 84 px rail (remembered per visitor) |
+| Sidebar mode | Full · Rail · Collapsed · Dual | Full hides rail controls; Rail is visitor-collapsible; Collapsed starts on the rail; Dual adds a contextual section column |
 | Density | Comfortable · Compact | Column widths and nav sizing |
 | Condensed | On · Off | Tighter vertical rhythm overall |
+| Sticky | Always on | Keeps the sidebar in view while scrolling |
 | Footer | Standard · Minimal | Full footer links or a slim bar |
+| Boxed | On · Off | Caps the content column width |
 
-There is deliberately no per-page override and no second navigation column — one setting, no doubled sidebars.
+Settings are global rather than per-page. Dual mode intentionally adds a second contextual navigation column; other sidebar modes keep a single primary navigation column.
 
 ## Files
 
@@ -81,6 +83,11 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 
 ## Changelog
 
+### 1.1.1 — 2026-12-17
+
+- Align the default CTA widget variant with the registered `plain` option.
+- Restrict live Style preview messages to the same-origin parent window.
+
 ### 1.1.0 — 2026-12-15
 
 - Website builder becomes a live drag-and-drop canvas: edit-mode page document/widget renderers (`data-cz-*` hooks, contenteditable fields, drop zones, resizers), 12-column spans, section anchor/class support, and a session-bound draft preview shell (`cloudzy-preview/website`).
@@ -93,7 +100,7 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 - Fix nav link contrast on the always-dark sidebar/navbar island in both light and dark schemes: the active/hover accent is now a lightened WCAG-AA brand tint instead of the dim light-surface blue, so Services and other active/hovered items stay clearly readable.
 - Fix the two-column aside layout on pages where PNLCS prints the side column as a sibling AFTER `.pn-aside-grid` (ticket create: the "Before You Submit" / "Estimated Response Times" cards stacked below the form). A scoped `:has()` rule lays `.pn-main` out as a two-column grid so the aside sits beside the main card; without `:has()` support the stacked core layout is kept.
 - Fix unreadable text on the standalone auth pages (login/register/forgot/reset/2fa): core renders them light-only while Cloudzy's dark token flip made agreement/label text near-white on white cards. Auth component styles are now scoped to an `html[data-cz-auth="1"]` marker (set by Head only on standalone auth routes, so the homepage/portal are unaffected), given a branded aurora backdrop, and pinned to a consistent high-contrast light surface in both schemes.
-- Pairs with Cloudzy Studio 1.1.0 (full Appearance takeover, Theme and Brand screens, canvas builder, save fixes).
+- Pairs with Cloudzy Studio 1.3.1 (full Appearance takeover, Theme and Brand screens, canvas builder, SEO and revision tools).
 
 ### 1.0.2 — 2026-12-15
 

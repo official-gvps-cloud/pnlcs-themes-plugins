@@ -28,6 +28,12 @@
     var originalDescribedBy = null;
     var returnFocus = document.activeElement;
 
+    function setConnectorHidden(hidden) {
+        if (!connector) { return; }
+        if (hidden) { connector.setAttribute('hidden', ''); }
+        else { connector.removeAttribute('hidden'); }
+    }
+
     function markSeen() {
         try { window.localStorage.setItem(key, '1'); } catch (error) { /* storage may be disabled */ }
     }
@@ -41,13 +47,13 @@
         highlighted = null;
         originalDescribedBy = null;
         if (spotlight) { spotlight.hidden = true; }
-        if (connector) { connector.hidden = true; }
+        setConnectorHidden(true);
     }
 
     function positionSpotlight() {
         if (!spotlight || !highlighted || typeof highlighted.getBoundingClientRect !== 'function') { return; }
         var rect = highlighted.getBoundingClientRect();
-        if (!rect.width || !rect.height) { spotlight.hidden = true; if (connector) { connector.hidden = true; } return; }
+        if (!rect.width || !rect.height) { spotlight.hidden = true; setConnectorHidden(true); return; }
         var left = Math.max(4, rect.left - 6);
         var top = Math.max(4, rect.top - 6);
         var right = Math.min(window.innerWidth - 4, rect.right + 6);
@@ -64,7 +70,7 @@
     function positionConnector(targetRect) {
         if (!connector || !connectorPath || !card || typeof card.getBoundingClientRect !== 'function') { return; }
         var cardRect = card.getBoundingClientRect();
-        if (!cardRect.width || !cardRect.height) { connector.hidden = true; return; }
+        if (!cardRect.width || !cardRect.height) { setConnectorHidden(true); return; }
         var cardX = cardRect.left + cardRect.width / 2;
         var cardY = cardRect.top + cardRect.height / 2;
         var endX = targetRect.left + targetRect.width / 2;
@@ -80,9 +86,9 @@
             startY = dy > 0 ? cardRect.bottom : cardRect.top;
             startX = Math.max(cardRect.left + 16, Math.min(endX, cardRect.right - 16));
         }
-        if (Math.hypot(endX - startX, endY - startY) < 24) { connector.hidden = true; return; }
+        if (Math.hypot(endX - startX, endY - startY) < 24) { setConnectorHidden(true); return; }
         connectorPath.setAttribute('d', 'M ' + startX + ' ' + startY + ' L ' + endX + ' ' + endY);
-        connector.hidden = false;
+        setConnectorHidden(false);
     }
 
     function close() {

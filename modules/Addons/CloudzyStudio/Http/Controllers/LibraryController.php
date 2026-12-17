@@ -5,6 +5,7 @@ namespace Modules\Addons\CloudzyStudio\Http\Controllers;
 use Illuminate\Http\Request;
 use Modules\Addons\CloudzyStudio\Support\Draft;
 use Modules\Addons\CloudzyStudio\Support\Page;
+use Modules\Addons\CloudzyStudio\Support\Pages;
 use Modules\Addons\CloudzyStudio\Support\Settings;
 use Modules\Addons\CloudzyStudio\Support\Takeover;
 
@@ -27,12 +28,34 @@ class LibraryController
             'styles' => Settings::styles(),
             'pages' => Settings::pageLibrary(),
             'sections' => Settings::sectionLibrary(),
+            'seoPages' => Pages::all(),
+            'seoOverrides' => Settings::seoAll(),
             'publishedSections' => $publishedSections,
             'publishedPageActive' => Page::isActive($page),
             'diagnostics' => Settings::diagnostics(),
             'exportPreview' => json_encode(Settings::exportAll(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             'themeActive' => Takeover::active(),
         ]);
+    }
+
+    public function saveSeo(Request $request)
+    {
+        $data = $request->validate([
+            'page_key' => ['required', 'string', 'max:80'],
+            'title' => ['nullable', 'string', 'max:160'],
+            'description' => ['nullable', 'string', 'max:300'],
+            'image' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        if (! Settings::saveSeo($data['page_key'], [
+            'title' => $data['title'] ?? '',
+            'description' => $data['description'] ?? '',
+            'image' => $data['image'] ?? '',
+        ])) {
+            return back()->with('error', 'That page SEO target is not available.');
+        }
+
+        return back()->with('success', 'Page SEO settings saved.');
     }
 
     public function save(Request $request)

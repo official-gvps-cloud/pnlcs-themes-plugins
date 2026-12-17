@@ -96,7 +96,7 @@
     // Live edits from the builder: override the saved tokens, flip the
     // scheme, and apply layout changes. Scoped to same-origin messages only.
     window.addEventListener('message', function (event) {
-        if (event.origin !== window.location.origin) { return; }
+        if (event.origin !== window.location.origin || event.source !== window.parent) { return; }
         var data = event.data || {};
         var root = document.documentElement;
 

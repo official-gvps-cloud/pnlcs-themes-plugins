@@ -1559,9 +1559,12 @@
         reloadTimer = setTimeout(function () {
             syncDraft().then(function (url) {
                 if (!url) { return; }
-                // Reassigning the same draft URL reloads the iframe with the
-                // freshly stored document (the token is reused per session).
-                canvasFrame.src = url;
+                // Preview tokens are reused for the editing session; a query
+                // stamp makes each reload fetch the updated session document.
+                var freshUrl = window.CZPageBuilderState && window.CZPageBuilderState.cacheBustUrl
+                    ? window.CZPageBuilderState.cacheBustUrl(url, Date.now())
+                    : url + (url.indexOf('?') === -1 ? '?' : '&') + '_cz_reload=' + Date.now();
+                canvasFrame.src = freshUrl;
             });
         }, 250);
     }
@@ -1687,6 +1690,47 @@
 
     // History popover: saved-page snapshots from the revisions endpoint.
     var historyPopover = root.querySelector('[data-cz-history]');
+    var revisionPreview = root.querySelector('[data-cz-revision-preview]');
+    var revisionPreviewFrame = revisionPreview && revisionPreview.querySelector('[data-cz-revision-preview-frame]');
+    var revisionPreviewClose = revisionPreview && revisionPreview.querySelector('[data-cz-revision-preview-close]');
+    var revisionPreviewReturnFocus = null;
+
+    function closeRevisionPreview() {
+        if (!revisionPreview) { return; }
+        revisionPreview.hidden = true;
+        if (revisionPreviewFrame) { revisionPreviewFrame.src = 'about:blank'; }
+        if (revisionPreviewReturnFocus && typeof revisionPreviewReturnFocus.focus === 'function') {
+            revisionPreviewReturnFocus.focus();
+        }
+        revisionPreviewReturnFocus = null;
+    }
+
+    if (revisionPreviewClose) { revisionPreviewClose.addEventListener('click', closeRevisionPreview); }
+    if (revisionPreview) {
+        revisionPreview.addEventListener('click', function (event) {
+            if (event.target === revisionPreview) { closeRevisionPreview(); }
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && !revisionPreview.hidden) { closeRevisionPreview(); }
+        });
+    }
+
+    function openRevisionPreview(item, trigger) {
+        if (!revisionPreview || !revisionPreviewFrame) { return; }
+        var template = root.getAttribute('data-preview-revision-url') || '';
+        if (!template) { toast('Revision preview is unavailable.', 'error'); return; }
+        postJson(template.replace('__ID__', item.id), {}).then(function (res) {
+            if (!res.ok || !res.data.url) {
+                toast((res.data && res.data.message) || 'Could not preview that revision.', 'error');
+                return;
+            }
+            revisionPreviewReturnFocus = trigger;
+            revisionPreview.hidden = false;
+            revisionPreviewFrame.src = res.data.url;
+            if (revisionPreviewClose) { revisionPreviewClose.focus(); }
+        }).catch(function () { toast('Could not preview that revision.', 'error'); });
+    }
+
     function refreshHistory() {
         if (!historyPopover) { return; }
         var list = historyPopover.querySelector('[data-cz-history-list]');
@@ -1707,6 +1751,12 @@
                     meta.className = 'cza-history__meta';
                     var when = item.at ? new Date(item.at) : null;
                     meta.innerHTML = '<strong>' + escapeHtml(item.label) + '</strong><span>' + (when ? when.toLocaleString() : '') + '</span>';
+                    var preview = document.createElement('button');
+                    preview.type = 'button'; preview.className = 'cza-btn cza-btn--ghost cza-btn--sm'; preview.textContent = 'Preview';
+                    preview.setAttribute('aria-label', 'Preview revision ' + (when ? when.toLocaleString() : item.label));
+                    preview.disabled = root.getAttribute('data-theme-active') === '0';
+                    if (preview.disabled) { preview.title = 'Activate the Cloudzy theme to preview revisions.'; }
+                    preview.addEventListener('click', function () { openRevisionPreview(item, preview); });
                     var restore = document.createElement('button');
                     restore.type = 'button'; restore.className = 'cza-btn cza-btn--sm'; restore.textContent = 'Restore';
                     restore.addEventListener('click', function () {
@@ -1721,7 +1771,16 @@
                             if (!res.ok || !res.data.document) { toast('Could not restore that revision.', 'error'); return; }
                             doc = res.data.document;
                             savedJson = snapshot();
-                            history = [snapshot()]; historyIndex = 0;
+                            var previousJson = res.data.previousDocument
+                                ? serializeDocument(res.data.previousDocument)
+                                : savedJson;
+                            var restoreHistory = window.CZPageBuilderState
+                                ? window.CZPageBuilderState.revisionHistory(previousJson, savedJson)
+                                : (previousJson === savedJson
+                                    ? { entries: [savedJson], index: 0 }
+                                    : { entries: [previousJson, savedJson], index: 1 });
+                            history = restoreHistory.entries;
+                            historyIndex = restoreHistory.index;
                             selected = null;
                             renderAll(); markDirty(); reloadCanvas();
                             toast('Revision restored.');
@@ -1730,10 +1789,15 @@
                     });
                     var del = document.createElement('button');
                     del.type = 'button'; del.className = 'cza-btn cza-btn--ghost cza-btn--sm'; del.textContent = '✕'; del.title = 'Delete revision';
+                    del.setAttribute('aria-label', 'Delete revision ' + (when ? when.toLocaleString() : item.label));
                     del.addEventListener('click', function () {
-                        postJson(root.getAttribute('data-delete-revision-url').replace('__ID__', item.id), {}).then(function () { refreshHistory(); });
+                        if (!window.confirm('Delete this saved revision? This cannot be undone.')) { return; }
+                        postJson(root.getAttribute('data-delete-revision-url').replace('__ID__', item.id), {}).then(function (res) {
+                            if (!res.ok) { toast((res.data && res.data.message) || 'Could not delete that revision.', 'error'); return; }
+                            refreshHistory();
+                        }).catch(function () { toast('Could not delete that revision.', 'error'); });
                     });
-                    row.appendChild(meta); row.appendChild(restore); row.appendChild(del);
+                    row.appendChild(meta); row.appendChild(preview); row.appendChild(restore); row.appendChild(del);
                     list.appendChild(row);
                 });
             })

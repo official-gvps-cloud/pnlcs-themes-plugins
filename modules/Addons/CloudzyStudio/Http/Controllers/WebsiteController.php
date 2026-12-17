@@ -55,6 +55,7 @@ class WebsiteController
             'sectionPresets' => SectionPresets::all(),
             'pageTemplates' => PageTemplates::all(),
             'widgetRegistry' => Widgets::forBuilder(),
+            'themeActive' => Takeover::active(),
         ]);
     }
 
@@ -142,7 +143,7 @@ class WebsiteController
      * Render the theme's real page document in edit mode for the canvas.
      * Only the admin who created the draft can read it (session-bound).
      */
-    public function preview(string $token)
+    public function preview(Request $request, string $token)
     {
         if (! Takeover::active()) {
             abort(404);
@@ -168,13 +169,13 @@ class WebsiteController
         } catch (\Throwable) {
         }
 
-        return view('cloudzy-preview.website', [
+        return response()->view('cloudzy-preview.website', [
             'czPage' => $document,
-            'czEdit' => true,
+            'czEdit' => ! $request->boolean('readonly'),
             'czProducts' => $products,
             'czDomainPricing' => $domainPricing,
             'czCurrency' => Currency::getDefault(),
-        ]);
+        ])->header('Cache-Control', 'no-store, private');
     }
 
     /**
@@ -271,6 +272,28 @@ class WebsiteController
     }
 
     /**
+     * Create a session-bound draft for a read-only revision preview.
+     */
+    public function previewRevision(string $id)
+    {
+        if (! Takeover::active()) {
+            return response()->json(['success' => false, 'message' => 'Activate the Cloudzy theme to preview revisions.'], 409);
+        }
+
+        $row = Settings::pageRevision($id);
+        if ($row === null) {
+            return response()->json(['success' => false, 'message' => 'That revision no longer exists.'], 404);
+        }
+
+        $token = Draft::put($row['document']);
+
+        return response()->json([
+            'success' => true,
+            'url' => route('cloudzy.admin.website.preview', ['token' => $token, 'readonly' => 1]),
+        ]);
+    }
+
+    /**
      * Restore one saved snapshot as the current page.
      */
     public function restoreRevision(Request $request, string $id)
@@ -279,11 +302,13 @@ class WebsiteController
         if ($row === null) {
             return response()->json(['success' => false, 'message' => 'That revision no longer exists.'], 404);
         }
+        $previousDocument = Settings::page();
         Settings::replacePage($row['document'], 'Saved before restore');
 
         return response()->json([
             'success' => true,
             'document' => Settings::page(),
+            'previousDocument' => $previousDocument,
             'message' => 'Revision restored.',
         ]);
     }
