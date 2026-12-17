@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
 use Modules\Addons\CloudzyStudio\Support\Branding;
 use Modules\Addons\CloudzyStudio\Support\Catalog;
+use Modules\Addons\CloudzyStudio\Support\Media;
 use Modules\Addons\CloudzyStudio\Support\Settings;
 
 /**
@@ -234,7 +235,7 @@ class BrandingController
             return;
         }
         $path = Branding::safeStoredPath($path);
-        if ($path === '') {
+        if ($path === '' || Media::isReferenced($path, false)) {
             return;
         }
         $full = public_path($path);

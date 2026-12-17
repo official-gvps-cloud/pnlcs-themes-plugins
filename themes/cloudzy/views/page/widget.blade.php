@@ -44,10 +44,21 @@
                 $url = \Modules\Addons\CloudzyStudio\Support\Branding::assetUrl($src);
             }
         }
+        $imageLink = trim((string) ($p['link'] ?? '#'));
+        $isRelativeImageLink = ($imageLink === '#' || ($imageLink !== '' && str_starts_with($imageLink, '/') && ! str_starts_with($imageLink, '//')));
+        $isHttpImageLink = preg_match('#^https?://[^\s/]+(?:/[^\s]*)?$#i', $imageLink) === 1;
+        if (! $isRelativeImageLink && ! $isHttpImageLink) { $imageLink = '#'; }
+        $imageWidth = in_array((string) ($p['width'] ?? '100'), ['auto', '25', '50', '75', '100'], true) ? (string) ($p['width'] ?? '100') : '100';
+        $imageHeight = in_array((string) ($p['height'] ?? 'auto'), ['auto', '160', '240', '320', '480'], true) ? (string) ($p['height'] ?? 'auto') : 'auto';
+        $imageFit = in_array(($p['object_fit'] ?? 'cover'), ['cover', 'contain'], true) ? $p['object_fit'] : 'cover';
+        $imageStyle = ($imageWidth === 'auto' ? 'width:auto;' : 'width:'.$imageWidth.'%;').($imageHeight === 'auto' ? 'height:auto;' : 'height:'.$imageHeight.'px;').'object-fit:'.$imageFit.';';
     @endphp
     @if($url !== '')
         <figure class="czw-page-image">
-            <img src="{{ $url }}" alt="{{ $p['alt'] ?? '' }}" loading="lazy">
+            @if(!$czEdit && $imageLink !== '#')<a href="{{ $imageLink }}">@endif
+            <img src="{{ $url }}" alt="{{ $p['alt'] ?? '' }}" loading="lazy" style="{{ $imageStyle }}">
+            @if(!$czEdit && $imageLink !== '#')</a>@endif
+            @if(($p['caption'] ?? '') !== '' || $czEdit)<figcaption @if($czEdit) data-cz-edit="caption" contenteditable="true" spellcheck="false" @endif>{{ $p['caption'] ?? '' }}</figcaption>@endif
         </figure>
     @elseif($czEdit)
         <figure class="czw-page-image czw-edit-empty-image">
@@ -319,25 +330,76 @@
     </div>
 
 @elseif($type === 'contact-form')
+    @php
+        $czContactDepartments = $czEdit
+            ? collect()
+            : \App\Models\TicketDepartment::with('translations')->where('hidden', false)->orderBy('sort_order')->get();
+    @endphp
     <div class="czw-page-form">
         @if(($p['title'] ?? '') !== '' || $czEdit)<h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>@endif
         @if(($p['subtitle'] ?? '') !== '' || $czEdit)<p class="section-subtitle" @if($czEdit) data-cz-edit="subtitle" contenteditable="true" spellcheck="false" @endif>{{ $p['subtitle'] ?? '' }}</p>@endif
-        <form action="{{ url('/client/contact') }}" method="get" @if($czEdit) onsubmit="return false;" @endif>
-            <input type="text" name="name" placeholder="Your name" aria-label="Your name" required>
-            <input type="email" name="email" placeholder="Email address" aria-label="Email address" required>
-            <textarea name="message" rows="4" placeholder="How can we help?" aria-label="Message" required></textarea>
+        @if(session()->has('success'))
+            <div class="czw-form-feedback czw-form-feedback--success" role="status">{{ session('success') }}</div>
+        @endif
+        @if($errors->any())
+            <div class="czw-form-feedback czw-form-feedback--error" role="alert">
+                <ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
+            </div>
+        @endif
+        <form action="{{ route('client.contact.submit') }}" method="POST" @if($czEdit) onsubmit="return false;" @endif>
+            @csrf
+            <label for="cz-contact-name">Your name</label>
+            <input id="cz-contact-name" type="text" name="name" value="{{ old('name', auth()->user()?->full_name) }}" maxlength="100" autocomplete="name" required>
+            <label for="cz-contact-email">Email address</label>
+            <input id="cz-contact-email" type="email" name="email" value="{{ old('email', auth()->user()?->email) }}" maxlength="200" autocomplete="email" required>
+            <label for="cz-contact-department">Department</label>
+            <select id="cz-contact-department" name="department_id" required>
+                <option value="">Select a department</option>
+                @foreach($czContactDepartments as $department)
+                    <option value="{{ $department->id }}" @selected(old('department_id') == $department->id)>{{ $department->localizedName() }}</option>
+                @endforeach
+            </select>
+            <label for="cz-contact-subject">Subject</label>
+            <input id="cz-contact-subject" type="text" name="subject" value="{{ old('subject') }}" maxlength="200" required>
+            <label for="cz-contact-message">Message</label>
+            <textarea id="cz-contact-message" name="message" rows="5" maxlength="5000" required>{{ old('message') }}</textarea>
+            <div class="czw-form-honeypot" aria-hidden="true">
+                <label for="cz-contact-website">Leave this field empty</label>
+                <input id="cz-contact-website" type="text" name="website_url" tabindex="-1" autocomplete="off">
+            </div>
+            @unless($czEdit)
+                @include('client.partials.recaptcha', ['form' => 'contact'])
+            @endunless
             <button type="submit" class="czw-btn">{{ $p['button_label'] ?? 'Send message' }}</button>
         </form>
     </div>
 
 @elseif($type === 'newsletter')
+    @php
+        $czNewsletterOrigin = request()->getSchemeAndHttpHost();
+        $czNewsletterEndpoint = class_exists(\Modules\Addons\CloudzyStudio\Support\NewsletterEndpoint::class)
+            ? \Modules\Addons\CloudzyStudio\Support\NewsletterEndpoint::resolve(config('services.cloudzy_newsletter_endpoint'), $czNewsletterOrigin)
+            : null;
+        $czNewsletterSameOrigin = $czNewsletterEndpoint !== null
+            && \Modules\Addons\CloudzyStudio\Support\NewsletterEndpoint::sameOrigin($czNewsletterEndpoint, $czNewsletterOrigin);
+    @endphp
     <div class="czw-page-newsletter">
         @if(($p['title'] ?? '') !== '' || $czEdit)<h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>@endif
         @if(($p['subtitle'] ?? '') !== '' || $czEdit)<p class="section-subtitle" @if($czEdit) data-cz-edit="subtitle" contenteditable="true" spellcheck="false" @endif>{{ $p['subtitle'] ?? '' }}</p>@endif
-        <form class="czw-page-newsletter__form" action="{{ url('/client/register') }}" method="get" @if($czEdit) onsubmit="return false;" @endif>
-            <input type="email" name="email" placeholder="you@example.com" aria-label="Email address" required>
-            <button type="submit" class="czw-btn">{{ $p['button_label'] ?? 'Subscribe' }}</button>
-        </form>
+        @if($czNewsletterEndpoint)
+            <form class="czw-page-newsletter__form" action="{{ $czNewsletterEndpoint }}" method="POST" @if($czEdit) onsubmit="return false;" @endif>
+                @if($czNewsletterSameOrigin) @csrf @endif
+                <label for="cz-newsletter-email">Email address</label>
+                <input id="cz-newsletter-email" type="email" name="email" placeholder="you@example.com" autocomplete="email" required>
+                <label class="czw-newsletter-consent">
+                    <input type="checkbox" name="consent" value="1" required>
+                    <span>I agree to receive newsletter emails. I can unsubscribe at any time.</span>
+                </label>
+                <button type="submit" class="czw-btn">{{ $p['button_label'] ?? 'Subscribe' }}</button>
+            </form>
+        @else
+            <p class="czw-form-feedback czw-form-feedback--setup" role="status">Newsletter signup is not configured yet. Please contact the site administrator.</p>
+        @endif
     </div>
 
 @elseif($type === 'html')

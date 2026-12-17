@@ -18,7 +18,7 @@ Version 1.1.0 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy 
 
 ## Screens
 
-- **Style** — the builder. Toolbar: navigation layout (Sidebar/Topbar), side, rail, density, condensed, sticky, footer, boxed. Quick panel: style preset + brand colours + fonts + radius base + shadow feel — the engine derives all 56 PNLCS tokens for light and dark. Variables panel: per-token exceptions per scheme with "modified" badges and per-token reset. Dark-mode toggle for the client area. Preview: real client pages (dashboard, services, invoice, store, sign-in) with desktop/mobile and light/dark toggles.
+- **Style** — the builder. Toolbar: navigation layout (Sidebar/Topbar), side, rail, density, condensed, sticky, footer, boxed. Quick panel: style preset + brand colours + fonts + radius base + shadow feel, plus a theme-wide background style (Default, None, Contour/Swirl, Aurora, Mesh, Orbs, Grid, Glow, Noise) stored separately from the 56 tokens. Variables panel: per-token exceptions per scheme with "modified" badges and per-token reset. Dark-mode toggle for the client area. Preview: real client pages (dashboard, services, invoice, store, sign-in) with desktop/mobile and light/dark toggles.
 - **Website** — a live drag-and-drop canvas homepage builder (sections → columns → widgets). Drag widgets from the palette onto the canvas, reorder sections and widgets, resize columns on a 12-column grid, edit text in place, use the structure tree and inspector, undo/redo, and preview at desktop/tablet/mobile widths. The draft autosaves to a session-bound preview token; **Save homepage** publishes one JSON row in `addon_settings`. An empty/reset document falls back to PNLCS's HomepageSection loop, and the first open can seed from enabled PNLCS sections.
 - **Brand** — Studio identity (name, mark, tagline, logo) plus the PNLCS white-label fields (company name, URL, support email, copyright, remove branding), the site logo and favicon, the Hosting mega-menu promotion editor, and the **footer manager** (description, contact/support emails, website label/URL, copyright override, and Domains/Hosting/Support/GitHub/payment visibility toggles). These write the same core settings the old Appearance tabs did, so the admin bar, emails, invoices and setup checklist keep reading them.
 - **Theme** — installed themes: activate, upload a theme ZIP (full administrator only), download or delete. Activating a theme other than Cloudzy returns Setup → Appearance to PNLCS.
@@ -47,6 +47,7 @@ The first read after the upgrade converts your old `appearance`, `layout` and `b
 
 ```
 Support/Style.php        the design engine (inputs → 56 tokens, both schemes)
+Support/Decoration.php   fixed, non-token theme-wide background choices
 Support/Palette.php      colour math (HSL, contrast)
 Support/Page.php         freeform homepage document sanitiser + seeder
 Support/Draft.php        session-bound Website canvas draft tokens

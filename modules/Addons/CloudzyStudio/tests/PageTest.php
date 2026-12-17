@@ -90,6 +90,73 @@ class PageTest extends TestCase
         $this->assertStringContainsString('<p>', $html);
     }
 
+    public function test_html_widget_rejects_unquoted_and_encoded_unsafe_links(): void
+    {
+        $clean = Page::sanitize([
+            'sections' => [[
+                'layout' => 'full',
+                'columns' => [[
+                    'widgets' => [[
+                        'type' => 'html',
+                        'props' => [
+                            'html' => '<a href=javascript:alert(1)>unquoted</a><a href="jav&#x61;script:alert(2)">encoded</a><a href="data:text/html,bad">data</a>',
+                        ],
+                    ]],
+                ]],
+            ]],
+        ]);
+
+        $html = $clean['sections'][0]['columns'][0]['widgets'][0]['props']['html'];
+        $this->assertSame(3, substr_count($html, '<a>'));
+        $this->assertStringNotContainsString('javascript:', strtolower($html));
+        $this->assertStringNotContainsString('data:', strtolower($html));
+    }
+
+    public function test_html_widget_recovers_malformed_markup_and_drops_unapproved_attributes(): void
+    {
+        $clean = Page::sanitize([
+            'sections' => [[
+                'layout' => 'full',
+                'columns' => [[
+                    'widgets' => [[
+                        'type' => 'html',
+                        'props' => [
+                            'html' => '<p class="evil" style="color:red" onmouseover=alert(1)>one <strong>two<a href=https://example.test title="ok" onclick="bad()">three</p>',
+                        ],
+                    ]],
+                ]],
+            ]],
+        ]);
+
+        $html = $clean['sections'][0]['columns'][0]['widgets'][0]['props']['html'];
+        $this->assertStringContainsString('<p>one <strong>two<a href="https://example.test" title="ok">three</a></strong></p>', $html);
+        $this->assertStringNotContainsString('style=', $html);
+        $this->assertStringNotContainsString('onmouseover', $html);
+        $this->assertStringNotContainsString('onclick', $html);
+        $this->assertStringNotContainsString('class=', $html);
+    }
+
+    public function test_html_widget_keeps_safe_legacy_formatting_and_links(): void
+    {
+        $clean = Page::sanitize([
+            'sections' => [[
+                'layout' => 'full',
+                'columns' => [[
+                    'widgets' => [[
+                        'type' => 'html',
+                        'props' => [
+                            'html' => '<p><strong>Legacy</strong> <em>content</em> <a href="https://example.test/path?a=1&amp;b=2">link</a></p><ul><li>one</li></ul>',
+                        ],
+                    ]],
+                ]],
+            ]],
+        ]);
+
+        $html = $clean['sections'][0]['columns'][0]['widgets'][0]['props']['html'];
+        $this->assertStringContainsString('<p><strong>Legacy</strong> <em>content</em> <a href="https://example.test/path?a=1&amp;b=2">link</a></p>', $html);
+        $this->assertStringContainsString('<ul><li>one</li></ul>', $html);
+    }
+
     public function test_image_src_rejects_path_traversal(): void
     {
         $clean = Page::sanitize([

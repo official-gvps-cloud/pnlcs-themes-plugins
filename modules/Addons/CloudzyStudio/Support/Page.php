@@ -77,8 +77,11 @@ final class Page
     }
 
 
-    /** Tags allowed inside an html widget (everything else is stripped). */
-    private const HTML_ALLOWED = '<p><br><strong><em><b><i><u><a><ul><ol><li><h2><h3><h4><span>';
+    /** Tags allowed inside an html widget. */
+    private const HTML_ALLOWED_TAGS = ['p', 'br', 'strong', 'em', 'b', 'i', 'u', 'a', 'ul', 'ol', 'li', 'h2', 'h3', 'h4', 'span'];
+
+    /** Elements whose contents are never meaningful as rich text. */
+    private const HTML_DROP_CONTENT_TAGS = ['script', 'style', 'iframe', 'object', 'embed', 'template', 'noscript'];
 
     /**
      * Empty document — means "use the PNLCS section loop".
@@ -203,7 +206,7 @@ final class Page
                 }
             }
             $span = self::sanitizeSpan($col['width'] ?? null, $defaultSpans[$i] ?? 1);
-            $columns[] = ['width' => $span, 'widgets' => $widgets];
+            $columns[] = ['width' => $span, 'style' => self::sanitizeStyle($col['style'] ?? []), 'widgets' => $widgets];
         }
 
         return [
@@ -213,6 +216,12 @@ final class Page
             'background' => $background,
             'anchor' => self::sanitizeId((string) ($section['anchor'] ?? ''), ''),
             'class' => self::sanitizeClass((string) ($section['class'] ?? '')),
+            'visibility' => self::sanitizeVisibility($section['visibility'] ?? 'all'),
+            'bg_image' => self::imageSrc((string) ($section['bg_image'] ?? '')),
+            'bg_fit' => in_array($section['bg_fit'] ?? 'cover', ['cover', 'contain'], true) ? ($section['bg_fit'] ?? 'cover') : 'cover',
+            'overlay' => in_array($section['overlay'] ?? 'none', ['none', 'light', 'medium', 'dark'], true) ? ($section['overlay'] ?? 'none') : 'none',
+            'inner_width' => in_array((string) ($section['inner_width'] ?? 'theme'), ['theme', '720', '960', '1120', '1280', 'full'], true)
+                ? (string) ($section['inner_width'] ?? 'theme') : 'theme',
             'style' => self::sanitizeStyle($section['style'] ?? []),
             'motion' => Motion::sanitize($section['motion'] ?? 'none'),
             'decor' => Decor::sanitize($section['decor'] ?? 'none'),
@@ -255,6 +264,11 @@ final class Page
         return implode(' ', $out);
     }
 
+    private static function sanitizeVisibility(mixed $value): string
+    {
+        return in_array($value, ['all', 'desktop', 'tablet', 'mobile'], true) ? $value : 'all';
+    }
+
     /**
      * @param  array<string, mixed>  $widget
      * @return array<string, mixed>|null
@@ -274,6 +288,9 @@ final class Page
             'props' => $props,
             'style' => self::sanitizeStyle($widget['style'] ?? []),
             'motion' => Motion::sanitize($widget['motion'] ?? 'none'),
+            'anchor' => self::sanitizeId((string) ($widget['anchor'] ?? ''), ''),
+            'class' => self::sanitizeClass((string) ($widget['class'] ?? '')),
+            'visibility' => self::sanitizeVisibility($widget['visibility'] ?? 'all'),
         ];
     }
 
@@ -417,12 +434,79 @@ final class Page
 
     private static function sanitizeHtml(string $html): string
     {
-        $html = strip_tags($html, self::HTML_ALLOWED);
-        // Drop event handlers and javascript: URLs from remaining tags.
-        $html = preg_replace('/\son\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/iu', '', $html) ?? '';
-        $html = preg_replace('/\shref\s*=\s*([\'"])\s*javascript:[^\'"]*\1/iu', ' href="#"', $html) ?? '';
+        try {
+            if (! class_exists(\Masterminds\HTML5::class)) {
+                return '';
+            }
 
-        return mb_substr($html, 0, 8000);
+            $parser = new \Masterminds\HTML5(['disable_html_ns' => true]);
+            $fragment = $parser->loadHTMLFragment(mb_substr($html, 0, 8000));
+            $clean = '';
+            foreach ($fragment->childNodes as $child) {
+                $clean .= self::sanitizeHtmlNode($child);
+            }
+
+            return mb_substr($clean, 0, 8000);
+        } catch (\Throwable) {
+            return '';
+        }
+    }
+
+    private static function sanitizeHtmlNode(\DOMNode $node): string
+    {
+        if ($node instanceof \DOMText || $node instanceof \DOMCdataSection) {
+            return htmlspecialchars($node->nodeValue ?? '', ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
+        }
+        if (! $node instanceof \DOMElement) {
+            return '';
+        }
+
+        $tag = strtolower($node->localName ?: $node->tagName);
+        if (in_array($tag, self::HTML_DROP_CONTENT_TAGS, true)) {
+            return '';
+        }
+
+        $children = '';
+        foreach ($node->childNodes as $child) {
+            $children .= self::sanitizeHtmlNode($child);
+        }
+        if (! in_array($tag, self::HTML_ALLOWED_TAGS, true)) {
+            return $children;
+        }
+        if ($tag === 'br') {
+            return '<br>';
+        }
+
+        $attributes = '';
+        if ($tag === 'a') {
+            $href = self::sanitizeHtmlUrl($node->getAttribute('href'));
+            if ($href !== null) {
+                $attributes .= ' href="'.htmlspecialchars($href, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8').'"';
+            }
+            if ($node->hasAttribute('title')) {
+                $attributes .= ' title="'.htmlspecialchars($node->getAttribute('title'), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8').'"';
+            }
+        }
+
+        return '<'.$tag.$attributes.'>'.$children.'</'.$tag.'>';
+    }
+
+    private static function sanitizeHtmlUrl(string $url): ?string
+    {
+        $url = trim(html_entity_decode($url, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        if ($url === '' || preg_match('/[\x00-\x20\x7f]/', $url) === 1 || str_contains($url, '\\')) {
+            return null;
+        }
+
+        $scheme = parse_url($url, PHP_URL_SCHEME);
+        if (is_string($scheme) && ! in_array(strtolower($scheme), ['http', 'https', 'mailto', 'tel'], true)) {
+            return null;
+        }
+        if (! is_string($scheme) && str_starts_with($url, '//')) {
+            return null;
+        }
+
+        return mb_substr($url, 0, 2000);
     }
 
     private static function sanitizeBackground(string $value): string

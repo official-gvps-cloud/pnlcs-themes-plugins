@@ -47,7 +47,7 @@ final class Head
             return '';
         }
 
-        $version = '1.1.0';
+        $version = '1.2.1';
         $navIsland = self::navIslandCss($view['tokens']['dark'] ?? []);
 
         $html = '<style id="cloudzy-vars">'
@@ -67,7 +67,7 @@ final class Head
 <script>(function(){
   try{
     var d=document.documentElement;
-    if(d){d.setAttribute('data-cz-styled','1');}
+    if(d){d.setAttribute('data-cz-styled','1');d.setAttribute('data-cz-decoration',__CZ_DECORATION__);}
     var v=__CZ_ASSET_VERSION__;
     var bust=function(u){
       if(!u||u.indexOf('/themes/cloudzy/assets/')===-1||/[?&]v=/.test(u)){return u;}
@@ -110,7 +110,11 @@ final class Head
   }catch(e){}
 })();</script>
 JS;
-        $html .= str_replace('__CZ_ASSET_VERSION__', json_encode($version), $tagger)."\n";
+        $html .= str_replace(
+            ['__CZ_ASSET_VERSION__', '__CZ_DECORATION__'],
+            [json_encode($version), json_encode(Decoration::sanitize($view['decoration'] ?? 'default'))],
+            $tagger
+        )."\n";
 
         if ($view['fonts_link'] !== '') {
             $html .= '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'."\n";

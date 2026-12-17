@@ -3,9 +3,9 @@
 @section('title', 'Cloudzy Studio')
 
 @php
-    $version = '1.1.1';
     // Cache-busting version for the asset route (max-age=3600 answers).
     $assetVersion = \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION;
+    $version = $assetVersion;
 @endphp
 
 @section('content')

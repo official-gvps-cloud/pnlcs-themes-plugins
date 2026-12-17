@@ -20,22 +20,26 @@ final class Decoration
     /**
      * The choices, in the order the Style screen shows them.
      *
-     * default = follow the theme's built-in look (contour rings on hero-ish
-     * surfaces only); none = strictly flat backgrounds.
+     * default = preserve legacy theme behavior (auth aurora, flat client
+     * background); none = strictly flat backgrounds across all page types.
      */
+    /** The nine options exposed by the Style Builder. */
+    public const CHOICES = ['default', 'none', 'contour', 'aurora', 'mesh', 'orbs', 'grid', 'glow', 'noise'];
+
+    /** `swirl` remains accepted for settings saved by earlier addon builds. */
     public const VALUES = ['default', 'none', 'contour', 'swirl', 'aurora', 'mesh', 'orbs', 'grid', 'glow', 'noise'];
 
     public const LABELS = [
-        'default' => 'Theme default',
-        'none' => 'None (flat)',
-        'contour' => 'Contour rings',
-        'swirl' => 'Soft swirl',
+        'default' => 'Default',
+        'none' => 'None',
+        'contour' => 'Contour/Swirl',
+        'swirl' => 'Contour/Swirl',
         'aurora' => 'Aurora',
-        'mesh' => 'Mesh gradient',
-        'orbs' => 'Soft orbs',
-        'grid' => 'Hairline grid',
-        'glow' => 'Brand glow',
-        'noise' => 'Subtle noise',
+        'mesh' => 'Mesh',
+        'orbs' => 'Orbs',
+        'grid' => 'Grid',
+        'glow' => 'Glow',
+        'noise' => 'Noise',
     ];
 
     public static function sanitize(mixed $value): string

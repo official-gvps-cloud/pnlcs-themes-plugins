@@ -63,6 +63,11 @@ final class Widgets
                 'fields' => [
                     ['key' => 'src', 'type' => 'image', 'label' => 'Image'],
                     ['key' => 'alt', 'type' => 'text', 'label' => 'Alt text', 'max' => 160],
+                    ['key' => 'link', 'type' => 'url', 'label' => 'Link URL'],
+                    ['key' => 'caption', 'type' => 'text', 'label' => 'Caption', 'max' => 240],
+                    ['key' => 'object_fit', 'type' => 'select', 'label' => 'Image fit', 'default' => 'cover', 'options' => [['cover', 'Cover'], ['contain', 'Contain']]],
+                    ['key' => 'width', 'type' => 'select', 'label' => 'Width', 'default' => '100', 'options' => [['auto', 'Natural'], ['25', '25%'], ['50', '50%'], ['75', '75%'], ['100', '100%']]],
+                    ['key' => 'height', 'type' => 'select', 'label' => 'Height', 'default' => 'auto', 'options' => [['auto', 'Natural'], ['160', '160 px'], ['240', '240 px'], ['320', '320 px'], ['480', '480 px']]],
                 ],
             ],
             'gallery' => [

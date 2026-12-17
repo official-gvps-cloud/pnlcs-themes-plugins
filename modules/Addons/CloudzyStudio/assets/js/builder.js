@@ -13,6 +13,14 @@
 (function () {
     'use strict';
 
+    document.addEventListener('submit', function (event) {
+        var form = event.target;
+        if (form && form.matches && form.matches('form[data-cz-confirm]')
+            && !window.confirm(form.getAttribute('data-cz-confirm'))) {
+            event.preventDefault();
+        }
+    }, true);
+
     var form = document.getElementById('cza-style-form');
     if (!form) { return; }
 
@@ -43,6 +51,18 @@
 
     function iframeWindow() {
         return previewFrame && previewFrame.contentWindow ? previewFrame.contentWindow : null;
+    }
+
+    function collectDecoration() {
+        var field = form.querySelector('[name="decoration"]');
+        return field ? field.value : 'default';
+    }
+
+    function pushDecoration() {
+        var win = iframeWindow();
+        if (win) {
+            win.postMessage({ type: 'cloudzy-decoration', decoration: collectDecoration() }, window.location.origin);
+        }
     }
 
     // Apply the fetched tokens to the live preview: the base set is exactly
@@ -257,10 +277,6 @@
                 if (previewUrl) { previewUrl.textContent = url; }
                 if (previewFrame) {
                     previewFrame.src = url;
-                    previewFrame.addEventListener('load', function () {
-                        pushToPreview();
-                        pushLayout();
-                    }, { once: true });
                 }
             });
         });
@@ -298,6 +314,20 @@
         win.postMessage({ type: 'cloudzy-layout', layout: collectLayout() }, window.location.origin);
     }
 
+    function handlePreviewLoad() {
+        pushToPreview();
+        pushLayout();
+        pushDecoration();
+    }
+
+    if (previewFrame) {
+        previewFrame.addEventListener('load', handlePreviewLoad);
+    }
+    var decorationField = form.querySelector('[name="decoration"]');
+    if (decorationField) {
+        decorationField.addEventListener('change', pushDecoration);
+    }
+
     form.addEventListener('change', function (event) {
         var target = event.target;
         if (target && target.name && target.name.indexOf('layout[') === 0) {
@@ -315,15 +345,6 @@
     });
     window.addEventListener('pageshow', function () {
         form.querySelectorAll('[data-cz-token-input]').forEach(function (field) { field.disabled = false; });
-    });
-
-    /* Reset forms ask before they act. */
-    document.querySelectorAll('form[data-cz-confirm]').forEach(function (resetForm) {
-        resetForm.addEventListener('submit', function (event) {
-            if (!window.confirm(resetForm.getAttribute('data-cz-confirm'))) {
-                event.preventDefault();
-            }
-        });
     });
 
     var scheduledPush = null;
@@ -344,5 +365,9 @@
     if (tokensUrlInput) {
         form.setAttribute('data-tokens-url', tokensUrlInput.value);
     }
+
+    // Seed a preview that finished loading before this deferred script ran;
+    // the load listener above reapplies the current value after every reload.
+    handlePreviewLoad();
 })();
 

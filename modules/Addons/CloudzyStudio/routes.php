@@ -46,6 +46,9 @@ Route::middleware(['web', 'admin.auth', 'admin.2fa', 'admin.permission:manage_se
         Route::get('website/preview/{token}', [WebsiteController::class, 'preview'])->name('website.preview')->where('token', '[a-f0-9]{24}');
         Route::post('website/upload', [WebsiteController::class, 'upload'])->name('website.upload');
         Route::get('website/media', [WebsiteController::class, 'media'])->name('website.media');
+        Route::post('website/media/{name}/delete', [WebsiteController::class, 'deleteMedia'])
+            ->where('name', '[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}')
+            ->name('website.media.delete');
         Route::get('website/revisions', [WebsiteController::class, 'revisions'])->name('website.revisions');
         Route::post('website/revisions/{id}/restore', [WebsiteController::class, 'restoreRevision'])->name('website.revisions.restore')->where('id', '[a-f0-9]{12}');
         Route::post('website/revisions/{id}/delete', [WebsiteController::class, 'deleteRevision'])->name('website.revisions.delete')->where('id', '[a-f0-9]{12}');
@@ -70,6 +73,19 @@ Route::middleware(['web', 'admin.auth', 'admin.2fa', 'admin.permission:manage_se
         Route::get('library', [LibraryController::class, 'index'])->name('library');
         Route::post('library/styles', [LibraryController::class, 'save'])->name('library.styles.save');
         Route::post('library/styles/apply', [LibraryController::class, 'apply'])->name('library.styles.apply');
+        Route::post('library/pages/apply', [LibraryController::class, 'applyPage'])->name('library.pages.apply');
+        Route::post('library/pages/save', [LibraryController::class, 'savePage'])->name('library.pages.save');
+        Route::post('library/pages/delete', [LibraryController::class, 'deletePage'])->name('library.pages.delete');
+        Route::get('library/pages/export', [LibraryController::class, 'exportPage'])->name('library.pages.export');
+        Route::post('library/pages/import', [LibraryController::class, 'importPage'])->name('library.pages.import');
+        Route::post('library/pages/import/confirm', [LibraryController::class, 'confirmAssetImport'])->defaults('kind', 'page')->name('library.pages.import.confirm');
+        Route::post('library/sections/save', [LibraryController::class, 'saveSection'])->name('library.sections.save');
+        Route::post('library/sections/load', [LibraryController::class, 'loadSection'])->name('library.sections.load');
+        Route::post('library/sections/delete', [LibraryController::class, 'deleteSection'])->name('library.sections.delete');
+        Route::get('library/sections/export', [LibraryController::class, 'exportSection'])->name('library.sections.export');
+        Route::post('library/sections/import', [LibraryController::class, 'importSection'])->name('library.sections.import');
+        Route::post('library/sections/import/confirm', [LibraryController::class, 'confirmAssetImport'])->defaults('kind', 'section')->name('library.sections.import.confirm');
+        Route::post('library/import/confirm', [LibraryController::class, 'confirmAssetImport'])->defaults('kind', 'full')->name('library.import.confirm');
         Route::post('library/styles/delete', [LibraryController::class, 'delete'])->name('library.styles.delete');
         Route::post('library/styles/import', [LibraryController::class, 'importStyle'])->name('library.styles.import');
         Route::get('library/styles/export', [LibraryController::class, 'exportStyle'])->name('library.styles.export');

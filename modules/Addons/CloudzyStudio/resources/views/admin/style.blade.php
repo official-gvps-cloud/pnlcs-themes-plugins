@@ -106,6 +106,16 @@
 
                     <div class="cza-grid cza-grid--2">
                         <div class="cza-field">
+                            <label for="cz-decoration">Background style</label>
+                            <select name="decoration" id="cz-decoration" aria-describedby="cz-decoration-hint">
+                                @php $selectedDecoration = $decoration === 'swirl' ? 'contour' : $decoration; @endphp
+                                @foreach($decorationChoices as $choice)
+                                <option value="{{ $choice }}" @selected($selectedDecoration === $choice)>{{ $decorationLabels[$choice] }}</option>
+                                @endforeach
+                            </select>
+                            <span class="cza-hint" id="cz-decoration-hint">Default keeps the legacy look: aurora on sign-in pages and no theme-wide pattern in the client area. Section backgrounds stay independent.</span>
+                        </div>
+                        <div class="cza-field">
                             <label for="cz-input-radius">Border radius (base, px)</label>
                             <input type="number" name="inputs[radius_base]" id="cz-input-radius" min="0" max="16" value="{{ $style['inputs']['radius_base'] }}" data-cz-quick-input>
                             <span class="cza-hint">The xs–lg scale derives from this value.</span>
@@ -227,7 +237,7 @@
     </div>
 </form>
 
-<form method="POST" action="{{ route('cloudzy.admin.style.reset') }}" id="cza-reset-form" data-cz-confirm="Reset the style to the shipped Clearwater look? Overrides and layout return to defaults.">
+<form method="POST" action="{{ route('cloudzy.admin.style.reset') }}" id="cza-reset-form" data-cz-confirm="Reset the style to the shipped Clearwater look? Overrides, layout, and background style return to defaults.">
     @csrf
 </form>
 

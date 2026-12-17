@@ -4,6 +4,7 @@
 @php
     $activeTab = 'website';
     $pageJson = json_encode($page, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP);
+    $publishedPageJson = json_encode($publishedPage ?? $page, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP);
     $presetsJson = json_encode($sectionPresets ?? [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP);
     $templatesJson = json_encode($pageTemplates ?? [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP);
     $registryJson = json_encode($widgetRegistry ?? [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP);
@@ -29,11 +30,14 @@
      data-draft-url="{{ route('cloudzy.admin.website.draft') }}"
      data-upload-url="{{ route('cloudzy.admin.website.upload') }}"
      data-media-url="{{ route('cloudzy.admin.website.media') }}"
+     data-media-delete-url="{{ route('cloudzy.admin.website.media.delete', ['name' => '__NAME__']) }}"
      data-revisions-url="{{ route('cloudzy.admin.website.revisions') }}"
      data-restore-url="{{ route('cloudzy.admin.website.revisions.restore', ['id' => '__ID__']) }}"
      data-delete-revision-url="{{ route('cloudzy.admin.website.revisions.delete', ['id' => '__ID__']) }}"
-     data-seeded="{{ $seeded ? '1' : '0' }}">
+     data-seeded="{{ $seeded ? '1' : '0' }}"
+     data-loaded-library-draft="{{ !empty($loadedLibraryDraft) ? '1' : '0' }}">
     <script type="application/json" id="cza-page-document">{!! $pageJson !!}</script>
+    <script type="application/json" id="cza-published-page-document">{!! $publishedPageJson !!}</script>
     <script type="application/json" id="cza-section-presets">{!! $presetsJson !!}</script>
     <script type="application/json" id="cza-page-templates">{!! $templatesJson !!}</script>
     <script type="application/json" id="cza-widget-registry">{!! $registryJson !!}</script>
@@ -71,11 +75,30 @@
         <button type="button" class="cza-btn cza-btn--sm" data-cz-save>Save homepage</button>
     </div>
 
-    @if($seeded)
+    @if($loadedLibraryDraft ?? false)
+        <div class="cza-flash" data-cz-library-draft-banner>This Library item is an unpublished draft. Save homepage to publish it; Undo returns to the previous published page.</div>
+    @elseif($seeded)
         <div class="cza-flash" data-cz-seed-banner>This is a draft taken from your enabled homepage sections. Save to switch the public homepage onto it; Reset discards the draft.</div>
     @endif
     <div class="cza-flash cza-flash--error" data-cz-page-error hidden></div>
     <div class="cza-toast" data-cz-toast role="status" aria-live="polite"></div>
+    <div class="cza-tour" data-cz-tour hidden tabindex="-1" role="dialog" aria-modal="false" aria-labelledby="cza-tour-title" aria-describedby="cza-tour-description">
+        <div class="cza-tour__spotlight" data-cz-tour-spotlight aria-hidden="true" hidden></div>
+        <svg class="cza-tour__connector" data-cz-tour-connector aria-hidden="true" hidden>
+            <defs><marker id="cza-tour-arrowhead" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L8,3 z"></path></marker></defs>
+            <path data-cz-tour-connector-path marker-end="url(#cza-tour-arrowhead)"></path>
+        </svg>
+        <div class="cza-tour__card" data-cz-tour-card>
+            <p class="cza-tour__step" data-cz-tour-step></p>
+            <h2 id="cza-tour-title" data-cz-tour-title></h2>
+            <p id="cza-tour-description" data-cz-tour-description></p>
+            <div class="cza-tour__actions">
+                <button type="button" class="cza-btn cza-btn--ghost cza-btn--sm" data-cz-tour-skip>Skip tour</button>
+                <span class="cza-tour__spacer"></span>
+                <button type="button" class="cza-btn cza-btn--sm" data-cz-tour-next>Next</button>
+            </div>
+        </div>
+    </div>
 
     <div class="cza-builder">
         {{-- Left: widget palette / section presets / layers --}}
@@ -119,14 +142,17 @@
             </div>
 
             <div class="cza-builder-panel" data-cz-panel-view="templates">
-                <p class="cza-hint">Load a full starter page. This replaces the current homepage (undoable).</p>
+                <p class="cza-hint">Replace the current homepage or append a starter template's sections. Both actions are undoable.</p>
                 <div class="cza-section-presets">
                     @foreach(($pageTemplates ?? []) as $key => $template)
-                        <button type="button" class="cza-section-preset cza-section-preset--template" data-cz-page-template="{{ $key }}">
-                            <i class="ri-layout-masonry-line" aria-hidden="true"></i>
-                            <span class="cza-section-preset__name">{{ $template['label'] ?? $key }}</span>
-                            <span class="cza-section-preset__desc">{{ $template['description'] ?? '' }}</span>
-                        </button>
+                        <div class="cza-template-item">
+                            <button type="button" class="cza-section-preset cza-section-preset--template" data-cz-page-template="{{ $key }}">
+                                <i class="ri-layout-masonry-line" aria-hidden="true"></i>
+                                <span class="cza-section-preset__name">{{ $template['label'] ?? $key }}</span>
+                                <span class="cza-section-preset__desc">{{ $template['description'] ?? '' }}</span>
+                            </button>
+                            <button type="button" class="cza-btn cza-btn--ghost cza-btn--sm cza-template-append" data-cz-page-template-append="{{ $key }}">Append sections</button>
+                        </div>
                     @endforeach
                 </div>
             </div>
@@ -170,5 +196,8 @@
 @endsection
 
 @push('scripts')
+    <script src="{{ route('cloudzy.asset', ['asset' => 'page-template-operations.js']) }}?v={{ \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION }}" defer></script>
+    <script src="{{ route('cloudzy.asset', ['asset' => 'page-builder-state.js']) }}?v={{ \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION }}" defer></script>
+    <script src="{{ route('cloudzy.asset', ['asset' => 'page-builder-tour.js']) }}?v={{ \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION }}" defer></script>
     <script src="{{ route('cloudzy.asset', ['asset' => 'page-builder.js']) }}?v={{ \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION }}" defer></script>
 @endpush

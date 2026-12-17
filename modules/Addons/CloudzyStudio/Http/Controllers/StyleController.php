@@ -5,6 +5,7 @@ namespace Modules\Addons\CloudzyStudio\Http\Controllers;
 use App\Models\Setting;
 use App\Services\ThemeService;
 use Illuminate\Http\Request;
+use Modules\Addons\CloudzyStudio\Support\Decoration;
 use Modules\Addons\CloudzyStudio\Support\Settings;
 use Modules\Addons\CloudzyStudio\Support\Style;
 use Modules\Addons\CloudzyStudio\Support\Takeover;
@@ -32,6 +33,9 @@ class StyleController
             'colorKeys' => Style::COLOR_KEYS,
             'fonts' => array_keys(Style::FONTS),
             'layout' => Settings::layout(),
+            'decoration' => Settings::decoration(),
+            'decorationChoices' => Decoration::CHOICES,
+            'decorationLabels' => Decoration::LABELS,
             'darkModeEnabled' => (string) Setting::get('dark_mode_enabled', '0') === '1',
             'themeActive' => Takeover::active(),
         ]);
@@ -63,6 +67,7 @@ class StyleController
             'inputs' => ['required', 'array'],
             'overrides' => ['nullable', 'array'],
             'layout' => ['required', 'array'],
+            'decoration' => ['required', 'string', 'in:'.implode(',', Decoration::CHOICES)],
         ]);
 
         Settings::saveStyle(
@@ -72,6 +77,7 @@ class StyleController
             is_array($data['overrides']['dark'] ?? null) ? $data['overrides']['dark'] : []
         );
         Settings::saveLayout(is_array($data['layout'] ?? null) ? $data['layout'] : []);
+        Settings::saveDecoration($data['decoration']);
 
         return back()->with('success', 'Style saved.');
     }
@@ -79,6 +85,7 @@ class StyleController
     public function reset()
     {
         Settings::saveStyle('clearwater', [], [], []);
+        Settings::saveDecoration('default');
 
         return back()->with('success', 'Style reset to the shipped Clearwater look.');
     }
@@ -131,7 +138,10 @@ class StyleController
         if (is_string($draft) && $draft !== '') {
             $decoded = json_decode(base64_decode($draft, true), true);
             if (is_array($decoded['light'] ?? null) && is_array($decoded['dark'] ?? null)) {
-                $tokens = ['light' => $decoded['light'], 'dark' => $decoded['dark']];
+                $tokens = [
+                    'light' => self::sanitizeDraftTokens($decoded['light']),
+                    'dark' => self::sanitizeDraftTokens($decoded['dark']),
+                ];
             }
         }
         $style = Settings::style();
@@ -140,10 +150,34 @@ class StyleController
             'czTokens' => $tokens ?? $style['tokens'],
             'czLayoutData' => Settings::layout(),
             'czBrand' => Settings::branding(),
+            'czDecoration' => Settings::decoration(),
+                        'czPreviewAuth' => $page === 'login',
             // The real client layout gets this from the core ThemeComposer;
             // the preview view is an admin route, so pass it explicitly or
             // the dark-mode toggle disappears from the previewed shell.
             'darkModeEnabled' => (string) Setting::get('dark_mode_enabled', '0') === '1',
         ]);
+    }
+
+    /**
+     * Keep draft preview tokens within the same key/value contract as saved styles.
+     *
+     * @param  array<array-key, mixed>  $tokens
+     * @return array<string, string>
+     */
+    public static function sanitizeDraftTokens(array $tokens): array
+    {
+        $allowedKeys = Style::allTokenKeys();
+        $valid = [];
+
+        foreach ($tokens as $key => $value) {
+            $tokenKey = (string) $key;
+            $valueIsValid = Style::tokenIsValid($tokenKey, $value);
+            if (is_string($key) && in_array($key, $allowedKeys, true) && $valueIsValid) {
+                $valid[$key] = $value;
+            }
+        }
+
+        return $valid;
     }
 }

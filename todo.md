@@ -1,51 +1,52 @@
-# TODO
+# CloudzyStudio hardening checklist
 
-Status after the 2026-12-16 session (Rounds 1-4 of the Website builder overhaul).
+## Current handoff
 
-## Done
+- Repository: `official-gvps-cloud/pnlcs-themes-plugins`; working tree was clean at `33500223d060ad8654bf2e1aa25284867d1266d0` before this handoff update. The prior claim that implementation changes are uncommitted is stale.
+- Local PNLCS install: `C:\Users\moran\AppData\Local\Temp\pnlcs-upstream-1370\repo`.
+- Local server: `http://127.0.0.1:8098` (started and verified HTTP 200 on 2026-12-16).
+- PHP 8.4: `C:\Users\moran\AppData\Local\Temp\pnlcs-audit-1370\php84\php.exe`.
+- Credential source path only: `C:\Users\moran\AppData\Local\Temp\pnlcs-audit-1370\tools\admin-credential.env`. No password is documented. A pre-existing ignored `.zcode\local\admin-credential.env` was left untouched; a new credential copy was not made. If local browser sign-in is needed, have the user enter credentials directly in the browser.
+- No production site access, account reset, routine cache clearing/reinstall, APP_KEY regeneration, commit, push, or deployment.
 
-### Round 1 - builder UX overhaul (shipped earlier, 46 tests green at the time)
-- Builder shell: sticky bar with saved/dirty status pill, one device switch, Edit/Preview toggle, undo/redo, More menu, Save; left tabs Widgets / Sections / Layers; inspector with breadcrumb, Content/Style tabs, preset chips and a collapsible Advanced panel (colour, typography, 4-side spacing box, dimensions, shadow/opacity, hover, reset all); widget hover toolbar, drop-target feedback, preview mode.
-- Style model: sanitized per-element `style` object rendered as `--czw-el-*` custom properties + guarded feature classes (no raw CSS from users).
-- Fixed: undo/redo off-by-one, inert button-label inline edits, duplicate device switchers, stale dirty state after resets.
+## Current verified state
 
-### Round 2 - widget & section depth
-- `Support/Widgets.php` registry is the single source of truth for widget fields/labels/icons/categories; `Page::sanitizeProps()` is registry-driven; builder inspector renders from the registry JSON.
-- 9 new widgets: gallery, testimonials, stats, logos, tabs, video (YouTube/Vimeo allowlist), pricing-compare, contact form, newsletter. Palette now lists 22 widget types in 3 groups.
-- Section presets grew to 10 (added testimonials, stats band, two-column media+text, pricing comparison).
-- Section extras: `overlap` flag.
+- The worktree is intentionally uncommitted; no commit, push, deployment, or history rewrite was made. `todo.md` was refreshed for this handoff.
+- Local server: `http://127.0.0.1:8098`, previously verified HTTP 200. The install's addon and theme paths resolve to this checkout.
+- Baseline before implementation: **57 tests / 3,226 assertions** (PHP 8.4.28 / PHPUnit 12.5.14).
+- Current full addon run: **85 tests / 3,458 assertions, passing** after the Website-page fatal fix. Full Node suite: **16/16 passing**. PHP lint for changed files: no failures. `git diff --check` passes (Git also emits line-ending normalization warnings). The local server responds HTTP 200; the admin Website route redirects to sign-in instead of returning a 500, and `Settings::page()` reads the existing 11-section stored page through the real app.
+- Fixed `Undefined array key "bg_fit"` on `/admin/cloudzy/website`: legacy sections without newer background/layout keys now receive validated defaults; a regression test covers the minimal legacy document.
+- Browser evidence supplied by the user: a screenshot clarified the tour needed a visible connection from its card to the device-width controls, not just a target ring. Implemented per-step scrolling, spotlight plus a brand-colored arrow connector from card to target, scroll/resize repositioning, hidden-target skipping, accessible descriptions, and click-through interaction; full Node tests pass 15/15. Browser visual recheck remains deferred.
+- Implemented work in this checkout includes the parser-based rich-HTML sanitizer; preview token filtering; bounded/transactional import handling and chunked setting storage; page revisions; template append and section preset correction; form POST behavior; editor viewport/tour/motion work; saved page/section Library and exports; theme-wide decoration; client auth views/core fallback; and structured canvas style filtering now added in the iframe.
+- Confirmed gaps: Library apply/load still does not hand a draft into the editor (the required `WebsiteController.php` write was denied); section/page load is not undoable. Save responses now keep concurrent edits dirty; text inputs have distinct coalescing IDs; History restore asks before discarding draft changes. Media delete controls were removed because there is no confirmed reference-checking server endpoint; endpoint work was denied, so deletion is unavailable. Image repeater picker/upload/copy controls are present, but new image caption/link/fit/dimension metadata is not yet rendered in the public widget because the renderer write was denied on safety review. Other promised widget options/presets remain incomplete.
+- Browser interaction is deferred per user direction; Browser Use has no connected instance and activation was denied. The shared preview canvas is not being controlled. No MySQL/MariaDB listener was present for encrypted-row integration testing.
+- Credential copying is not needed: the user confirmed the local server is already usable. No credential was copied or read; the pre-existing ignored `.zcode\local\admin-credential.env` was left untouched.
 
-### Round 3 - motion & decoration
-- `Support/Motion.php` + `Support/Decor.php` whitelists; sections and widgets store `motion` / `decor`.
-- Theme: `data-czw-motion` attributes, `website-motion.js` (IntersectionObserver, reduced-motion safe), keyframes/transition CSS; decorative layers `contour` (the old Stratosphere rings restored), `orbs`, `grid`, `glow`, `noise`.
-- Builder Style tab: Motion and Decoration chip rows for sections and widgets.
-- Theme asset version bumped to 1.2.0 everywhere it is hardcoded.
+## Corrected scope: all seven workstreams
 
-### Round 4 - templates, media, revisions
-- `Support/PageTemplates.php` with 5 full-page templates; Templates tab in the builder (replace with confirm, undoable).
-- `Support/Media.php` + `website/media` endpoint + media picker modal in the image inspector.
-- Revisions: save snapshots the previous page (`Settings::pushPageRevision`), History popover in the builder bar with restore/delete, endpoints `website/revisions*`.
-- Saved-pages library helpers in `Settings` (`savePageToLibrary`, `pageFromLibrary`, `deletePageFromLibrary`).
+- [x] Audit current implementation, establish the baseline, and reconcile stale handoff claims.
+- [ ] Safety/data integrity. **Implemented:** parser-based HTML allowlist sanitizer; preview token filtering; structured allowlisted canvas style policy with expected-parent/origin checks; typed/bounded imports, transactional writes, legacy reads, revisions and bounded chunk storage. **Remaining:** real MySQL/MariaDB encrypted-row integration; no post-final-asset full PHPUnit rerun (permission denied; do not retry without user authorization).
+- [ ] Website builder. **Implemented:** safe template append/replace ID regeneration and limits; corrected media/text columns; added logo-strip, gallery, video-feature and contact/info presets; contact/newsletter POST contracts; viewport/tour/motion work; media loading empty/populated/error states. The tour issue is fixed: each step scrolls to and spotlights its target, repositions on scroll/resize, skips hidden targets, preserves ARIA labels, and leaves page controls clickable (focused test passes; browser recheck deferred). **Implemented since the prior pass:** save responses preserve concurrent edits as dirty; fields get per-control coalescing identities; History restore confirms before dropping unsaved editor changes. Gallery/logo repeater items now have upload/media picker/copy-path affordances. **Remaining:** saved page/section load into an undoable editor draft (the `WebsiteController.php` write was denied); public image renderer wiring for new caption/link/fit/dimension fields was denied on URL-safety review, so those fields are not fully functional; other promised widget options; confirmed media deletion endpoint (denied because proposed endpoint lacked explicit confirmation—do not retry without user request).
+- [ ] Pages/sections/History. **Implemented:** saved page/section Library UI/routes, versioned export/import, expanded full backups and confirmation UI. **Remaining:** load-to-editor as an undoable draft, revision preview, and browser validation; current Library actions honestly report the editor wiring gap.
+- [x] First-run tour target focus. Fixed the reported issue: each step scrolls to and spotlights its control, updates on scroll/resize, skips hidden targets, restores ARIA descriptions, and leaves target controls clickable. Focused Node test passes; browser visual recheck is deferred.
+- [x] Theme-wide decoration code path and focused tests: Default/None/Contour-Swirl/Aurora/Mesh/Orbs/Grid/Glow/Noise, legacy `swirl`, independent section decorations, public/client/auth/head/preview flow and dark-mode cascade; browser accessibility/responsive validation remains.
+- [x] Split-screen client auth views for login/register/forgot/reset with preserved PNLCS flow and safe fallback; focused view tests pass. Browser mode/2FA and synthetic-submission tests remain deferred.
+- [ ] Verification/handoff. **Recent verified:** PHPUnit 83 tests / 3,427 assertions passed before the last helper asset wiring; current Node suite 13/13; PHP lint 85 files; JS syntax 9 files; helper asset endpoint 200; `git diff --check` passes. The follow-up PHPUnit run was denied by permissions. Browser and MySQL/MariaDB integration remain deferred/unavailable.
 
-### Infrastructure
-- Local PNLCS install repaired after a TEMP cleanup wiped `vendor/`, 2042 core files, `.env`, `public/build` and `php.ini`:
-  - recreated `php.ini` for the bundled PHP 8.4,
-  - reinstalled composer dependencies and dumped the autoloader,
-  - restored missing core files from the pristine 1.37.0 zip,
-  - regenerated `.env` with a fresh `APP_KEY`,
-  - rebuilt frontend assets with `npm install && npm run build`.
-- The old `APP_KEY` was lost, so the previously encrypted Cloudzy Studio settings (style/page/branding/...) in the local DB were unreadable and were cleared. Admin and client accounts survived.
+## Local commands
 
-### Tests
-- Addon suite: **54 tests, 3206 assertions, all green** (`WidgetsTest` added: registry shape, defaults, new widgets survire sanitize, video URL gate, motion/decor whitelists, section preset and page template validity).
+Start server from PowerShell:
 
-## Still to do
+```powershell
+Set-Location 'C:\Users\moran\AppData\Local\Temp\pnlcs-upstream-1370\repo'
+& 'C:\Users\moran\AppData\Local\Temp\pnlcs-audit-1370\php84\php.exe' artisan serve --host=127.0.0.1 --port=8098
+```
 
-- [ ] Media picker modal: opened and hit `website/media`, but the item list render was not confirmed in the browser (zero items shown, "Loading..." still visible at the time of the last check). Re-verify after a hard asset refresh; check the fetch response rendering path in `openMediaPicker()`.
-- [ ] Template insertion in the browser: not yet exercised end to end (button count = 5 confirmed).
-- [ ] Motion/decor on the canvas: the saved document and the public page show them correctly (1 contour section, motion enabled), but the canvas read right after a click returned stale data because the canvas iframe reloads. Re-check on a fresh canvas.
-- [ ] History popover: rows render after a hard refresh; verify restore and delete actions.
-- [ ] Full regression pass in the browser for all of the above on a clean tab (stale cached `page-builder.js` caused several false failures this session - always hard-refresh the asset first).
-- [ ] Library screen integration for saved pages (the `LibraryController` page save/apply/export/import UI) is not built yet; only the `Settings` helpers exist.
-- [ ] Theme-wide decorative background setting (`Style.php` input + `Head::client()` emission) was planned but not implemented; only per-section decorations exist.
-- [ ] Commit the work (all changes are uncommitted).
+Run the addon suite:
+
+```powershell
+Set-Location 'C:\Users\moran\.kiro\crew\workspace\pnlcs-themes-plugins\modules\Addons\CloudzyStudio'
+& 'C:\Users\moran\AppData\Local\Temp\pnlcs-audit-1370\php84\php.exe' 'C:\Users\moran\AppData\Local\Temp\pnlcs-upstream-1370\repo\vendor\bin\phpunit' --no-configuration --bootstrap 'C:\Users\moran\AppData\Local\Temp\pnlcs-upstream-1370\repo\vendor\autoload.php' tests
+```
+
+Run `php -l` on changed PHP files and `node --check` on changed JavaScript files. Use a fresh local browser tab/current assets for end-to-end testing. Never send real mail or external subscription data; never reset the existing admin account. Verify and back up local install data before any necessary recovery action.

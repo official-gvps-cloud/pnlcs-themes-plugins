@@ -1,0 +1,286 @@
+/* Let native controls (select menus, scrollbars) follow the page theme. */
+html[data-theme="dark"] { color-scheme: dark; }
+html[data-theme="light"] { color-scheme: light; }
+
+body.cz-auth {
+    --cz-auth-primary: var(--theme-primary, #2062c4);
+    --cz-auth-surface: var(--theme-body-bg, #f5f7f9);
+    --cz-auth-card: var(--theme-card-bg, #ffffff);
+    --cz-auth-line: var(--theme-border-color, #e0e4eb);
+    --cz-auth-ink: var(--theme-text-color, #171f2b);
+    --cz-auth-muted: var(--theme-muted-color, #5a687c);
+    display: block;
+    min-height: 100vh;
+    margin: 0;
+    padding: 0;
+    color: var(--cz-auth-ink);
+    background: var(--cz-auth-surface);
+    font-family: var(--theme-font-family, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif);
+    -webkit-font-smoothing: antialiased;
+}
+
+.cz-auth *,
+.cz-auth *::before,
+.cz-auth *::after { box-sizing: border-box; }
+
+.cz-auth__shell {
+    display: grid;
+    grid-template-columns: minmax(300px, 0.82fr) minmax(440px, 1.18fr);
+    min-height: 100vh;
+}
+
+.cz-auth__brand-panel {
+    position: relative;
+    display: flex;
+    min-height: 100%;
+    overflow: hidden;
+    padding: clamp(32px, 6vw, 88px);
+    color: var(--cz-auth-ink);
+    background: linear-gradient(145deg, var(--theme-body-bg, #f5f7f9), var(--theme-card-bg, #ffffff));
+    border-right: 1px solid var(--cz-auth-line);
+}
+
+.cz-auth__brand-panel-inner {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 540px;
+}
+
+.cz-auth__identity { position: relative; z-index: 1; display: flex; align-items: center; min-height: 42px; }
+.cz-auth__logo { display: block; max-width: min(240px, 100%); max-height: 48px; object-fit: contain; object-position: left center; }
+.cz-auth__wordmark { color: var(--cz-auth-ink); font-size: 20px; font-weight: 750; letter-spacing: -0.035em; }
+.cz-auth__brand-copy { position: relative; z-index: 1; max-width: 420px; margin-block: auto; padding-block: 72px; }
+.cz-auth__brand-copy h2 { max-width: 12ch; margin: 14px 0 0; color: var(--cz-auth-ink); font-size: clamp(34px, 4.2vw, 58px); font-weight: 700; line-height: 1.08; letter-spacing: -0.045em; }
+.cz-auth__brand-orbit {
+    position: absolute;
+    right: -24%;
+    bottom: -20%;
+    width: min(440px, 80vw);
+    aspect-ratio: 1;
+    border: 1px solid color-mix(in srgb, var(--cz-auth-primary) 18%, transparent);
+    border-radius: 50%;
+    background: radial-gradient(circle at 48% 45%, color-mix(in srgb, var(--cz-auth-primary) 12%, transparent), transparent 68%);
+}
+.cz-auth__brand-orbit::before,
+.cz-auth__brand-orbit::after { position: absolute; inset: 12%; border: inherit; border-radius: inherit; content: ""; }
+.cz-auth__brand-orbit::after { inset: 26%; }
+
+.cz-auth__content { display: flex; align-items: center; justify-content: center; min-width: 0; padding: clamp(28px, 7vw, 88px); background: var(--cz-auth-card); }
+.cz-auth__form-wrap { width: min(100%, 520px); }
+.cz-auth__form-wrap--wide { width: min(100%, 640px); }
+.cz-auth__form-wrap h1 { margin: 0; color: var(--cz-auth-ink); font-size: clamp(28px, 3vw, 36px); font-weight: 700; line-height: 1.15; letter-spacing: -0.035em; }
+.cz-auth__sub { margin: 10px 0 26px; color: var(--cz-auth-muted); font-size: 14px; line-height: 1.6; }
+.cz-auth__form { display: grid; gap: 16px; }
+.cz-auth__form .form-group { min-width: 0; margin: 0; }
+.cz-auth__form .form-label,
+.cz-auth__form label { color: var(--cz-auth-ink); font-size: 13px; font-weight: 600; }
+/* The core stylesheet forces white inputs with !important, which shows as a
+   bright box on the dark auth card; override it here so the theme tokens win. */
+.cz-auth__form .form-control,
+.cz-auth__form input:not([type="checkbox"]):not([type="radio"]),
+.cz-auth__form select,
+.cz-auth__form textarea {
+    min-height: 44px;
+    border: 1px solid var(--cz-auth-line) !important;
+    border-radius: 8px;
+    background-color: var(--cz-auth-card) !important;
+    color: var(--cz-auth-ink) !important;
+    font: inherit;
+}
+.cz-auth__form input::placeholder,
+.cz-auth__form textarea::placeholder { color: var(--cz-auth-muted); }
+
+/* ── Scheme-aware overrides for the split layout ─────────────────────────
+   theme.css's legacy auth block pins the core auth pages to a light surface
+   with !important constants. The split layout is theme-aware instead, so
+   these more specific selectors give the page, labels and controls back to
+   the --cz-auth tokens in both schemes. */
+html[data-cz-auth="1"] body.cz-auth { color-scheme: light; }
+html[data-theme="dark"][data-cz-auth="1"] body.cz-auth { color-scheme: dark; }
+html[data-cz-auth="1"] body.cz-auth,
+html[data-theme="dark"][data-cz-auth="1"] body.cz-auth {
+    background-color: var(--cz-auth-surface) !important;
+    color: var(--cz-auth-ink) !important;
+}
+html[data-cz-auth="1"] body.cz-auth .form-label,
+html[data-cz-auth="1"] body.cz-auth label,
+html[data-cz-auth="1"] body.cz-auth label span,
+html[data-cz-auth="1"] body.cz-auth b { color: var(--cz-auth-ink) !important; }
+html[data-cz-auth="1"] body.cz-auth .text-muted,
+html[data-cz-auth="1"] body.cz-auth small { color: var(--cz-auth-muted) !important; }
+/* Required-field asterisks keep their red, readable on both schemes. */
+html[data-cz-auth="1"] body.cz-auth .req { color: var(--theme-danger, #c43c35) !important; }
+html[data-cz-auth="1"] body.cz-auth .form-control,
+html[data-cz-auth="1"] body.cz-auth input[type="text"],
+html[data-cz-auth="1"] body.cz-auth input[type="email"],
+html[data-cz-auth="1"] body.cz-auth input[type="password"],
+html[data-cz-auth="1"] body.cz-auth input[type="tel"],
+html[data-cz-auth="1"] body.cz-auth input[type="number"],
+html[data-cz-auth="1"] body.cz-auth select,
+html[data-cz-auth="1"] body.cz-auth textarea {
+    background-color: var(--theme-input-bg, var(--cz-auth-card)) !important;
+    color: var(--cz-auth-ink) !important;
+    border-color: var(--theme-input-border, var(--cz-auth-line)) !important;
+}
+/* Dark scheme: the card and the input surface are nearly the same shade, so
+   the fields vanish into the card. Drop the fields to the page background and
+   keep a clearly lighter border so every box reads as an input. */
+html[data-theme="dark"][data-cz-auth="1"] body.cz-auth .form-control,
+html[data-theme="dark"][data-cz-auth="1"] body.cz-auth input[type="text"],
+html[data-theme="dark"][data-cz-auth="1"] body.cz-auth input[type="email"],
+html[data-theme="dark"][data-cz-auth="1"] body.cz-auth input[type="password"],
+html[data-theme="dark"][data-cz-auth="1"] body.cz-auth input[type="tel"],
+html[data-theme="dark"][data-cz-auth="1"] body.cz-auth input[type="number"],
+html[data-theme="dark"][data-cz-auth="1"] body.cz-auth select,
+html[data-theme="dark"][data-cz-auth="1"] body.cz-auth textarea {
+    background-color: var(--theme-body-bg, #0d1317) !important;
+    border-color: var(--theme-input-border, #353f46) !important;
+}
+html[data-cz-auth="1"] body.cz-auth .form-control:focus,
+html[data-cz-auth="1"] body.cz-auth input:focus,
+html[data-cz-auth="1"] body.cz-auth select:focus,
+html[data-cz-auth="1"] body.cz-auth textarea:focus {
+    border-color: var(--cz-auth-primary) !important;
+}
+html[data-cz-auth="1"] body.cz-auth .form-control::placeholder,
+html[data-cz-auth="1"] body.cz-auth input::placeholder,
+html[data-cz-auth="1"] body.cz-auth textarea::placeholder { color: var(--cz-auth-muted) !important; }
+/* Dark scheme: white on the light accent button is only 2.8:1, so flip the
+   submit label to the dark ink for a readable ~6:1. */
+html[data-theme="dark"][data-cz-auth="1"] body.cz-auth .cz-auth__form .btn,
+html[data-theme="dark"][data-cz-auth="1"] body.cz-auth .cz-auth__form button[type="submit"] { color: #0d1317 !important; }
+.cz-auth__form .form-control:focus,
+.cz-auth__form input:focus,
+.cz-auth__form select:focus,
+.cz-auth__form textarea:focus { border-color: var(--cz-auth-primary); outline: 3px solid color-mix(in srgb, var(--cz-auth-primary) 22%, transparent); outline-offset: 1px; }
+.cz-auth__form input[type="checkbox"],
+.cz-auth__form input[type="radio"] { accent-color: var(--cz-auth-primary); }
+.cz-auth__form .btn,
+.cz-auth__form button[type="submit"] {
+    display: inline-flex;
+    min-height: 46px;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    border: 1px solid var(--cz-auth-primary);
+    border-radius: 8px;
+    background: var(--cz-auth-primary);
+    color: #fff;
+    font: inherit;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+}
+.cz-auth__form .btn:hover,
+.cz-auth__form button[type="submit"]:hover { filter: brightness(0.94); }
+.cz-auth__form a,
+.cz-auth__footnote a { color: var(--cz-auth-primary); text-underline-offset: 3px; }
+.cz-auth__form a:focus-visible,
+.cz-auth__footnote a:focus-visible,
+.cz-auth__form button:focus-visible { outline: 3px solid color-mix(in srgb, var(--cz-auth-primary) 35%, transparent); outline-offset: 3px; }
+.cz-auth__alert { margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--cz-auth-line); border-radius: 8px; color: var(--cz-auth-ink); background: color-mix(in srgb, var(--cz-auth-primary) 6%, var(--cz-auth-card)); }
+.cz-auth__alert--success { border-color: var(--cz-auth-line); color: var(--cz-auth-ink); background: color-mix(in srgb, var(--cz-auth-primary) 6%, var(--cz-auth-card)); }
+.cz-auth__alert ul { margin: 0; padding-left: 18px; }
+.cz-auth__remember { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--cz-auth-muted); font-size: 13px; }
+.cz-auth__remember label { display: inline-flex; align-items: center; gap: 8px; }
+/* Radio-choice group (client type): a normal left-aligned row, not the
+   space-between remember-me pair. */
+.cz-auth__choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; color: var(--cz-auth-ink); font-size: 13px; }
+.cz-auth__choice label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.cz-auth__footnote { margin: 22px 0 0; color: var(--cz-auth-muted); font-size: 13px; line-height: 1.6; }
+.cz-auth__form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.cz-auth__section-label { margin: 4px 0 0; padding-top: 16px; border-top: 1px solid var(--cz-auth-line); color: var(--cz-auth-ink); font-size: 14px; font-weight: 700; }
+.cz-auth__inline-control { display: flex; gap: 8px; min-width: 0; }
+/* Core CSS forces .form-control to width:100% !important; the prefix select
+   must stay narrow so the phone number input keeps the remaining space. */
+.cz-auth__inline-control select.form-control { width: 120px !important; flex: 0 0 auto; }
+.cz-auth__inline-control input { min-width: 0; flex: 1 1 auto; }
+.cz-auth__consent { display: grid; gap: 10px; color: var(--cz-auth-muted); font-size: 13px; line-height: 1.55; }
+.cz-auth__consent label { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; }
+.cz-auth__consent input { flex: 0 0 auto; margin-top: 3px; }
+.cz-auth__field-error { display: block; margin-top: 5px; color: var(--theme-danger-dark, #7a2823); font-size: 12px; }
+.cz-auth__form .google-login-button,
+.cz-auth__form .social-login { margin-top: 12px; }
+
+@media (max-width: 900px) {
+    .cz-auth__shell { grid-template-columns: minmax(220px, 0.7fr) minmax(400px, 1.3fr); }
+    .cz-auth__brand-panel { padding: 32px; }
+    .cz-auth__content { padding: 40px; }
+}
+@media (max-width: 680px) {
+    .cz-auth__shell { display: flex; min-height: 100vh; flex-direction: column; }
+    .cz-auth__brand-panel { min-height: auto; padding: 22px 24px; border-right: 0; border-bottom: 1px solid var(--cz-auth-line); }
+    .cz-auth__brand-panel-inner { min-height: auto; gap: 14px; }
+    .cz-auth__logo { max-height: 36px; }
+    .cz-auth__wordmark { font-size: 18px; }
+    .cz-auth__brand-copy { margin: 0; padding: 0; }
+    .cz-auth__brand-copy h2 { margin-top: 6px; font-size: 22px; }
+    .cz-auth__brand-orbit { right: -60px; bottom: -100px; width: 210px; }
+    .cz-auth__content { flex: 1; align-items: flex-start; padding: 32px 24px; }
+    .cz-auth__form-wrap { margin: auto 0; }
+}
+@media (max-width: 420px) {
+    .cz-auth__form-row { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .cz-auth__remember { align-items: flex-start; flex-direction: column; }
+    .cz-auth__content { padding: 28px 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .cz-auth *, .cz-auth *::before, .cz-auth *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+}
+
+/* Theme-wide decoration layers live behind the split-auth brand copy. */
+.cz-auth__brand-panel::before {
+    position: absolute;
+    z-index: 0;
+    inset: 0;
+    pointer-events: none;
+    background-repeat: no-repeat;
+    content: "";
+}
+html[data-cz-decoration="default"] .cz-auth__brand-panel::before {
+    background-image:
+        radial-gradient(680px 440px at 12% 8%, color-mix(in srgb, var(--cz-auth-primary) 14%, transparent), transparent 66%),
+        radial-gradient(560px 400px at 100% 8%, color-mix(in srgb, var(--theme-accent, #f59e0b) 12%, transparent), transparent 68%),
+        radial-gradient(520px 420px at 54% 100%, color-mix(in srgb, var(--cz-auth-primary) 9%, transparent), transparent 70%);
+}
+html[data-cz-decoration="contour"] .cz-auth__brand-panel::before,
+html[data-cz-decoration="swirl"] .cz-auth__brand-panel::before {
+    background-image:
+        radial-gradient(680px 440px at 12% 8%, color-mix(in srgb, var(--cz-auth-primary) 9%, transparent), transparent 66%),
+        repeating-radial-gradient(ellipse 120% 95% at 112% 18%, transparent 0 42px, color-mix(in srgb, var(--cz-auth-primary) 7%, transparent) 42px 43px, transparent 43px 84px);
+}
+html[data-cz-decoration="aurora"] .cz-auth__brand-panel::before {
+    background-image:
+        radial-gradient(620px 420px at 12% 6%, color-mix(in srgb, var(--cz-auth-primary) 14%, transparent), transparent 68%),
+        radial-gradient(560px 400px at 100% 8%, color-mix(in srgb, var(--theme-accent, #f59e0b) 11%, transparent), transparent 68%),
+        radial-gradient(520px 420px at 54% 100%, color-mix(in srgb, var(--cz-auth-primary) 8%, transparent), transparent 70%);
+}
+html[data-cz-decoration="mesh"] .cz-auth__brand-panel::before {
+    background-image:
+        radial-gradient(520px 440px at 0% 0%, color-mix(in srgb, var(--cz-auth-primary) 14%, transparent), transparent 72%),
+        radial-gradient(460px 440px at 100% 8%, color-mix(in srgb, var(--theme-accent, #f59e0b) 11%, transparent), transparent 72%);
+}
+html[data-cz-decoration="orbs"] .cz-auth__brand-panel::before {
+    background-image:
+        radial-gradient(260px 230px at 14% 12%, color-mix(in srgb, var(--cz-auth-primary) 15%, transparent), transparent 72%),
+        radial-gradient(240px 220px at 92% 28%, color-mix(in srgb, var(--theme-accent, #f59e0b) 12%, transparent), transparent 74%);
+}
+html[data-cz-decoration="grid"] .cz-auth__brand-panel::before {
+    background-image:
+        linear-gradient(to right, color-mix(in srgb, var(--cz-auth-line) 26%, transparent) 1px, transparent 1px),
+        linear-gradient(to bottom, color-mix(in srgb, var(--cz-auth-line) 26%, transparent) 1px, transparent 1px);
+    background-size: 36px 36px;
+}
+html[data-cz-decoration="glow"] .cz-auth__brand-panel::before {
+    background-image: radial-gradient(560px 360px at 50% 0%, color-mix(in srgb, var(--cz-auth-primary) 17%, transparent), transparent 72%);
+}
+html[data-cz-decoration="noise"] .cz-auth__brand-panel::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+}
+@media (forced-colors: active) {
+    .cz-auth__brand-panel::before { display: none; }
+}

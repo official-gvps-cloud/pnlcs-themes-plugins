@@ -24,17 +24,30 @@ use Modules\Addons\CloudzyStudio\Support\Widgets;
  */
 class WebsiteController
 {
-    public function index()
+    public function index(Request $request)
     {
-        $page = Settings::page();
+        $publishedPage = Settings::page();
+        $page = $publishedPage;
+        $loadedLibraryDraft = false;
+        $draftToken = $request->query('draft');
+        if (is_string($draftToken) && preg_match('/^[a-f0-9]{24}$/', $draftToken) === 1) {
+            $draftPage = Draft::get($draftToken);
+            if ($draftPage !== null) {
+                $page = $draftPage;
+                $loadedLibraryDraft = true;
+            }
+        }
+
         $seeded = false;
-        if (! Page::isActive($page)) {
+        if (! $loadedLibraryDraft && ! Page::isActive($page)) {
             $page = Page::seedFromHomepage();
             $seeded = Page::isActive($page);
         }
 
         return view('cloudzy-studio::admin.website', [
             'page' => $page,
+            'publishedPage' => $publishedPage,
+            'loadedLibraryDraft' => $loadedLibraryDraft,
             'seeded' => $seeded,
             'widgets' => Page::widgets(),
             'layouts' => Page::LAYOUTS,
@@ -56,12 +69,6 @@ class WebsiteController
         ]);
 
         $document = Page::sanitize(is_array($data['document'] ?? null) ? $data['document'] : []);
-        // Keep the previous page as a revision before it is replaced, so the
-        // builder's History popover can restore it.
-        $previous = Settings::page();
-        if (Page::isActive($previous)) {
-            Settings::pushPageRevision($previous, 'Before save');
-        }
         Settings::savePage($document);
 
         if ($request->expectsJson() || $request->ajax()) {
@@ -210,6 +217,44 @@ class WebsiteController
         ]);
     }
 
+    public function deleteMedia(Request $request, string $name)
+    {
+        $data = $request->validate(['confirmed' => ['required', 'accepted']]);
+        if (basename($name) !== $name || preg_match('/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}$/', $name) !== 1) {
+            abort(404);
+        }
+
+        $item = null;
+        foreach (Media::all() as $candidate) {
+            if ($candidate['name'] === $name) {
+                $item = $candidate;
+                break;
+            }
+        }
+        if ($item === null) {
+            abort(404);
+        }
+        if (Media::isReferenced($item['src'])) {
+            return response()->json([
+                'success' => false,
+                'message' => 'This image is still referenced by Cloudzy Studio content or branding. Remove those references first. External references cannot be checked.',
+            ], 409);
+        }
+
+        $directory = realpath(public_path(Branding::UPLOAD_DIR));
+        $file = realpath(public_path($item['src']));
+        if ($directory === false || $file === false
+            || ! str_starts_with($file, $directory.DIRECTORY_SEPARATOR)
+            || ! is_file($file)) {
+            abort(404);
+        }
+        if (! @unlink($file)) {
+            return response()->json(['success' => false, 'message' => 'The image could not be deleted.'], 500);
+        }
+
+        return response()->json(['success' => true]);
+    }
+
     /**
      * Saved-page snapshots for the History popover.
      */
@@ -234,11 +279,7 @@ class WebsiteController
         if ($row === null) {
             return response()->json(['success' => false, 'message' => 'That revision no longer exists.'], 404);
         }
-        $current = Settings::page();
-        if (Page::isActive($current)) {
-            Settings::pushPageRevision($current, 'Saved before restore');
-        }
-        Settings::savePage($row['document']);
+        Settings::replacePage($row['document'], 'Saved before restore');
 
         return response()->json([
             'success' => true,

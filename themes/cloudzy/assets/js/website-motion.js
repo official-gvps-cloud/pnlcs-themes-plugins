@@ -12,12 +12,38 @@
     var motionEls = document.querySelectorAll('[data-czw-motion]');
     if (!motionEls.length) { return; }
 
-    var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced || !('IntersectionObserver' in window)) {
+    var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+    if ((reducedMotion && reducedMotion.matches) || !('IntersectionObserver' in window)) {
         return; // elements stay visible; the CSS only hides under .cz-motion-on
     }
 
-    document.documentElement.classList.add('cz-motion-on');
+    function boundedMs(value, fallback, maximum) {
+        if (value === null || value === '') { return fallback; }
+        var number = Number(value);
+        return Number.isFinite(number) ? Math.max(0, Math.min(maximum, Math.round(number))) : fallback;
+    }
+
+    function configureMotion(el) {
+        var duration = boundedMs(el.getAttribute('data-czw-motion-duration'), 500, 1200);
+        var delay = boundedMs(el.getAttribute('data-czw-motion-delay'), 0, 600);
+        el.style.transitionDuration = duration + 'ms';
+        el.style.transitionDelay = delay + 'ms';
+
+        if (el.getAttribute('data-czw-motion') === 'stagger') {
+            Array.prototype.forEach.call(el.children, function (child, index) {
+                child.style.transitionDuration = duration + 'ms';
+                child.style.transitionDelay = Math.min(1200, delay + Math.min(index, 6) * 70) + 'ms';
+            });
+        }
+    }
+
+    var observed = [];
+    motionEls.forEach(function (el) {
+        if (el.getAttribute('data-czw-motion') === 'none') { return; }
+        configureMotion(el);
+        observed.push(el);
+    });
+    if (!observed.length) { return; }
 
     var observer = new IntersectionObserver(function (entries) {
         entries.forEach(function (entry) {
@@ -27,8 +53,21 @@
         });
     }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 });
 
-    motionEls.forEach(function (el) {
-        if (el.getAttribute('data-czw-motion') === 'none') { return; }
-        observer.observe(el);
-    });
+    document.documentElement.classList.add('cz-motion-on');
+    try {
+        observed.forEach(function (el) { observer.observe(el); });
+    } catch (error) {
+        document.documentElement.classList.remove('cz-motion-on');
+        observed.forEach(function (el) { el.classList.add('is-in'); });
+        observer.disconnect();
+    }
+
+    if (reducedMotion && typeof reducedMotion.addEventListener === 'function') {
+        reducedMotion.addEventListener('change', function (event) {
+            if (!event.matches) { return; }
+            document.documentElement.classList.remove('cz-motion-on');
+            observed.forEach(function (el) { el.classList.add('is-in'); });
+            observer.disconnect();
+        }, { once: true });
+    }
 })();

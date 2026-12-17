@@ -1,0 +1,61 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const policy = require('../assets/js/page-canvas-style.js');
+
+test('accepts structured allowlisted style values and classes', () => {
+    const result = policy.sanitizeStyleMessage({
+        type: 'style',
+        kind: 'widget',
+        id: 'widget_1',
+        vars: {
+            '--czw-el-color': '#123abc',
+            '--czw-el-fs': '24px',
+            '--czw-el-hover-scale': '1.08'
+        },
+        classes: ['czw-el-color', 'czw-el-shadow-sm']
+    });
+
+    assert.deepEqual(result, {
+        kind: 'widget',
+        id: 'widget_1',
+        vars: {
+            '--czw-el-color': '#123abc',
+            '--czw-el-fs': '24px',
+            '--czw-el-hover-scale': '1.08'
+        },
+        classes: ['czw-el-color', 'czw-el-shadow-sm']
+    });
+});
+
+test('drops injected properties, unsafe values, and unapproved classes', () => {
+    const result = policy.sanitizeStyleMessage({
+        type: 'style',
+        kind: 'section',
+        id: 'sec-1',
+        vars: {
+            '--czw-el-color': '#fff; background:url(https://evil.test)',
+            '--background': 'url(https://evil.test)',
+            '--czw-el-opacity': '2'
+        },
+        classes: ['czw-el-color', 'attacker-controlled']
+    });
+
+    assert.deepEqual(result, {
+        kind: 'section',
+        id: 'sec-1',
+        vars: {},
+        classes: ['czw-el-color']
+    });
+});
+
+test('rejects legacy delimiter strings, invalid identities, and malformed message shapes', () => {
+    assert.equal(policy.sanitizeStyleMessage({
+        type: 'style', kind: 'widget', id: 'w1', vars: '--czw-el-color:#fff', classes: []
+    }), null);
+    assert.equal(policy.sanitizeStyleMessage({
+        type: 'style', kind: 'other', id: 'w1', vars: {}, classes: []
+    }), null);
+    assert.equal(policy.sanitizeStyleMessage({
+        type: 'style', kind: 'widget', id: 'x"],body{display:none}', vars: {}, classes: []
+    }), null);
+});

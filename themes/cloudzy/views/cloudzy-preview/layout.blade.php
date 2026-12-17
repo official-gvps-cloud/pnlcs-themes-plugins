@@ -44,11 +44,12 @@
     } catch (\Throwable) {
         $czAssets = null;
     }
-    $czAssetVersion = '1.2.0';
+    $czAssetVersion = '1.2.1';
 
     // The shared topbar would otherwise derive its crumb from the admin
     // preview route name ("Cloudzy Admin Style Preview"). Give it a clean
     // preview-only label; real pages leave this unset and use their route.
+    $czDecoration = \Modules\Addons\CloudzyStudio\Support\Decoration::sanitize($czDecoration ?? 'default');
     $czPreviewCrumb = 'Style Preview';
 @endphp
 <!DOCTYPE html>
@@ -63,7 +64,9 @@
     data-cz-condensed="{{ $czLayout['condensed'] ? '1' : '0' }}"
     data-cz-footer="{{ $czLayout['footer'] }}"
     data-cz-boxed="{{ $czLayout['boxed'] ? '1' : '0' }}"
-    data-cz-styled="1">
+    data-cz-styled="1"
+    data-cz-decoration="{{ $czDecoration }}"
+    data-cz-preview-auth="{{ ($czPreviewAuth ?? false) ? '1' : '0' }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -74,7 +77,11 @@
     <style id="cloudzy-vars">{!! $czVarsCss !!}</style>
     @if($czAssets)
     <link rel="stylesheet" href="{{ $czAssets }}/css/theme.css?v={{ $czAssetVersion }}">
+    @if($czPreviewAuth)
+    <link rel="stylesheet" href="{{ $czAssets }}/css/auth.css?v={{ $czAssetVersion }}">
+    @else
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css">
+    @endif
     <script src="{{ $czAssets }}/js/theme.js?v={{ $czAssetVersion }}" defer></script>
     @endif
     <style>
@@ -139,6 +146,13 @@
             });
         }
 
+        if (data.type === 'cloudzy-decoration' && typeof data.decoration === 'string') {
+            var choices = ['default', 'none', 'contour', 'aurora', 'mesh', 'orbs', 'grid', 'glow', 'noise'];
+            if (choices.indexOf(data.decoration) !== -1) {
+                root.setAttribute('data-cz-decoration', data.decoration);
+            }
+        }
+
         if (data.type === 'cloudzy-scheme' && (data.theme === 'dark' || data.theme === 'light')) {
             root.setAttribute('data-theme', data.theme);
         }
@@ -185,8 +199,10 @@
     });
     </script>
 </head>
-<body class="cz-client">
-    @if(($czLayout['navigation'] ?? 'sidebar') === 'topbar')
+<body class="cz-client{{ ($czPreviewAuth ?? false) ? ' cz-auth' : '' }}">
+    @if($czPreviewAuth ?? false)
+        @yield('preview')
+    @elseif(($czLayout['navigation'] ?? 'sidebar') === 'topbar')
         @include('client.layouts.partials.navbar')
         <div class="cz-page">
             @include('client.layouts.partials.topbar')

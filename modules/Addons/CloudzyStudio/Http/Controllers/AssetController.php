@@ -23,6 +23,10 @@ class AssetController
         'admin.css' => ['text/css', 'css'],
         'builder.js' => ['application/javascript', 'js'],
         'page-builder.js' => ['application/javascript', 'js'],
+        'page-builder-state.js' => ['application/javascript', 'js'],
+        'page-canvas-style.js' => ['application/javascript', 'js'],
+        'page-builder-tour.js' => ['application/javascript', 'js'],
+        'page-template-operations.js' => ['application/javascript', 'js'],
         'page-canvas.css' => ['text/css', 'css'],
         'page-canvas.js' => ['application/javascript', 'js'],
     ];

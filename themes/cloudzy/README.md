@@ -34,6 +34,11 @@ Open **Cloudzy Studio** (`/admin/cloudzy`):
 
 While Cloudzy and Cloudzy Studio are both active, Studio fully replaces Setup → Appearance: the core Appearance routes and admin links are handed to Studio. Switching to another theme or deactivating Studio restores the untouched PNLCS Appearance editor.
 
+## Website form widgets
+
+- **Contact form** posts to PNLCS's named `client.contact.submit` route. It submits the name, email, visible department, subject and message as a CSRF-protected POST; PNLCS applies its validation, honeypot and configured contact reCAPTCHA checks, then returns validation or success feedback.
+- **Newsletter** is disabled until the host explicitly configures `services.cloudzy_newsletter_endpoint`. It accepts a same-origin path/URL or an HTTPS URL, then posts `email` and the required `consent=1` checkbox directly to that endpoint. An absent or rejected endpoint displays a setup notice instead of pretending to subscribe. Configure the key through the host's Laravel configuration; this theme does not create or assume a subscriber backend.
+
 ## Client layouts
 
 | Setting | Values | Behaviour |

@@ -285,7 +285,7 @@
     text-overflow: ellipsis;
 }
 .cza-preview__frame { background: var(--cza-surface); }
-.cza-preview__frame iframe { width: 100%; border: 0; display: block; background: var(--cza-surface); transition: width .2s ease; min-height: 620px; }
+.cza-preview__frame iframe { width: 100%; border: 0; display: block; background: var(--cza-surface); min-height: 620px; }
 .cza-preview--mobile .cza-preview__frame iframe { width: 390px; margin: 0 auto; }
 .cza-preview__pages { display: flex; gap: 4px; flex-wrap: wrap; }
 .cza-preview__pages button {
@@ -454,18 +454,17 @@
     align-items: start;
 }
 .cza-builder__side, .cza-builder__inspector { min-width: 0; display: flex; flex-direction: column; }
-.cza-builder__canvas { min-width: 0; }
+.cza-builder__canvas { min-width: 0; overflow-x: auto; }
 
 .cza-canvas-frame {
     border: 1px solid var(--cza-line);
     border-radius: var(--cza-radius);
     background: var(--cza-surface);
     overflow: hidden;
-    transition: max-width .18s ease;
     max-width: 100%;
 }
-.cza-canvas-frame[data-device="tablet"] { max-width: 768px; margin: 0 auto; }
-.cza-canvas-frame[data-device="mobile"] { max-width: 390px; margin: 0 auto; }
+.cza-canvas-frame[data-device="tablet"] { width: 768px; max-width: none; margin: 0 auto; }
+.cza-canvas-frame[data-device="mobile"] { width: 390px; max-width: none; margin: 0 auto; }
 .cza-canvas-frame iframe { display: block; width: 100%; height: 760px; border: 0; background: #fff; }
 
 .cza-builder .cza-outline { max-height: 560px; overflow-y: auto; }
@@ -621,6 +620,9 @@
 .cza-history__meta strong { font-size: 12.5px; color: var(--cza-ink); }
 .cza-history__meta span { font-size: 11px; color: var(--cza-muted); }
 .cza-section-preset--template i { color: var(--cza-primary); }
+.cza-template-item { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.cza-template-item > .cza-section-preset { width: 100%; box-sizing: border-box; }
+.cza-template-append { margin-left: 36px; }
 
 /* Media library modal */
 .cza-modal {
@@ -673,6 +675,29 @@
 @media (prefers-reduced-motion: reduce) {
     .cza * { transition: none !important; }
 }
+
+.cza-tour:not([hidden]) {
+    position: fixed; inset: 0; z-index: 10000; display: grid; place-items: end center;
+    padding: 20px; pointer-events: none;
+}
+.cza-tour__spotlight:not([hidden]) {
+    position: fixed; z-index: 0; pointer-events: none; border: 3px solid #60a5fa;
+    border-radius: 8px; box-shadow: 0 0 0 3px #fff, 0 0 0 100vmax rgba(15, 23, 42, .48), 0 4px 16px rgba(15, 23, 42, .4);
+}
+.cza-tour__connector:not([hidden]) { position: fixed; inset: 0; z-index: 1; width: 100vw; height: 100vh; overflow: visible; pointer-events: none; }
+.cza-tour__connector path { fill: none; stroke: var(--cza-primary, #2563eb); stroke-width: 2.5; stroke-linecap: round; filter: drop-shadow(0 1px 2px rgba(15, 23, 42, .35)); }
+.cza-tour__connector marker path { fill: var(--cza-primary, #2563eb); stroke: none; filter: none; }
+.cza-tour__card {
+    position: relative; z-index: 2; pointer-events: auto; width: min(440px, 100%); padding: 20px; border: 1px solid var(--cza-line);
+    border-radius: var(--cza-radius); background: var(--cza-card); color: var(--cza-ink);
+    box-shadow: 0 18px 60px rgba(15, 23, 42, .28);
+}
+.cza-tour__step { margin: 0 0 6px; color: var(--cza-primary); font-size: 12px; font-weight: 700; }
+.cza-tour__card h2 { margin: 0 0 6px; font-size: 19px; }
+.cza-tour__card > p:last-of-type { margin: 0; color: var(--cza-muted); font-size: 13px; }
+.cza-tour__actions { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
+.cza-tour__spacer { flex: 1; }
+.cza-tour-target { outline: 3px solid #60a5fa !important; outline-offset: 3px; }
 
 /* ── Footer payment-badge picker (Brand screen) ───────────────────────────
    The picker lives in admin.css (the Brand screen loads this file, not the

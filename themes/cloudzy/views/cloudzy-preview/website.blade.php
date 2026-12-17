@@ -10,7 +10,7 @@
     } catch (\Throwable) {
         $czAssets = null;
     }
-    $czAssetVersion = '1.2.0';
+    $czAssetVersion = '1.2.1';
     $products = $czProducts ?? collect();
     $domainPricing = $czDomainPricing ?? collect();
 
@@ -73,6 +73,8 @@
     </main>
 
     @if($czAssets)
+    <script src="{{ $czAssets }}/js/website-motion.js?v={{ $czAssetVersion }}" defer></script>
+    <script src="{{ route('cloudzy.asset', ['asset' => 'page-canvas-style.js']) }}?v={{ \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION }}" defer></script>
     <script src="{{ route('cloudzy.asset', ['asset' => 'page-canvas.js']) }}?v={{ \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION }}" defer></script>
     @endif
 </body>

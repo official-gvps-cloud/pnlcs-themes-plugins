@@ -15,13 +15,15 @@
         }
     }
 
-    $czBrand = class_exists(\Modules\Addons\CloudzyStudio\Support\Theme::class)
-        ? (\Modules\Addons\CloudzyStudio\Support\Theme::viewModel('home')['branding'] ?? null)
+    $czView = class_exists(\Modules\Addons\CloudzyStudio\Support\Theme::class)
+        ? \Modules\Addons\CloudzyStudio\Support\Theme::viewModel('home')
         : null;
+    $czBrand = $czView['branding'] ?? null;
+    $czDecoration = $czView['decoration'] ?? 'default';
     $brandName = ($czBrand['name'] ?? '') !== '' ? $czBrand['name'] : ($brandName ?? company_name());
 @endphp
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ $textDirection ?? 'ltr' }}" data-theme="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'dark' : 'light' }}" @if($czPage !== null) data-cz-page="1" @endif>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ $textDirection ?? 'ltr' }}" data-theme="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'dark' : 'light' }}" data-cz-decoration="{{ $czDecoration }}" @if($czPage !== null) data-cz-page="1" @endif>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -39,7 +41,7 @@
     @endif
     @include('sections.styles')
     @if(!empty($activeThemeAssets))
-    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.2.0">
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.2.1">
     @endif
     {!! hook_output('ClientAreaHeadOutput', ['user' => auth()->user()]) !!}
     @include('partials.locale-alternates')

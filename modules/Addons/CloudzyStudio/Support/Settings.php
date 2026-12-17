@@ -4,6 +4,8 @@ namespace Modules\Addons\CloudzyStudio\Support;
 
 use App\Models\AddonSetting;
 use App\Services\ThemeService;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Everything Cloudzy Studio persists, in core's encrypted addon_settings
@@ -18,6 +20,7 @@ use App\Services\ThemeService;
  *   branding {name, mark, tagline, logo}
  *   seo      {pageKey: {title, description, image}}
  *   page     {schema, sections[]} — freeform homepage document (absent/empty = PNLCS loop)
+ *   page_library / section_library — named, sanitised snapshots of pages and sections
  *
  * A schema-1 install (an earlier addon build) kept appearance/layout/branding in
  * different shapes plus three database tables. The first read after the
@@ -33,6 +36,8 @@ final class Settings
 
     private const KEY_STYLE = 'style';
 
+    private const KEY_DECORATION = 'decoration';
+
     private const KEY_STYLES = 'styles';
 
     private const KEY_LAYOUT = 'layout';
@@ -47,8 +52,22 @@ final class Settings
 
     private const KEY_PAGE_LIBRARY = 'page_library';
 
+    private const KEY_SECTION_LIBRARY = 'section_library';
+
     /** How many saved-page snapshots are kept for the History popover. */
     public const MAX_PAGE_REVISIONS = 20;
+
+    public const MAX_IMPORT_BYTES = 8 * 1024 * 1024;
+
+    private const MAX_LIBRARY_STORAGE_BYTES = 32 * 1024 * 1024;
+
+    public const MAX_IMPORT_DEPTH = 64;
+
+    private const JSON_CHUNK_BYTES = 30 * 1024;
+
+    private const MAX_ENCRYPTED_VALUE_BYTES = 60000;
+
+    private const CHUNK_MANIFEST = 'cloudzy-chunked-json-v1';
 
     private const KEY_NAV_PROMO = 'nav_promo';
 
@@ -148,6 +167,17 @@ final class Settings
                 'dark' => self::sanitizeOverrides($overridesDark),
             ],
         ]);
+    }
+
+    /** The theme-wide background choice is deliberately separate from tokens. */
+    public static function decoration(): string
+    {
+        return Decoration::resolve(self::readJson(self::KEY_DECORATION))['decoration'];
+    }
+
+    public static function saveDecoration(mixed $decoration): void
+    {
+        self::writeJson(self::KEY_DECORATION, Decoration::resolve(['decoration' => $decoration]));
     }
 
     /**
@@ -260,6 +290,7 @@ final class Settings
         return [
             'addon' => self::ADDON,
             'kind' => 'cloudzy-style',
+            'schema' => self::SCHEMA,
             'name' => $name,
             'inputs' => $styles[$name]['inputs'],
             'overrides' => $styles[$name]['overrides'],
@@ -271,8 +302,14 @@ final class Settings
      */
     public static function importStyle(string $name, array $payload): bool
     {
-        if (($payload['addon'] ?? null) !== self::ADDON || ($payload['kind'] ?? null) !== 'cloudzy-style'
-            || ! is_array($payload['inputs'] ?? null)) {
+        if (! self::payloadWithinLimits($payload, 1024 * 1024)
+            || ($payload['addon'] ?? null) !== self::ADDON
+            || ($payload['kind'] ?? null) !== 'cloudzy-style'
+            || (array_key_exists('schema', $payload) && $payload['schema'] !== self::SCHEMA)
+            || ! is_array($payload['inputs'] ?? null)
+            || (array_key_exists('overrides', $payload) && ! is_array($payload['overrides']))
+            || (is_array($payload['overrides'] ?? null) && array_key_exists('light', $payload['overrides']) && ! is_array($payload['overrides']['light']))
+            || (is_array($payload['overrides'] ?? null) && array_key_exists('dark', $payload['overrides']) && ! is_array($payload['overrides']['dark']))) {
             return false;
         }
         $name = mb_substr(trim($name !== '' ? $name : (string) ($payload['name'] ?? '')), 0, 60);
@@ -564,7 +601,24 @@ final class Settings
      */
     public static function savePage(array $document): void
     {
-        self::writeJson(self::KEY_PAGE, Page::sanitize($document));
+        self::replacePage($document, 'Before save');
+    }
+
+    /**
+     * Replace or clear the published page while atomically preserving its
+     * outgoing state in History (including the empty PNLCS fallback state).
+     */
+    public static function replacePage(?array $document, string $label = 'Before save'): void
+    {
+        DB::transaction(function () use ($document, $label): void {
+            self::pushPageRevision(self::page(), $label);
+            if ($document === null) {
+                self::deleteJson(self::KEY_PAGE);
+            } else {
+                self::writeJson(self::KEY_PAGE, Page::sanitize($document));
+            }
+        });
+        ThemeService::clearCache();
     }
 
     /**
@@ -572,12 +626,7 @@ final class Settings
      */
     public static function resetPage(): void
     {
-        try {
-            AddonSetting::setSetting(self::ADDON, self::KEY_PAGE, null);
-            ThemeService::clearCache();
-        } catch (\Throwable) {
-            self::writeJson(self::KEY_PAGE, Page::empty());
-        }
+        self::replacePage(null, 'Before reset');
     }
 
     /* ── Page revisions (History popover) ────────────────────────────── */
@@ -600,7 +649,7 @@ final class Settings
                 'id' => (string) ($row['id'] ?? ''),
                 'at' => (string) ($row['at'] ?? ''),
                 'label' => (string) ($row['label'] ?? 'Saved page'),
-                'document' => $row['document'],
+                'document' => Page::sanitize($row['document']),
             ];
         }
 
@@ -612,24 +661,24 @@ final class Settings
      */
     public static function pushPageRevision(array $document, string $label = 'Saved page'): void
     {
-        if (! Page::isActive($document)) {
-            return;
-        }
-        $rows = self::pageRevisions();
-        $encoded = json_encode($document, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        foreach ($rows as $index => $row) {
-            if (json_encode($row['document'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) === $encoded) {
-                array_splice($rows, $index, 1);
-                break;
+        DB::transaction(function () use ($document, $label): void {
+            $document = Page::sanitize($document);
+            $rows = self::pageRevisions();
+            $encoded = json_encode($document, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            foreach ($rows as $index => $row) {
+                if (json_encode($row['document'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) === $encoded) {
+                    array_splice($rows, $index, 1);
+                    break;
+                }
             }
-        }
-        array_unshift($rows, [
-            'id' => bin2hex(random_bytes(6)),
-            'at' => date('c'),
-            'label' => mb_substr($label, 0, 60),
-            'document' => Page::sanitize($document),
-        ]);
-        self::writeJson(self::KEY_PAGE_REVISIONS, ['schema' => 1, 'items' => array_slice($rows, 0, self::MAX_PAGE_REVISIONS)]);
+            array_unshift($rows, [
+                'id' => bin2hex(random_bytes(6)),
+                'at' => date('c'),
+                'label' => mb_substr($label, 0, 60),
+                'document' => $document,
+            ]);
+            self::writeJson(self::KEY_PAGE_REVISIONS, ['schema' => 1, 'items' => array_slice($rows, 0, self::MAX_PAGE_REVISIONS)]);
+        });
     }
 
     public static function deletePageRevision(string $id): void
@@ -671,7 +720,7 @@ final class Settings
             $out[(string) $name] = [
                 'label' => (string) ($row['label'] ?? $name),
                 'saved_at' => (string) ($row['saved_at'] ?? ''),
-                'document' => $row['document'],
+                'document' => Page::sanitize($row['document']),
             ];
         }
 
@@ -680,13 +729,79 @@ final class Settings
 
     public static function savePageToLibrary(string $name, array $document): void
     {
-        $name = mb_substr(trim($name), 0, 60);
-        if ($name === '') {
-            $name = 'Page '.date('Y-m-d H:i');
+        $name = trim($name);
+        if ($name === '' || mb_strlen($name) > 60) {
+            throw new \InvalidArgumentException('Saved page names must contain 1–60 characters.');
         }
-        $library = self::pageLibrary();
-        $library[$name] = ['label' => $name, 'saved_at' => date('c'), 'document' => Page::sanitize($document)];
-        self::writeJson(self::KEY_PAGE_LIBRARY, $library);
+        $document = Page::sanitize($document);
+        DB::transaction(function () use ($name, $document): void {
+            $library = self::pageLibrary();
+            $library[$name] = ['label' => $name, 'saved_at' => date('c'), 'document' => $document];
+            self::writeJson(self::KEY_PAGE_LIBRARY, $library);
+        });
+    }
+
+    /**
+     * Save one sanitised section without replacing or publishing the homepage.
+     *
+     * @param  array<string, mixed>  $section
+     */
+    public static function saveSectionToLibrary(string $name, array $section): void
+    {
+        $name = trim($name);
+        if ($name === '' || mb_strlen($name) > 60) {
+            throw new \InvalidArgumentException('Saved section names must contain 1–60 characters.');
+        }
+        $section = self::sanitizeLibrarySection($section);
+        if ($section === null) {
+            throw new \InvalidArgumentException('The section is empty or invalid.');
+        }
+        DB::transaction(function () use ($name, $section): void {
+            $library = self::sectionLibrary();
+            $library[$name] = ['label' => $name, 'saved_at' => date('c'), 'section' => $section];
+            self::writeJson(self::KEY_SECTION_LIBRARY, $library);
+        });
+    }
+
+    /** @return array<string, array{label: string, saved_at: string, section: array<string, mixed>}> */
+    public static function sectionLibrary(): array
+    {
+        $raw = self::readJson(self::KEY_SECTION_LIBRARY);
+        $out = [];
+        foreach ($raw as $name => $row) {
+            if (! is_string($name) || ! is_array($row) || ! is_array($row['section'] ?? null)) {
+                continue;
+            }
+            $section = self::sanitizeLibrarySection($row['section']);
+            if ($section === null) {
+                continue;
+            }
+            $out[$name] = [
+                'label' => (string) ($row['label'] ?? $name),
+                'saved_at' => (string) ($row['saved_at'] ?? ''),
+                'section' => $section,
+            ];
+        }
+
+        return $out;
+    }
+
+    /** @return array<string, mixed>|null */
+    public static function sectionFromLibrary(string $name): ?array
+    {
+        return self::sectionLibrary()[$name]['section'] ?? null;
+    }
+
+    public static function deleteSectionFromLibrary(string $name): void
+    {
+        $library = self::sectionLibrary();
+        unset($library[$name]);
+        self::writeJson(self::KEY_SECTION_LIBRARY, $library);
+    }
+
+    public static function applyPageFromLibrary(string $name): bool
+    {
+        return self::pageFromLibrary($name) !== null;
     }
 
     public static function deletePageFromLibrary(string $name): void
@@ -694,6 +809,16 @@ final class Settings
         $library = self::pageLibrary();
         unset($library[$name]);
         self::writeJson(self::KEY_PAGE_LIBRARY, $library);
+    }
+
+    /** @param array<string, mixed> $section
+     *  @return array<string, mixed>|null
+     */
+    private static function sanitizeLibrarySection(array $section): ?array
+    {
+        $document = Page::sanitize(['sections' => [$section]]);
+
+        return $document['sections'][0] ?? null;
     }
 
     /**
@@ -716,86 +841,300 @@ final class Settings
         return [
             'schema' => self::SCHEMA,
             'addon' => self::ADDON,
+            'kind' => 'cloudzy-studio',
             'exported_at' => date('c'),
-            'style' => self::readJson(self::KEY_STYLE),
+            'style' => self::style(),
+            'decoration' => ['schema' => self::SCHEMA, 'decoration' => self::decoration()],
             'styles' => self::readJson(self::KEY_STYLES),
             'layout' => self::readJson(self::KEY_LAYOUT),
             'branding' => self::readJson(self::KEY_BRANDING),
             'seo' => self::readJson(self::KEY_SEO),
-            'page' => self::readJson(self::KEY_PAGE),
+            'page' => self::page(),
+            'page_library' => self::pageLibrary(),
+            'section_library' => self::sectionLibrary(),
             'nav_promo' => self::readJson(self::KEY_NAV_PROMO),
             'footer' => self::readJson(self::KEY_FOOTER),
         ];
     }
 
-    /**
-     * Replace everything from an export document. Rows that fail validation
-     * fall back to their defaults instead of aborting the import.
-     *
-     * @param  array<string, mixed>  $data
-     */
-    public static function importAll(array $data): bool
+    public static function isValidPageExport(array $data): bool
     {
-        if (($data['addon'] ?? null) !== self::ADDON) {
+        if (! self::payloadWithinLimits($data, self::MAX_IMPORT_BYTES)
+            || ($data['addon'] ?? null) !== self::ADDON
+            || ($data['kind'] ?? null) !== 'cloudzy-page'
+            || ($data['schema'] ?? null) !== 1
+            || ! is_string($data['name'] ?? null)
+            || trim($data['name']) === ''
+            || mb_strlen(trim($data['name'])) > 60
+            || ! is_array($data['page'] ?? null)
+            || (array_key_exists('schema', $data['page']) && $data['page']['schema'] !== Page::SCHEMA)
+            || ! is_array($data['page']['sections'] ?? null)
+            || count($data['page']['sections']) > 40) {
             return false;
         }
-        $style = is_array($data['style'] ?? null) ? $data['style'] : [];
-        self::saveStyle(
-            (string) ($style['preset'] ?? 'clearwater'),
-            is_array($style['inputs'] ?? null) ? $style['inputs'] : [],
-            is_array($style['overrides']['light'] ?? null) ? $style['overrides']['light'] : [],
-            is_array($style['overrides']['dark'] ?? null) ? $style['overrides']['dark'] : []
-        );
-        $styles = is_array($data['styles']['styles'] ?? null) ? $data['styles']['styles'] : [];
-        $clean = [];
-        foreach ($styles as $name => $saved) {
-            if (! is_string($name) || $name === '' || ! is_array($saved) || ! is_array($saved['inputs'] ?? null)) {
-                continue;
-            }
-            $clean[mb_substr($name, 0, 60)] = [
-                'inputs' => Style::sanitizeInputs($saved['inputs']),
-                'overrides' => [
-                    'light' => self::sanitizeOverrides(is_array($saved['overrides']['light'] ?? null) ? $saved['overrides']['light'] : []),
-                    'dark' => self::sanitizeOverrides(is_array($saved['overrides']['dark'] ?? null) ? $saved['overrides']['dark'] : []),
-                ],
-                'saved_at' => is_string($saved['saved_at'] ?? null) ? $saved['saved_at'] : date('c'),
-            ];
-        }
-        self::writeJson(self::KEY_STYLES, ['schema' => self::SCHEMA, 'styles' => $clean]);
-        if (is_array($data['layout'] ?? null)) {
-            self::saveLayout($data['layout']);
-        }
-        if (is_array($data['branding'] ?? null)) {
-            self::saveBranding($data['branding']);
-        }
-        if (is_array($data['seo']['seo'] ?? null)) {
-            $seo = [];
-            foreach ($data['seo']['seo'] as $key => $fields) {
-                if (is_string($key) && Pages::find($key) !== null && is_array($fields)) {
-                    $entry = self::sanitizeSeoFields($fields);
-                    if ($entry !== []) {
-                        $seo[$key] = $entry;
-                    }
-                }
-            }
-            self::writeJson(self::KEY_SEO, ['schema' => self::SCHEMA, 'seo' => $seo]);
-        }
-        if (is_array($data['page'] ?? null)) {
-            self::savePage($data['page']);
-        }
-        if (is_array($data['nav_promo'] ?? null)) {
-            $promo = $data['nav_promo']['nav_promo'] ?? $data['nav_promo'];
-            if (is_array($promo)) {
-                self::saveNavPromo($promo);
-            }
-        }
-        if (is_array($data['footer'] ?? null)) {
-            $footer = $data['footer']['footer'] ?? $data['footer'];
-            if (is_array($footer)) {
-                self::saveFooter($footer);
+        foreach ($data['page']['sections'] as $section) {
+            if (! is_array($section)) {
+                return false;
             }
         }
 
+        return true;
+    }
+
+    public static function isValidSectionExport(array $data): bool
+    {
+        if (! self::payloadWithinLimits($data, self::MAX_IMPORT_BYTES)
+            || ($data['addon'] ?? null) !== self::ADDON
+            || ($data['kind'] ?? null) !== 'cloudzy-section'
+            || ($data['schema'] ?? null) !== 1
+            || ! is_string($data['name'] ?? null)
+            || trim($data['name']) === ''
+            || mb_strlen(trim($data['name'])) > 60
+            || ! is_array($data['section'] ?? null)) {
+            return false;
+        }
+
+        $section = $data['section'];
+        if (! is_string($section['layout'] ?? null)
+            || ! in_array($section['layout'], Page::LAYOUTS, true)
+            || ! is_array($section['columns'] ?? null)) {
+            return false;
+        }
+
+        return self::sanitizeLibrarySection($section) !== null;
+    }
+
+    /** @return array<string, array{label: string, saved_at: string, document: array<string, mixed>}>|null */
+    private static function sanitizePageLibraryPayload(mixed $payload): ?array
+    {
+        if (! is_array($payload)) {
+            return null;
+        }
+        $out = [];
+        foreach ($payload as $name => $row) {
+            if (! is_string($name) || trim($name) === '' || mb_strlen($name) > 60
+                || ! is_array($row) || ! is_array($row['document'] ?? null)) {
+                return null;
+            }
+            $document = $row['document'];
+            if ((array_key_exists('schema', $document) && $document['schema'] !== Page::SCHEMA)
+                || ! is_array($document['sections'] ?? null) || count($document['sections']) > 40) {
+                return null;
+            }
+            $out[$name] = [
+                'label' => mb_substr((string) ($row['label'] ?? $name), 0, 60),
+                'saved_at' => is_string($row['saved_at'] ?? null) ? $row['saved_at'] : date('c'),
+                'document' => Page::sanitize($document),
+            ];
+        }
+
+        return $out;
+    }
+
+    /** @return array<string, array{label: string, saved_at: string, section: array<string, mixed>}>|null */
+    private static function sanitizeSectionLibraryPayload(mixed $payload): ?array
+    {
+        if (! is_array($payload)) {
+            return null;
+        }
+        $out = [];
+        foreach ($payload as $name => $row) {
+            if (! is_string($name) || trim($name) === '' || mb_strlen($name) > 60
+                || ! is_array($row) || ! is_array($row['section'] ?? null)) {
+                return null;
+            }
+            $rawSection = $row['section'];
+            if (! is_string($rawSection['layout'] ?? null)
+                || ! in_array($rawSection['layout'], Page::LAYOUTS, true)
+                || ! is_array($rawSection['columns'] ?? null)) {
+                return null;
+            }
+            $section = self::sanitizeLibrarySection($rawSection);
+            if ($section === null) {
+                return null;
+            }
+            $out[$name] = [
+                'label' => mb_substr((string) ($row['label'] ?? $name), 0, 60),
+                'saved_at' => is_string($row['saved_at'] ?? null) ? $row['saved_at'] : date('c'),
+                'section' => $section,
+            ];
+        }
+
+        return $out;
+    }
+
+    public static function isValidFullExport(array $data): bool
+    {
+        if (! self::payloadWithinLimits($data, self::MAX_IMPORT_BYTES)
+            || ($data['addon'] ?? null) !== self::ADDON
+            || ($data['schema'] ?? null) !== self::SCHEMA
+            || (array_key_exists('kind', $data) && $data['kind'] !== 'cloudzy-studio')
+            || ! is_array($data['style'] ?? null)) {
+            return false;
+        }
+        $presentSettings = 0;
+        foreach (['styles', 'layout', 'branding', 'seo', 'page'] as $key) {
+            if (array_key_exists($key, $data)) {
+                $presentSettings++;
+                if (! is_array($data[$key])) {
+                    return false;
+                }
+            }
+        }
+        if ($presentSettings < 2) {
+            return false;
+        }
+        if (array_key_exists('page_library', $data) && self::sanitizePageLibraryPayload($data['page_library']) === null) {
+            return false;
+        }
+        if (array_key_exists('section_library', $data) && self::sanitizeSectionLibraryPayload($data['section_library']) === null) {
+            return false;
+        }
+        if ($data['style'] !== [] && ((array_key_exists('schema', $data['style']) && $data['style']['schema'] !== self::SCHEMA)
+            || ! is_string($data['style']['preset'] ?? null)
+            || ! isset(Style::presets()[$data['style']['preset']])
+            || ! is_array($data['style']['inputs'] ?? null)
+            || ! is_array($data['style']['overrides']['light'] ?? null)
+            || ! is_array($data['style']['overrides']['dark'] ?? null))) {
+            return false;
+        }
+        if (array_key_exists('decoration', $data)
+            && (! is_array($data['decoration'])
+                || (array_key_exists('schema', $data['decoration']) && $data['decoration']['schema'] !== self::SCHEMA)
+                || ! in_array($data['decoration']['decoration'] ?? null, Decoration::VALUES, true))) {
+            return false;
+        }
+        if (isset($data['page']) && $data['page'] !== []) {
+            if ((array_key_exists('schema', $data['page']) && $data['page']['schema'] !== Page::empty()['schema'])
+                || ! is_array($data['page']['sections'] ?? null)
+                || count($data['page']['sections']) > 40) {
+                return false;
+            }
+            foreach ($data['page']['sections'] as $section) {
+                if (! is_array($section)) {
+                    return false;
+                }
+            }
+        }
+        if (isset($data['layout']) && $data['layout'] !== [] && ! self::validLayoutPayload($data['layout'])) {
+            return false;
+        }
+        if (array_key_exists('styles', $data)) {
+            if (array_key_exists('schema', $data['styles']) && $data['styles']['schema'] !== self::SCHEMA) {
+                return false;
+            }
+            $savedStyles = $data['styles']['styles'] ?? $data['styles'];
+            if (! is_array($savedStyles)) {
+                return false;
+            }
+            foreach ($savedStyles as $name => $saved) {
+                if (! is_string($name) || trim($name) === '' || mb_strlen($name) > 60
+                    || ! is_array($saved) || ! is_array($saved['inputs'] ?? null)
+                    || (array_key_exists('overrides', $saved) && ! is_array($saved['overrides']))
+                    || (is_array($saved['overrides'] ?? null) && array_key_exists('light', $saved['overrides']) && ! is_array($saved['overrides']['light']))
+                    || (is_array($saved['overrides'] ?? null) && array_key_exists('dark', $saved['overrides']) && ! is_array($saved['overrides']['dark']))) {
+                    return false;
+                }
+            }
+        }
+        if (array_key_exists('schema', $data['seo']) && $data['seo']['schema'] !== self::SCHEMA) {
+            return false;
+        }
+        if (isset($data['seo']['seo'])) {
+            if (! is_array($data['seo']['seo'])) {
+                return false;
+            }
+            foreach ($data['seo']['seo'] as $fields) {
+                if (! is_array($fields)) {
+                    return false;
+                }
+            }
+        }
+        foreach (['nav_promo', 'footer'] as $key) {
+            if (array_key_exists($key, $data) && ! is_array($data[$key])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Apply supplied settings atomically; omitted fields remain unchanged. */
+    public static function importAll(array $data): bool
+    {
+        if (! self::isValidFullExport($data)) {
+            return false;
+        }
+        DB::transaction(function () use ($data): void {
+            $style = $data['style'];
+            if ($style !== []) {
+                $current = self::style();
+                self::saveStyle(
+                    (string) ($style['preset'] ?? $current['preset']),
+                    array_replace($current['inputs'], $style['inputs'] ?? []),
+                    array_replace($current['overrides']['light'], $style['overrides']['light'] ?? []),
+                    array_replace($current['overrides']['dark'], $style['overrides']['dark'] ?? [])
+                );
+            }
+            if (array_key_exists('decoration', $data)) {
+                self::saveDecoration($data['decoration']['decoration'] ?? 'default');
+            }
+            if (array_key_exists('styles', $data)) {
+                $styles = $data['styles']['styles'] ?? $data['styles'];
+                $clean = [];
+                foreach ($styles as $name => $saved) {
+                    $clean[mb_substr($name, 0, 60)] = [
+                        'inputs' => Style::sanitizeInputs($saved['inputs']),
+                        'overrides' => [
+                            'light' => self::sanitizeOverrides(is_array($saved['overrides']['light'] ?? null) ? $saved['overrides']['light'] : []),
+                            'dark' => self::sanitizeOverrides(is_array($saved['overrides']['dark'] ?? null) ? $saved['overrides']['dark'] : []),
+                        ],
+                        'saved_at' => is_string($saved['saved_at'] ?? null) ? $saved['saved_at'] : date('c'),
+                    ];
+                }
+                self::writeJson(self::KEY_STYLES, ['schema' => self::SCHEMA, 'styles' => $clean]);
+            }
+            if (($data['layout'] ?? []) !== []) {
+                self::saveLayout(array_replace(self::layout(), $data['layout']));
+            }
+            if (($data['branding'] ?? []) !== []) {
+                self::saveBranding(array_replace(self::branding(), $data['branding']));
+            }
+            $seo = $data['seo']['seo'] ?? null;
+            if (is_array($seo)) {
+                $cleanSeo = [];
+                foreach ($seo as $key => $fields) {
+                    if (is_string($key) && Pages::find($key) !== null && is_array($fields)) {
+                        $entry = self::sanitizeSeoFields($fields);
+                        if ($entry !== []) {
+                            $cleanSeo[$key] = $entry;
+                        }
+                    }
+                }
+                self::writeJson(self::KEY_SEO, ['schema' => self::SCHEMA, 'seo' => $cleanSeo]);
+            }
+            if (array_key_exists('page', $data)) {
+                self::replacePage($data['page'], 'Saved before configuration import');
+            }
+            if (array_key_exists('page_library', $data)) {
+                self::writeJson(self::KEY_PAGE_LIBRARY, self::sanitizePageLibraryPayload($data['page_library']) ?? []);
+            }
+            if (array_key_exists('section_library', $data)) {
+                self::writeJson(self::KEY_SECTION_LIBRARY, self::sanitizeSectionLibraryPayload($data['section_library']) ?? []);
+            }
+            if (is_array($data['nav_promo'] ?? null)) {
+                $promo = $data['nav_promo']['nav_promo'] ?? $data['nav_promo'];
+                if ($promo !== []) {
+                    self::saveNavPromo($promo);
+                }
+            }
+            if (is_array($data['footer'] ?? null)) {
+                $footer = $data['footer']['footer'] ?? $data['footer'];
+                if ($footer !== []) {
+                    self::saveFooter($footer);
+                }
+            }
+        });
+        ThemeService::clearCache();
         return true;
     }
 
@@ -1112,39 +1451,177 @@ final class Settings
         return ['style' => $style];
     }
 
-    /**
-     * @return array<string, mixed>
-     */
+    /** @return array<string, mixed> */
     private static function readJson(string $key): array
     {
         try {
-            $raw = AddonSetting::getForAddon(self::ADDON)[$key] ?? null;
+            $settings = AddonSetting::getForAddon(self::ADDON);
         } catch (\Throwable) {
             return [];
         }
-
-        return self::decode($raw);
+        $decoded = self::decode($settings[$key] ?? null);
+        if (($decoded['_cloudzy_storage'] ?? null) !== self::CHUNK_MANIFEST) {
+            return $decoded;
+        }
+        $count = $decoded['chunks'] ?? null;
+        $bytes = $decoded['bytes'] ?? null;
+        $hash = $decoded['sha256'] ?? null;
+        $storageLimit = $key === self::KEY_PAGE ? self::MAX_IMPORT_BYTES : self::MAX_LIBRARY_STORAGE_BYTES;
+        if (! is_int($count) || $count < 1 || $count > 1200 || ! is_int($bytes)
+            || $bytes < 1 || $bytes > $storageLimit || ! is_string($hash)) {
+            throw new \RuntimeException('Cloudzy Studio stored document manifest is invalid.');
+        }
+        $json = '';
+        for ($index = 0; $index < $count; $index++) {
+            $chunk = $settings[self::chunkKey($key, $index)] ?? null;
+            if (! is_string($chunk)) {
+                throw new \RuntimeException('Cloudzy Studio stored document is incomplete.');
+            }
+            $json .= $chunk;
+            if (strlen($json) > $storageLimit) {
+                throw new \RuntimeException('Cloudzy Studio stored document exceeds its limit.');
+            }
+        }
+        if (strlen($json) !== $bytes || ! hash_equals($hash, hash('sha256', $json))) {
+            throw new \RuntimeException('Cloudzy Studio stored document failed integrity validation.');
+        }
+        $document = self::decode($json);
+        if ($document === []) {
+            throw new \RuntimeException('Cloudzy Studio stored document is not valid JSON.');
+        }
+        return $document;
     }
 
-    /**
-     * @return array<string, mixed>
-     */
+    /** @return array<string, mixed> */
     private static function decode(mixed $raw): array
     {
         if (! is_string($raw) || $raw === '') {
             return [];
         }
-        $decoded = json_decode($raw, true);
-
+        $decoded = json_decode($raw, true, self::MAX_IMPORT_DEPTH);
         return is_array($decoded) ? $decoded : [];
     }
 
-    /**
-     * @param  array<string, mixed>  $value
-     */
+    /** @param array<string, mixed> $value */
     private static function writeJson(string $key, array $value): void
     {
-        AddonSetting::setSetting(self::ADDON, $key, json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        try {
+            $json = json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR, self::MAX_IMPORT_DEPTH);
+        } catch (\JsonException $exception) {
+            throw new \InvalidArgumentException('Cloudzy Studio data cannot be encoded as bounded JSON.', 0, $exception);
+        }
+        $chunkable = in_array($key, [self::KEY_STYLE, self::KEY_STYLES, self::KEY_PAGE, self::KEY_PAGE_REVISIONS, self::KEY_PAGE_LIBRARY, self::KEY_SECTION_LIBRARY], true);
+        $storageLimit = $key === self::KEY_PAGE ? self::MAX_IMPORT_BYTES : self::MAX_LIBRARY_STORAGE_BYTES;
+        if (strlen($json) > $storageLimit) {
+            throw new \LengthException('Cloudzy Studio document exceeds the storage limit.');
+        }
+        if ($chunkable && strlen(Crypt::encryptString($json)) > self::MAX_ENCRYPTED_VALUE_BYTES) {
+            self::writeChunkedJson($key, $json);
+            ThemeService::clearCache();
+            return;
+        }
+        self::assertEncryptedValueFits($json);
+        DB::transaction(function () use ($key, $json): void {
+            AddonSetting::setSetting(self::ADDON, $key, $json);
+            self::deleteChunksForKey($key);
+        });
         ThemeService::clearCache();
+    }
+
+    private static function writeChunkedJson(string $key, string $json): void
+    {
+        $chunks = [];
+        for ($offset = 0, $length = strlen($json); $offset < $length;) {
+            $chunk = mb_strcut($json, $offset, self::JSON_CHUNK_BYTES, 'UTF-8');
+            if ($chunk === '') {
+                throw new \LengthException('Cloudzy Studio document could not be chunked safely.');
+            }
+            self::assertEncryptedValueFits($chunk);
+            $chunks[] = $chunk;
+            $offset += strlen($chunk);
+        }
+        $manifest = json_encode([
+            '_cloudzy_storage' => self::CHUNK_MANIFEST,
+            'chunks' => count($chunks),
+            'bytes' => strlen($json),
+            'sha256' => hash('sha256', $json),
+        ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        self::assertEncryptedValueFits($manifest);
+        DB::transaction(function () use ($key, $chunks, $manifest): void {
+            AddonSetting::setSetting(self::ADDON, $key, $manifest);
+            foreach ($chunks as $index => $chunk) {
+                AddonSetting::setSetting(self::ADDON, self::chunkKey($key, $index), $chunk);
+            }
+            self::deleteChunksForKey($key, count($chunks));
+        });
+    }
+
+    private static function deleteJson(string $key): void
+    {
+        DB::transaction(function () use ($key): void {
+            AddonSetting::setSetting(self::ADDON, $key, null);
+            self::deleteChunksForKey($key);
+        });
+        ThemeService::clearCache();
+    }
+
+    private static function deleteChunksForKey(string $key, int $keep = 0): void
+    {
+        $prefix = $key.'.chunk.';
+        $rows = AddonSetting::where('addon', self::ADDON)
+            ->whereRaw('substr(setting, 1, ?) = ?', [strlen($prefix), $prefix])
+            ->get();
+        foreach ($rows as $row) {
+            if (preg_match('/\.chunk\.(\d+)$/', (string) $row->setting, $match) && (int) $match[1] >= $keep) {
+                $row->delete();
+            }
+        }
+    }
+
+    private static function chunkKey(string $key, int $index): string
+    {
+        return $key.'.chunk.'.str_pad((string) $index, 4, '0', STR_PAD_LEFT);
+    }
+
+    private static function assertEncryptedValueFits(string $value): void
+    {
+        if (strlen(Crypt::encryptString($value)) > self::MAX_ENCRYPTED_VALUE_BYTES) {
+            throw new \LengthException('Cloudzy Studio value exceeds the encrypted addon_settings TEXT limit.');
+        }
+    }
+
+    private static function payloadWithinLimits(array $payload, int $maxBytes): bool
+    {
+        try {
+            $encoded = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR, self::MAX_IMPORT_DEPTH);
+        } catch (\JsonException) {
+            return false;
+        }
+        return strlen($encoded) <= $maxBytes;
+    }
+
+    /** @param array<string, mixed> $layout */
+    private static function validLayoutPayload(array $layout): bool
+    {
+        if (array_key_exists('schema', $layout) && $layout['schema'] !== self::SCHEMA) {
+            return false;
+        }
+        foreach ([
+            'navigation' => ['sidebar', 'topbar'],
+            'side' => ['left', 'right'],
+            'mode' => ['full', 'rail', 'collapsed', 'dual'],
+            'density' => ['comfortable', 'compact'],
+            'footer' => ['standard', 'minimal'],
+        ] as $key => $allowed) {
+            if (array_key_exists($key, $layout) && ! in_array($layout[$key], $allowed, true)) {
+                return false;
+            }
+        }
+        foreach (['rail', 'condensed', 'sticky', 'boxed'] as $key) {
+            if (array_key_exists($key, $layout) && ! is_bool($layout[$key])) {
+                return false;
+            }
+        }
+        return true;
     }
 }

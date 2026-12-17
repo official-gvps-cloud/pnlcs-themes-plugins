@@ -140,12 +140,98 @@ final class SectionPresets
                 'label' => 'Two-column media + text',
                 'description' => 'Image on one side, copy and a button on the other.',
                 'icon' => 'ri-layout-row-line',
-                'section' => self::section('default', 'lg', [
-                    self::widget('heading', ['text' => 'Built for speed', 'level' => '2', 'align' => 'left']),
-                    self::widget('text', ['text' => 'Every plan runs on NVMe storage with a tuned web stack, so your pages load fast out of the box.', 'align' => 'left']),
-                    self::widget('button', ['label' => 'See what is included', 'url' => '/client/store', 'style' => 'ghost', 'align' => 'left']),
-                    self::widget('image', ['src' => '', 'alt' => 'Dashboard preview']),
+                'section' => [
+                    'id' => 'preset-section',
+                    'layout' => 'half',
+                    'padding' => 'lg',
+                    'background' => 'default',
+                    'anchor' => '',
+                    'class' => '',
+                    'style' => [],
+                    'columns' => [
+                        ['width' => 6, 'widgets' => [
+                            self::widget('heading', ['text' => 'Built for speed', 'level' => '2', 'align' => 'left']),
+                            self::widget('text', ['text' => 'Every plan runs on NVMe storage with a tuned web stack, so your pages load fast out of the box.', 'align' => 'left']),
+                            self::widget('button', ['label' => 'See what is included', 'url' => '/client/store', 'style' => 'ghost', 'align' => 'left']),
+                        ]],
+                        ['width' => 6, 'widgets' => [
+                            self::widget('image', ['src' => '', 'alt' => 'Dashboard preview']),
+                        ]],
+                    ],
+                ],
+            ],
+            'logo-strip' => [
+                'label' => 'Logo strip',
+                'description' => 'Add partner or customer logos in a single row.',
+                'icon' => 'ri-building-2-line',
+                'section' => self::section('default', 'md', [
+                    self::widget('logos', [
+                        'title' => 'Customers and partners',
+                        'items' => [],
+                    ]),
                 ]),
+            ],
+            'gallery' => [
+                'label' => 'Image gallery',
+                'description' => 'A responsive gallery with images you choose.',
+                'icon' => 'ri-gallery-line',
+                'section' => self::section('default', 'lg', [
+                    self::widget('gallery', [
+                        'title' => 'Gallery',
+                        'cols' => '3',
+                        'items' => [],
+                    ]),
+                ]),
+            ],
+            'video-feature' => [
+                'label' => 'Video feature',
+                'description' => 'Copy and a YouTube or Vimeo video side by side.',
+                'icon' => 'ri-play-circle-line',
+                'section' => [
+                    'id' => 'preset-section',
+                    'layout' => 'half',
+                    'padding' => 'lg',
+                    'background' => 'default',
+                    'anchor' => '',
+                    'class' => '',
+                    'style' => [],
+                    'columns' => [
+                        ['width' => 6, 'widgets' => [
+                            self::widget('heading', ['text' => 'See how it works', 'level' => '2', 'align' => 'left']),
+                            self::widget('text', ['text' => 'Add a short introduction to your video.', 'align' => 'left']),
+                        ]],
+                        ['width' => 6, 'widgets' => [
+                            self::widget('video', ['url' => '', 'title' => '']),
+                        ]],
+                    ],
+                ],
+            ],
+            'contact-info' => [
+                'label' => 'Contact and information',
+                'description' => 'Introductory copy beside the PNLCS contact form.',
+                'icon' => 'ri-customer-service-2-line',
+                'section' => [
+                    'id' => 'preset-section',
+                    'layout' => 'half',
+                    'padding' => 'lg',
+                    'background' => 'tinted',
+                    'anchor' => '',
+                    'class' => '',
+                    'style' => [],
+                    'columns' => [
+                        ['width' => 6, 'widgets' => [
+                            self::widget('heading', ['text' => 'Talk to our team', 'level' => '2', 'align' => 'left']),
+                            self::widget('text', ['text' => 'Have a question about a plan? Send a message using the form.', 'align' => 'left']),
+                        ]],
+                        ['width' => 6, 'widgets' => [
+                            self::widget('contact-form', [
+                                'title' => 'Contact us',
+                                'subtitle' => '',
+                                'button_label' => 'Send message',
+                            ]),
+                        ]],
+                    ],
+                ],
             ],
             'pricing-compare' => [
                 'label' => 'Pricing comparison',

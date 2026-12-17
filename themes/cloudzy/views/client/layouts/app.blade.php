@@ -44,7 +44,7 @@
     @section('meta_description', $czSeo['description'])
 @endif
 <!DOCTYPE html>
-<html lang="{{ $currentLocale ?? 'en' }}" dir="{{ $textDirection ?? 'ltr' }}" data-theme="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'dark' : 'light' }}" data-cz-nav="{{ $czLayout['navigation'] }}" data-cz-side="{{ $czLayout['side'] }}" data-cz-mode="{{ $czLayout['mode'] ?? 'full' }}" data-cz-rail="{{ $czLayout['rail'] ? 'on' : 'off' }}" data-cz-rail-state="expanded" data-cz-sticky="{{ $czLayout['sticky'] ? '1' : '0' }}" data-cz-density="{{ $czLayout['density'] }}" data-cz-condensed="{{ $czLayout['condensed'] ? '1' : '0' }}" data-cz-footer="{{ $czLayout['footer'] }}" data-cz-boxed="{{ $czLayout['boxed'] ? '1' : '0' }}" data-cz-styled="{{ $cz !== null ? '1' : '0' }}" @if(session('impersonating_admin_id')) data-cloudzy-impersonating="true" @endif>
+<html lang="{{ $currentLocale ?? 'en' }}" dir="{{ $textDirection ?? 'ltr' }}" data-theme="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'dark' : 'light' }}" data-cz-nav="{{ $czLayout['navigation'] }}" data-cz-side="{{ $czLayout['side'] }}" data-cz-mode="{{ $czLayout['mode'] ?? 'full' }}" data-cz-rail="{{ $czLayout['rail'] ? 'on' : 'off' }}" data-cz-rail-state="expanded" data-cz-sticky="{{ $czLayout['sticky'] ? '1' : '0' }}" data-cz-density="{{ $czLayout['density'] }}" data-cz-condensed="{{ $czLayout['condensed'] ? '1' : '0' }}" data-cz-footer="{{ $czLayout['footer'] }}" data-cz-boxed="{{ $czLayout['boxed'] ? '1' : '0' }}" data-cz-styled="{{ $cz !== null ? '1' : '0' }}" data-cz-decoration="{{ $cz['decoration'] ?? 'default' }}" @if(session('impersonating_admin_id')) data-cloudzy-impersonating="true" @endif>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -77,9 +77,9 @@
          at assets/css/pnlcs-base.css and loaded FIRST. theme.css's
          .cz-client rules have higher specificity and re-skin it with the
          Cloudzy tokens; the base only supplies structure + fallbacks. --}}
-    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/pnlcs-base.css?v=1.2.0">
-    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.2.0">
-    <script src="{{ $activeThemeAssets }}/js/theme.js?v=1.2.0" defer></script>
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/pnlcs-base.css?v=1.2.1">
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.2.1">
+    <script src="{{ $activeThemeAssets }}/js/theme.js?v=1.2.1" defer></script>
     @endif
     @yield("styles")
     @if(($textDirection ?? 'ltr') === 'rtl')

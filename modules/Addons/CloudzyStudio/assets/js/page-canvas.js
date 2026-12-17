@@ -352,22 +352,21 @@
 
     /* ── Live style overrides pushed by the parent ─────────────────────── */
     function applyStyleMessage(data) {
-        var el = data.kind === 'section'
-            ? document.querySelector('[data-cz-section-id="' + cssEscape(data.id) + '"]')
-            : document.querySelector('[data-cz-widget-id="' + cssEscape(data.id) + '"]');
+        var policy = window.CZCanvasStylePolicy;
+        var safe = policy && policy.sanitizeStyleMessage(data);
+        if (!safe) { return; }
+        var selector = safe.kind === 'section' ? '[data-cz-section-id="' : '[data-cz-widget-id="';
+        var el = document.querySelector(selector + cssEscape(safe.id) + '"]');
         if (!el) { return; }
         Array.from(el.classList).forEach(function (cls) {
             if (cls.indexOf('czw-el-') === 0) { el.classList.remove(cls); }
         });
-        String(data.classes || '').split(' ').forEach(function (cls) {
-            if (cls) { el.classList.add(cls); }
-        });
+        safe.classes.forEach(function (cls) { el.classList.add(cls); });
         Array.from(el.style).forEach(function (prop) {
             if (prop.indexOf('--czw-el-') === 0) { el.style.removeProperty(prop); }
         });
-        String(data.vars || '').split(';').forEach(function (decl) {
-            var i = decl.indexOf(':');
-            if (i > 0) { el.style.setProperty(decl.slice(0, i).trim(), decl.slice(i + 1).trim()); }
+        Object.keys(safe.vars).forEach(function (property) {
+            el.style.setProperty(property, safe.vars[property]);
         });
     }
 
@@ -390,20 +389,23 @@
 
     /* ── Messages from the parent ──────────────────────────────────────── */
     window.addEventListener('message', function (event) {
-        if (event.origin !== window.location.origin) { return; }
+        if (event.origin !== window.location.origin || event.source !== window.parent) { return; }
         var data = event.data || {};
-        if (data.__czParent !== true) { return; }
+        if (data.__czParent !== true || typeof data.type !== 'string') { return; }
 
         if (data.type === 'select') {
-            select(data.kind, data.id);
+            if ((data.kind === 'section' || data.kind === 'column' || data.kind === 'widget')
+                && typeof data.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(data.id)) {
+                select(data.kind, data.id);
+            }
         } else if (data.type === 'clear-selection') {
             clearSelection();
         } else if (data.type === 'style') {
             applyStyleMessage(data);
         } else if (data.type === 'device') {
-            applyDevice(data.device);
+            if (['desktop', 'tablet', 'mobile'].indexOf(data.device) !== -1) { applyDevice(data.device); }
         } else if (data.type === 'preview') {
-            applyPreview(data.on);
+            if (typeof data.on === 'boolean') { applyPreview(data.on); }
         }
     });
 

@@ -48,6 +48,7 @@
 
     var LAYOUT_COLUMNS = { full: 1, half: 2, thirds: 3, quarters: 4 };
     var LAYOUT_SPANS = { full: [12], half: [6, 6], thirds: [4, 4, 4], quarters: [3, 3, 3, 3] };
+    var MAX_PAGE_SECTIONS = 40;
     var sectionPresets = {};
     try {
         var presetNode = document.getElementById('cza-section-presets');
@@ -76,8 +77,8 @@
 
     function uid(prefix) { return (prefix || 'id') + '-' + Math.random().toString(36).slice(2, 9); }
 
-    function parseDocument() {
-        var node = document.getElementById('cza-page-document');
+    function parseDocument(id) {
+        var node = document.getElementById(id || 'cza-page-document');
         try {
             var parsed = JSON.parse(node ? node.textContent : '{"schema":1,"sections":[]}');
             if (!parsed || !Array.isArray(parsed.sections)) { return { schema: 1, sections: [] }; }
@@ -88,15 +89,23 @@
     }
 
     var doc = parseDocument();
-    var savedJson = snapshot();
+    var initialJson = snapshot();
+    var loadedLibraryDraft = root.getAttribute('data-loaded-library-draft') === '1';
+    var publishedJson = loadedLibraryDraft ? serializeDocument(parseDocument('cza-published-page-document')) : initialJson;
+    var savedJson = loadedLibraryDraft ? publishedJson : initialJson;
     var selected = null; // { kind: 'section'|'column'|'widget', sectionId, columnId?, widgetId? }
     var inspectorTab = 'content';
     var draftToken = null;
     var canvasReady = false;
     var reloadTimer = null;
     var draftTimer = null;
-    var history = [snapshot()];
-    var historyIndex = 0;
+    var initialHistory = window.CZPageBuilderState
+        ? window.CZPageBuilderState.initialHistory(publishedJson, initialJson, loadedLibraryDraft)
+        : (loadedLibraryDraft && publishedJson !== initialJson
+            ? { entries: [publishedJson, initialJson], index: 1 }
+            : { entries: [initialJson], index: 0 });
+    var history = initialHistory.entries;
+    var historyIndex = initialHistory.index;
     var coalesceKey = null;
     var coalesceTimer = null;
     var toastTimer = null;
@@ -119,12 +128,14 @@
     // The server stores an empty style as [] (PHP array) while this editor
     // works with {} objects; both mean "no overrides", so the comparison
     // drops empty style entries to keep the dirty state honest.
-    function snapshot() {
-        return JSON.stringify(doc, function (key, value) {
-            if (key === 'style' && value && typeof value === 'object' && Object.keys(value).length === 0) { return undefined; }
-            return value;
+    function serializeDocument(value) {
+        return JSON.stringify(value, function (key, entry) {
+            if (key === 'style' && entry && typeof entry === 'object' && Object.keys(entry).length === 0) { return undefined; }
+            return entry;
         });
     }
+
+    function snapshot() { return serializeDocument(doc); }
 
     function markDirty() {
         var dirty = isDirty();
@@ -182,7 +193,7 @@
         return {
             id: uid('sec'), layout: 'full', padding: 'lg', background: 'default',
             anchor: '', class: '', style: {}, motion: 'none', decor: 'none', overlap: false,
-            bg_image: '', bg_fit: 'cover', overlay: 'none', visibility: 'all',
+            bg_image: '', bg_fit: 'cover', overlay: 'none', visibility: 'all', inner_width: 'theme',
             columns: [{ width: 12, style: {}, widgets: [] }]
         };
     }
@@ -232,8 +243,8 @@
 
     /* ── history ───────────────────────────────────────────────────────── */
 
-    function pushHistory() {
-        var snap = snapshot();
+    function pushHistory(snapshotOverride) {
+        var snap = typeof snapshotOverride === 'string' ? snapshotOverride : snapshot();
         if (history[historyIndex] === snap) { return; }
         history = history.slice(0, historyIndex + 1);
         history.push(snap);
@@ -242,14 +253,23 @@
         updateUndoButtons();
     }
 
-    // Rapid typing in one control collapses into a single history entry.
-    function coalescedHistory(key) {
+    function flushCoalescedHistory(snapshotOverride) {
+        if (coalesceTimer) { clearTimeout(coalesceTimer); }
+        coalesceTimer = null;
+        if (coalesceKey === null) { return; }
+        coalesceKey = null;
+        pushHistory(snapshotOverride);
+    }
+
+    // Rapid edits in one control form a single transition from the state
+    // before the first keystroke to the final state after the quiet period.
+    function coalescedHistory(key, beforeSnapshot) {
         if (coalesceKey !== key) {
-            pushHistory();
+            if (coalesceKey !== null) { flushCoalescedHistory(beforeSnapshot); }
             coalesceKey = key;
         }
         if (coalesceTimer) { clearTimeout(coalesceTimer); }
-        coalesceTimer = setTimeout(function () { coalesceKey = null; coalesceTimer = null; }, 700);
+        coalesceTimer = setTimeout(function () { flushCoalescedHistory(); }, 700);
     }
 
     function restoreFromHistory() {
@@ -261,12 +281,14 @@
     }
 
     function undo() {
+        flushCoalescedHistory();
         if (historyIndex <= 0) { return; }
         historyIndex--;
         restoreFromHistory();
     }
 
     function redo() {
+        flushCoalescedHistory();
         if (historyIndex >= history.length - 1) { return; }
         historyIndex++;
         restoreFromHistory();
@@ -282,6 +304,7 @@
     /* ── mutation helpers ─────────────────────────────────────────────── */
 
     function mutate(fn, opts) {
+        flushCoalescedHistory();
         fn();
         pushHistory();
         renderAll();
@@ -439,12 +462,14 @@
 
     function textInput(value, onChange) {
         var input = document.createElement('input');
+        var historyKey = uid('field');
         input.type = 'text';
         input.value = value || '';
         input.addEventListener('input', function () {
+            var before = snapshot();
             onChange(input.value);
             markDirty();
-            coalescedHistory('field:' + (input.getAttribute('data-field') || 'text'));
+            coalescedHistory(historyKey, before);
             scheduleReload();
         });
         return input;
@@ -452,12 +477,14 @@
 
     function textArea(value, onChange, rows) {
         var input = document.createElement('textarea');
+        var historyKey = uid('field');
         input.rows = rows || 4;
         input.value = value || '';
         input.addEventListener('input', function () {
+            var before = snapshot();
             onChange(input.value);
             markDirty();
-            coalescedHistory('field:' + (input.getAttribute('data-field') || 'text'));
+            coalescedHistory(historyKey, before);
             scheduleReload();
         });
         return input;
@@ -508,6 +535,16 @@
                 var card = document.createElement('div');
                 card.className = 'cza-item-card';
                 keys.forEach(function (key) {
+                    if (key === 'src') {
+                        var imageControls = document.createElement('div');
+                        imageControls.className = 'cza-field';
+                        var imageLabel = document.createElement('label');
+                        imageLabel.textContent = 'Image path';
+                        imageControls.appendChild(imageLabel);
+                        imageControls.appendChild(imagePickerField(item, key));
+                        card.appendChild(imageControls);
+                        return;
+                    }
                     var input = (key === 'answer' || key === 'desc')
                         ? textArea(item[key] || '', function (v) { item[key] = v; }, 2)
                         : textInput(item[key] || '', function (v) { item[key] = v; });
@@ -604,6 +641,7 @@
     }
 
     function applyStyle(target, key, value) {
+        var before = snapshot();
         var style = ensureStyle(target);
         if (key.indexOf('hover.') === 0) {
             var hkey = key.slice(6);
@@ -616,12 +654,13 @@
             style[key] = value;
         }
         markDirty();
-        coalescedHistory('style:' + key);
+        coalescedHistory('style:' + (target.type ? selected.widgetId : selected.sectionId) + ':' + key, before);
         pushStyle(target);
         scheduleDraftSync();
     }
 
     function applyBox(target, key, values) {
+        var before = snapshot();
         var style = ensureStyle(target);
         var filled = values.map(function (v) { return String(v || '').trim(); });
         if (filled.every(function (v) { return v === ''; })) {
@@ -630,7 +669,7 @@
             style[key] = filled.map(function (v) { return v === '' ? '0px' : v; });
         }
         markDirty();
-        coalescedHistory('style:' + key);
+        coalescedHistory('style:' + (target.type ? selected.widgetId : selected.sectionId) + ':' + key, before);
         pushStyle(target);
         scheduleDraftSync();
     }
@@ -895,8 +934,6 @@
         wrap.appendChild(textInput(holder.value, function (v) {
             target[key] = v;
             holder.value = v;
-            markDirty();
-            coalescedHistory('image:' + key);
             scheduleReload();
         }));
 
@@ -923,6 +960,25 @@
             openMediaPicker(function (src) { mutate(function () { target[key] = src; }); });
         });
         wrap.appendChild(library);
+
+        var copy = document.createElement('button');
+        copy.type = 'button';
+        copy.className = 'cza-btn cza-btn--ghost cza-btn--sm';
+        copy.textContent = 'Copy path';
+        copy.addEventListener('click', function () {
+            var value = String(target[key] || '');
+            if (!value) { return; }
+            if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+                toast('Clipboard access is unavailable. Copy the path from the field.', 'error');
+                return;
+            }
+            navigator.clipboard.writeText(value).then(function () {
+                toast('Image path copied.');
+            }).catch(function () {
+                toast('Could not copy the image path. Copy it from the field instead.', 'error');
+            });
+        });
+        wrap.appendChild(copy);
         return wrap;
     }
 
@@ -1003,7 +1059,7 @@
                     del.textContent = '🗑';
                     del.addEventListener('click', function (e) {
                         e.stopPropagation();
-                        confirmDeleteMedia(item, cell, function () { cell.remove(); });
+                        confirmDeleteMedia(item, cell);
                     });
                     cell.appendChild(btn);
                     cell.appendChild(del);
@@ -1016,15 +1072,15 @@
             });
     }
 
-    // Deleting a media file is reference-checked server-side (the endpoint
-    // refuses when the current page uses it); the client just surfaces the
-    // answer.
-    function confirmDeleteMedia(item, cell, onDeleted) {
-        var deleteUrl = (root.getAttribute('data-media-delete-url') || '').replace('__NAME__', encodeURIComponent(item.name));
-        if (!window.confirm('Delete “' + item.name + '” from the media library?')) { return; }
-        postJson(deleteUrl, {}).then(function (res) {
+    function confirmDeleteMedia(item, cell) {
+        var template = root.getAttribute('data-media-delete-url') || '';
+        if (!template || !window.confirm('Delete “' + item.name + '”? Cloudzy Studio will check the current page, saved pages and sections, revisions, and branding first. References on other sites cannot be detected.')) {
+            return;
+        }
+        var url = template.replace('__NAME__', encodeURIComponent(item.name));
+        postJson(url, { confirmed: true }).then(function (res) {
             if (res.ok && res.data.success) {
-                onDeleted();
+                cell.remove();
                 toast('Image deleted.');
             } else {
                 toast((res.data && res.data.message) || 'Could not delete that image.', 'error');
@@ -1106,8 +1162,12 @@
             inspectorFields.appendChild(field('Background', selectInput(section.background, [
                 ['default', 'Default'], ['tinted', 'Tinted'], ['dark', 'Dark'], ['primary', 'Primary'],
             ], function (v) { mutate(function () { section.background = v; }); })));
+            inspectorFields.appendChild(field('Content width', selectInput(section.inner_width || 'theme', [
+                ['theme', 'Theme default'], ['720', 'Narrow'], ['960', 'Reading'], ['1120', 'Wide'], ['1280', 'Extra wide'], ['full', 'Full width'],
+            ], function (v) { mutate(function () { section.inner_width = v; }); })));
             inspectorFields.appendChild(field('Background image', imagePickerField(section, 'bg_image')));
             inspectorFields.appendChild(field('Image fit', selectInput(section.bg_fit || 'cover', [
+
                 ['cover', 'Cover'], ['contain', 'Contain'],
             ], function (v) { mutate(function () { section.bg_fit = v; }); })));
             inspectorFields.appendChild(field('Image overlay', selectInput(section.overlay || 'none', [
@@ -1145,10 +1205,11 @@
             var spanVal = document.createElement('span');
             spanVal.textContent = ' ' + (loc.column.width || 12) + ' / 12';
             spanInput.addEventListener('input', function () {
+                var before = snapshot();
                 loc.column.width = parseInt(spanInput.value, 10);
                 spanVal.textContent = ' ' + loc.column.width + ' / 12';
                 markDirty();
-                coalescedHistory('column-width:' + loc.section.id + ':' + loc.c);
+                coalescedHistory('column-width:' + loc.section.id + ':' + loc.c, before);
                 scheduleReload();
             });
             var spanWrap = document.createElement('div');
@@ -1208,6 +1269,7 @@
     function applyInlineEdit(widgetId, path, value) {
         var loc = findWidgetLocation(widgetId);
         if (!loc) { return; }
+        var before = snapshot();
         var target = loc.widget.props;
         var parts = String(path).split('.');
         for (var i = 0; i < parts.length - 1; i++) {
@@ -1219,7 +1281,7 @@
             target[parts[parts.length - 1]] = value;
         }
         markDirty();
-        coalescedHistory('inline:' + widgetId + ':' + path);
+        coalescedHistory('inline:' + widgetId + ':' + path, before);
         renderOutline();
     }
 
@@ -1574,23 +1636,20 @@
 
     // Full-page templates: Append adds their sections to the end of the
     // current page; Replace swaps the whole document (with confirmation and
-    // an exact undo). Both regenerate every id so nothing collides.
-    function freshenIds(document_) {
-        document_.sections.forEach(function (section) {
-            section.id = uid('sec');
-            (section.columns || []).forEach(function (col) {
-                (col.widgets || []).forEach(function (widget) { widget.id = uid('w'); });
-            });
-        });
-        return document_;
-    }
-
+    // an exact undo). Both operations regenerate every section and widget ID.
     function appendPageTemplate(key) {
         var template = pageTemplates[key];
         if (!template || !template.document) { return; }
+        var nextDocument;
+        try {
+            nextDocument = window.CZPageTemplateOperations.append(doc, template.document, uid, MAX_PAGE_SECTIONS);
+        } catch (error) {
+            toast(error.message || 'Could not append the template.', 'error');
+            return;
+        }
+        flushCoalescedHistory();
         mutate(function () {
-            var copy = freshenIds(JSON.parse(JSON.stringify(template.document)));
-            doc.sections = doc.sections.concat(copy.sections);
+            doc = nextDocument;
             selected = null;
         });
         toast(template.label + ' sections appended.');
@@ -1601,9 +1660,16 @@
         if (!template || !template.document) { return; }
         var hasContent = doc.sections && doc.sections.length > 0;
         if (hasContent && !window.confirm('Replace the current homepage with “' + template.label + '”? You can undo this.')) { return; }
+        var nextDocument;
+        try {
+            nextDocument = window.CZPageTemplateOperations.replace(doc, template.document, uid, MAX_PAGE_SECTIONS);
+        } catch (error) {
+            toast(error.message || 'Could not load the template.', 'error');
+            return;
+        }
+        flushCoalescedHistory();
         mutate(function () {
-            var copy = freshenIds(JSON.parse(JSON.stringify(template.document)));
-            doc.sections = copy.sections;
+            doc = nextDocument;
             selected = null;
         });
         toast(template.label + ' template loaded.');
@@ -1644,6 +1710,13 @@
                     var restore = document.createElement('button');
                     restore.type = 'button'; restore.className = 'cza-btn cza-btn--sm'; restore.textContent = 'Restore';
                     restore.addEventListener('click', function () {
+                        var confirmRestore = function () {
+                            return window.confirm('Discard unsaved editor changes and restore this revision? Your unpublished draft changes will be lost.');
+                        };
+                        var canRestore = window.CZPageBuilderState
+                            ? window.CZPageBuilderState.confirmDirtyAction(isDirty(), confirmRestore)
+                            : (!isDirty() || confirmRestore());
+                        if (!canRestore) { return; }
                         postJson(root.getAttribute('data-restore-url').replace('__ID__', item.id), {}).then(function (res) {
                             if (!res.ok || !res.data.document) { toast('Could not restore that revision.', 'error'); return; }
                             doc = res.data.document;
@@ -1685,12 +1758,14 @@
     var saveSeq = 0;
     function saveDocument() {
         if (!saveBtn || saveInFlight) { return; }
+        flushCoalescedHistory();
         saveInFlight = true;
         saveBtn.disabled = true;
         var seq = ++saveSeq;
         var sentJson = snapshot();
+        var sentDocument = JSON.parse(JSON.stringify(doc));
         showError(''); setStatus('Saving…');
-        postJson(saveUrl, { document: doc }).then(function (res) {
+        postJson(saveUrl, { document: sentDocument }).then(function (res) {
             saveInFlight = false;
             saveBtn.disabled = false;
             // A stale response (a newer save was fired meanwhile): its
@@ -1706,13 +1781,17 @@
                 showError(msg); setStatus('Save failed.'); toast(msg, 'error');
                 return;
             }
-            // Only adopt the server's sanitised document when the local one
-            // has not changed since the save was sent.
-            if (res.data.document && snapshot() === sentJson) {
-                doc = res.data.document;
-            }
-            savedJson = snapshot();
-            var banner = root.querySelector('[data-cz-seed-banner]');
+            // Record only the state this request actually published. If edits
+            // happened while it was in flight, they remain dirty and are not
+            // overwritten by the older server response.
+            var reconciliation = window.CZPageBuilderState
+                ? window.CZPageBuilderState.reconcileSave(doc, sentJson, res.data.document, serializeDocument)
+                : (snapshot() === sentJson
+                    ? { document: res.data.document || doc, savedJson: serializeDocument(res.data.document || doc) }
+                    : { document: doc, savedJson: sentJson });
+            doc = reconciliation.document;
+            savedJson = reconciliation.savedJson;
+            var banner = root.querySelector('[data-cz-seed-banner], [data-cz-library-draft-banner]');
             if (banner) { banner.remove(); }
             showError('');
             markDirty();

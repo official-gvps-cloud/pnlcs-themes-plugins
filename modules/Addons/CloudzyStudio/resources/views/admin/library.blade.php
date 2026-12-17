@@ -60,6 +60,108 @@
         <div class="cza-card" style="margin-top:16px;">
             <div class="cza-card__head">
                 <div>
+                    <h2 class="cza-card__title">Saved pages and sections</h2>
+                    <p class="cza-card__hint">The published homepage and session-bound editor drafts are separate. Saving here never publishes; this page only saves the published page because the editor draft cannot be safely selected here. Core PNLCS fallback sections are not saved pages.</p>
+                </div>
+            </div>
+            <div class="cza-card__body">
+                @if(session('libraryCollision'))
+                    @php($collision = session('libraryCollision'))
+                    <div class="cza-flash cza-flash--error" role="alert">
+                        “{{ $collision['name'] }}” already exists. Confirm to replace it.
+                        <form method="POST" action="{{ $collision['kind'] === 'page' ? route('cloudzy.admin.library.pages.save') : route('cloudzy.admin.library.sections.save') }}" class="cza-row" style="margin-top:10px;">
+                            @csrf
+                            <input type="hidden" name="name" value="{{ $collision['name'] }}">
+                            <input type="hidden" name="source" value="{{ $collision['source'] }}">
+                            @if($collision['kind'] === 'section')<input type="hidden" name="section_id" value="{{ $collision['section_id'] }}">@endif
+                            <input type="hidden" name="confirm_replace" value="1">
+                            <button type="submit" class="cza-btn cza-btn--danger cza-btn--sm">Replace existing {{ $collision['kind'] }}</button>
+                        </form>
+                    </div>
+                @endif
+                @if($publishedPageActive)
+                    <form method="POST" action="{{ route('cloudzy.admin.library.pages.save') }}" class="cza-row" style="margin-bottom:12px;">
+                        @csrf
+                        <input type="hidden" name="source" value="published">
+                        <input type="text" name="name" maxlength="60" placeholder="Name the published homepage…" required style="flex:1 1 auto;">
+                        <button type="submit" class="cza-btn">Save published page</button>
+                    </form>
+                @else
+                    <p class="cza-note">Published homepage: PNLCS core fallback (no freeform page to save).</p>
+                @endif
+                <p class="cza-note">No draft-save action is shown because this request cannot identify the active editor draft token safely.</p>
+
+                @if(count($pages) > 0)
+                    <h3 class="cza-card__title" style="margin-top:16px;">Saved pages</h3>
+                    <table class="cza-table"><thead><tr><th>Page</th><th>Saved</th><th style="text-align:right;">Actions</th></tr></thead><tbody>
+                    @foreach($pages as $name => $saved)
+                        <tr><td><strong>{{ $saved['label'] }}</strong></td><td class="cza-note">{{ \Illuminate\Support\Str::limit($saved['saved_at'], 24) }}</td><td><div class="cza-row" style="justify-content:flex-end;flex-wrap:wrap;">
+                            <form method="POST" action="{{ route('cloudzy.admin.library.pages.apply') }}">@csrf<input type="hidden" name="name" value="{{ $name }}"><button type="submit" class="cza-btn cza-btn--sm">Prepare draft (editor hookup pending)</button></form>
+                            <a class="cza-btn cza-btn--ghost cza-btn--sm" href="{{ route('cloudzy.admin.library.pages.export', ['name' => $name]) }}">Export</a>
+                            <form method="POST" action="{{ route('cloudzy.admin.library.pages.delete') }}" data-cz-confirm="Delete saved page “{{ $name }}”?">@csrf<input type="hidden" name="name" value="{{ $name }}"><button type="submit" class="cza-btn cza-btn--danger cza-btn--sm">Delete</button></form>
+                        </div></td></tr>
+                    @endforeach
+                    </tbody></table>
+                @else
+                    <p class="cza-note">No saved pages yet.</p>
+                @endif
+
+                <h3 class="cza-card__title" style="margin-top:18px;">Save a section</h3>
+                @if(count($publishedSections) > 0)
+                    <form method="POST" action="{{ route('cloudzy.admin.library.sections.save') }}" class="cza-row" style="margin:8px 0;">
+                        @csrf
+                        <input type="hidden" name="source" value="published">
+                        <select name="section_id" required style="flex:1 1 auto;"><option value="">Choose a section from the published page</option>@foreach($publishedSections as $item)<option value="{{ $item['id'] }}">{{ $item['label'] }}</option>@endforeach</select>
+                        <input type="text" name="name" maxlength="60" placeholder="Section name…" required style="flex:1 1 auto;">
+                        <button type="submit" class="cza-btn cza-btn--ghost">Save section</button>
+                    </form>
+                @else
+                    <p class="cza-note">No published freeform sections are available to save.</p>
+                @endif
+                @if(count($sections) > 0)
+                    <h3 class="cza-card__title" style="margin-top:16px;">Saved sections</h3>
+                    <table class="cza-table"><thead><tr><th>Section</th><th>Saved</th><th style="text-align:right;">Actions</th></tr></thead><tbody>
+                    @foreach($sections as $name => $saved)
+                        <tr><td><strong>{{ $saved['label'] }}</strong></td><td class="cza-note">{{ \Illuminate\Support\Str::limit($saved['saved_at'], 24) }}</td><td><div class="cza-row" style="justify-content:flex-end;flex-wrap:wrap;">
+                            <form method="POST" action="{{ route('cloudzy.admin.library.sections.load') }}">@csrf<input type="hidden" name="name" value="{{ $name }}"><button type="submit" class="cza-btn cza-btn--sm">Prepare draft (no insertion)</button></form>
+                            <a class="cza-btn cza-btn--ghost cza-btn--sm" href="{{ route('cloudzy.admin.library.sections.export', ['name' => $name]) }}">Export</a>
+                            <form method="POST" action="{{ route('cloudzy.admin.library.sections.delete') }}" data-cz-confirm="Delete saved section “{{ $name }}”?">@csrf<input type="hidden" name="name" value="{{ $name }}"><button type="submit" class="cza-btn cza-btn--danger cza-btn--sm">Delete</button></form>
+                        </div></td></tr>
+                    @endforeach
+                    </tbody></table>
+                    <p class="cza-note">Prepare-draft creates a session-bound one-section draft only; the Website editor does not yet load it or insert the section.</p>
+                @else
+                    <p class="cza-note">No saved sections yet.</p>
+                @endif
+            </div>
+        </div>
+
+        <div class="cza-card" style="margin-top:16px;">
+            <div class="cza-card__head">
+                <div>
+                    <h2 class="cza-card__title">Import a page</h2>
+                    <p class="cza-card__hint">Versioned single-page JSON export.</p>
+                </div>
+            </div>
+            <div class="cza-card__body">
+                <form method="POST" action="{{ route('cloudzy.admin.library.pages.import') }}" enctype="multipart/form-data" class="cza-row">@csrf<input type="file" name="file" accept=".json,application/json" required style="flex:1 1 auto;"><button type="submit" class="cza-btn cza-btn--ghost">Import page</button></form>
+            </div>
+        </div>
+        <div class="cza-card" style="margin-top:16px;">
+            <div class="cza-card__head">
+                <div>
+                    <h2 class="cza-card__title">Import a section</h2>
+                    <p class="cza-card__hint">Versioned single-section JSON export.</p>
+                </div>
+            </div>
+            <div class="cza-card__body">
+                <form method="POST" action="{{ route('cloudzy.admin.library.sections.import') }}" enctype="multipart/form-data" class="cza-row">@csrf<input type="file" name="file" accept=".json,application/json" required style="flex:1 1 auto;"><button type="submit" class="cza-btn cza-btn--ghost">Import section</button></form>
+            </div>
+        </div>
+
+        <div class="cza-card" style="margin-top:16px;">
+            <div class="cza-card__head">
+                <div>
                     <h2 class="cza-card__title">Import a style</h2>
                     <p class="cza-card__hint">A single-style export from any Cloudzy install.</p>
                 </div>
@@ -79,7 +181,7 @@
             <div class="cza-card__head">
                 <div>
                     <h2 class="cza-card__title">Full configuration</h2>
-                    <p class="cza-card__hint">Style, saved styles, layout, brand and page SEO in one document.</p>
+                    <p class="cza-card__hint">Style, saved styles, layout, brand, page SEO, homepage and saved page/section libraries in one backward-compatible document.</p>
                 </div>
                 <a href="{{ route('cloudzy.admin.library.export') }}" class="cza-btn cza-btn--ghost cza-btn--sm">Download export</a>
             </div>
@@ -114,7 +216,7 @@
             <div class="cza-card__head">
                 <div>
                     <h2 class="cza-card__title">Reset</h2>
-                    <p class="cza-card__hint">Deletes every Cloudzy Studio setting: style, saved styles, layout, brand and page SEO. The theme falls back to its shipped defaults.</p>
+                    <p class="cza-card__hint">Deletes every Cloudzy Studio setting, including saved styles, saved pages and History revisions. The theme falls back to its shipped defaults; export anything you need before resetting.</p>
                 </div>
             </div>
             <div class="cza-card__body">
