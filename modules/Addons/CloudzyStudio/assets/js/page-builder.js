@@ -100,6 +100,7 @@
     var coalesceKey = null;
     var coalesceTimer = null;
     var toastTimer = null;
+    var currentDevice = 'desktop';
     var previewMode = false;
 
     /* ── small helpers ─────────────────────────────────────────────────── */
@@ -151,12 +152,13 @@
         var spans = LAYOUT_SPANS[layout] || [12];
         if (!Array.isArray(section.columns)) { section.columns = []; }
         while (section.columns.length < count) {
-            section.columns.push({ width: spans[section.columns.length] || 12, widgets: [] });
+            section.columns.push({ width: spans[section.columns.length] || 12, style: {}, widgets: [] });
         }
         if (section.columns.length > count) { section.columns = section.columns.slice(0, count); }
         section.columns.forEach(function (col, i) {
             if (!Array.isArray(col.widgets)) { col.widgets = []; }
             if (typeof col.width !== 'number') { col.width = spans[i] || 12; }
+            if (!col.style || typeof col.style !== 'object' || Array.isArray(col.style)) { col.style = {}; }
         });
     }
 
@@ -177,10 +179,17 @@
     }
 
     function newSection() {
-        return { id: uid('sec'), layout: 'full', padding: 'lg', background: 'default', anchor: '', class: '', style: {}, columns: [{ width: 12, widgets: [] }] };
+        return {
+            id: uid('sec'), layout: 'full', padding: 'lg', background: 'default',
+            anchor: '', class: '', style: {}, motion: 'none', decor: 'none', overlap: false,
+            bg_image: '', bg_fit: 'cover', overlay: 'none', visibility: 'all',
+            columns: [{ width: 12, style: {}, widgets: [] }]
+        };
     }
 
-    function newWidget(type) { return { id: uid('w'), type: type, props: defaultProps(type), style: {} }; }
+    function newWidget(type) {
+        return { id: uid('w'), type: type, props: defaultProps(type), style: {}, motion: 'none', anchor: '', class: '', visibility: 'all' };
+    }
 
     function colIndexFromId(columnId, section) {
         if (!columnId) { return 0; }
@@ -534,27 +543,29 @@
     }
 
     function styleVars(style) {
+        // Structured map (property => value), not a CSS string: the canvas
+        // re-validates both sides of the contract before applying anything.
         var map = {
             color: '--czw-el-color', bg: '--czw-el-bg', fs: '--czw-el-fs', lh: '--czw-el-lh',
             ls: '--czw-el-ls', fw: '--czw-el-fw', ta: '--czw-el-ta', tt: '--czw-el-tt',
             gap: '--czw-el-gap', max: '--czw-el-max', min_h: '--czw-el-min-h',
             radius: '--czw-el-radius', opacity: '--czw-el-opacity'
         };
-        var out = '';
+        var out = {};
         Object.keys(map).forEach(function (key) {
-            if (style[key]) { out += map[key] + ':' + style[key] + ';'; }
+            if (style[key]) { out[map[key]] = String(style[key]); }
         });
         ['pad', 'mar'].forEach(function (key) {
             var box = style[key];
             if (!Array.isArray(box) || box.length !== 4) { return; }
             var prefix = key === 'pad' ? '--czw-el-pad' : '--czw-el-mar';
             ['t', 'r', 'b', 'l'].forEach(function (side, i) {
-                if (box[i]) { out += prefix + '-' + side + ':' + box[i] + ';'; }
+                if (box[i]) { out[prefix + '-' + side] = String(box[i]); }
             });
         });
         var hover = style.hover || {};
         ['color', 'bg', 'lift', 'scale'].forEach(function (key) {
-            if (hover[key]) { out += '--czw-el-hover-' + key + ':' + hover[key] + ';'; }
+            if (hover[key]) { out['--czw-el-hover-' + key] = String(hover[key]); }
         });
         return out;
     }
@@ -572,7 +583,7 @@
             }
         });
         if (style.bg) { classes.push('czw-el-bg'); }
-        return classes.join(' ');
+        return classes;
     }
 
     function styleTargetKind(target) {
@@ -875,7 +886,50 @@
         return wrap;
     }
 
+    // The same upload / media-library affordances for any string field of any
+    // object (a section's background image, for example).
+    function imagePickerField(target, key) {
+        var holder = { value: target[key] || '' };
+        var wrap = document.createElement('div');
+        wrap.className = 'cza-row';
+        wrap.appendChild(textInput(holder.value, function (v) {
+            target[key] = v;
+            holder.value = v;
+            markDirty();
+            coalescedHistory('image:' + key);
+            scheduleReload();
+        }));
+
+        var upload = document.createElement('input');
+        upload.type = 'file'; upload.accept = 'image/png,image/jpeg,image/webp';
+        upload.addEventListener('change', function () {
+            if (!upload.files || !upload.files[0]) { return; }
+            var body = new FormData(); body.append('image', upload.files[0]);
+            fetch(uploadUrl, { method: 'POST', body: body, headers: { 'X-CSRF-TOKEN': csrf, 'Accept': 'application/json' }, credentials: 'same-origin' })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                .then(function (res) {
+                    if (!res.ok || !res.data.src) { showError((res.data && res.data.message) || 'Upload failed.'); return; }
+                    mutate(function () { target[key] = res.data.src; });
+                })
+                .catch(function () { showError('Upload failed.'); });
+        });
+        wrap.appendChild(upload);
+
+        var library = document.createElement('button');
+        library.type = 'button';
+        library.className = 'cza-btn cza-btn--ghost cza-btn--sm';
+        library.textContent = 'Media';
+        library.addEventListener('click', function () {
+            openMediaPicker(function (src) { mutate(function () { target[key] = src; }); });
+        });
+        wrap.appendChild(library);
+        return wrap;
+    }
+
     // Media library modal: lists uploaded images from the media endpoint.
+    // The three outcomes are distinct and all visible: a loading state, an
+    // explicit "empty" state, a populated grid, and an error state when the
+    // request fails (no stuck "Loading…" anymore).
     function openMediaPicker(onPick) {
         var mediaUrl = root.getAttribute('data-media-url') || '';
         var backdrop = document.createElement('div');
@@ -884,35 +938,54 @@
         dialog.className = 'cza-modal__dialog';
         var head = document.createElement('div');
         head.className = 'cza-modal__head';
-        head.innerHTML = '<strong>Media library</strong>';
+        var headTitle = document.createElement('strong');
+        headTitle.textContent = 'Media library';
+        head.appendChild(headTitle);
         var close = document.createElement('button');
         close.type = 'button'; close.className = 'cza-inspector-close'; close.textContent = '✕'; close.title = 'Close';
         head.appendChild(close);
         var body = document.createElement('div');
         body.className = 'cza-modal__body';
-        body.innerHTML = '<p class="cza-hint">Loading…</p>';
+        var hint = document.createElement('p');
+        hint.className = 'cza-hint';
+        hint.textContent = 'Loading…';
+        body.appendChild(hint);
         var grid = document.createElement('div');
         grid.className = 'cza-media';
+        grid.hidden = true;
         body.appendChild(grid);
         dialog.appendChild(head);
         dialog.appendChild(body);
         backdrop.appendChild(dialog);
         document.body.appendChild(backdrop);
 
+        function setBody(message, showGrid) {
+            hint.textContent = message || '';
+            hint.hidden = !message;
+            grid.hidden = !showGrid;
+        }
+
         function dismiss() { backdrop.remove(); }
         close.addEventListener('click', dismiss);
         backdrop.addEventListener('click', function (e) { if (e.target === backdrop) { dismiss(); } });
 
         fetch(mediaUrl, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
-            .then(function (r) { return r.json(); })
+            .then(function (r) {
+                if (!r.ok) { throw new Error('HTTP ' + r.status); }
+                return r.json();
+            })
             .then(function (data) {
-                body.querySelector('.cza-hint').remove();
-                var items = (data && data.items) || [];
+                if (!backdrop.isConnected) { return; } // closed meanwhile
+                var items = (data && Array.isArray(data.items)) ? data.items : null;
+                if (items === null) { throw new Error('bad payload'); }
                 if (!items.length) {
-                    body.innerHTML = '<p class="cza-hint">No images uploaded yet. Upload one from an image widget first.</p>';
+                    setBody('No images uploaded yet. Upload one from an image field first.', false);
                     return;
                 }
+                setBody('', true);
                 items.forEach(function (item) {
+                    var cell = document.createElement('div');
+                    cell.className = 'cza-media__cell';
                     var btn = document.createElement('button');
                     btn.type = 'button';
                     btn.className = 'cza-media__item';
@@ -923,10 +996,40 @@
                     name.textContent = item.name.length > 22 ? item.name.slice(0, 19) + '…' : item.name;
                     btn.appendChild(img); btn.appendChild(name);
                     btn.addEventListener('click', function () { onPick(item.src); dismiss(); });
-                    grid.appendChild(btn);
+                    var del = document.createElement('button');
+                    del.type = 'button';
+                    del.className = 'cza-media__del';
+                    del.title = 'Delete this image';
+                    del.textContent = '🗑';
+                    del.addEventListener('click', function (e) {
+                        e.stopPropagation();
+                        confirmDeleteMedia(item, cell, function () { cell.remove(); });
+                    });
+                    cell.appendChild(btn);
+                    cell.appendChild(del);
+                    grid.appendChild(cell);
                 });
             })
-            .catch(function () { body.innerHTML = '<p class="cza-hint">Could not load the media library.</p>'; });
+            .catch(function () {
+                if (!backdrop.isConnected) { return; }
+                setBody('Could not load the media library. Check the admin session and retry.', false);
+            });
+    }
+
+    // Deleting a media file is reference-checked server-side (the endpoint
+    // refuses when the current page uses it); the client just surfaces the
+    // answer.
+    function confirmDeleteMedia(item, cell, onDeleted) {
+        var deleteUrl = (root.getAttribute('data-media-delete-url') || '').replace('__NAME__', encodeURIComponent(item.name));
+        if (!window.confirm('Delete “' + item.name + '” from the media library?')) { return; }
+        postJson(deleteUrl, {}).then(function (res) {
+            if (res.ok && res.data.success) {
+                onDeleted();
+                toast('Image deleted.');
+            } else {
+                toast((res.data && res.data.message) || 'Could not delete that image.', 'error');
+            }
+        }).catch(function () { toast('Could not delete that image.', 'error'); });
     }
 
     // Fields come from the server registry (Widgets.php): one definition
@@ -1003,6 +1106,25 @@
             inspectorFields.appendChild(field('Background', selectInput(section.background, [
                 ['default', 'Default'], ['tinted', 'Tinted'], ['dark', 'Dark'], ['primary', 'Primary'],
             ], function (v) { mutate(function () { section.background = v; }); })));
+            inspectorFields.appendChild(field('Background image', imagePickerField(section, 'bg_image')));
+            inspectorFields.appendChild(field('Image fit', selectInput(section.bg_fit || 'cover', [
+                ['cover', 'Cover'], ['contain', 'Contain'],
+            ], function (v) { mutate(function () { section.bg_fit = v; }); })));
+            inspectorFields.appendChild(field('Image overlay', selectInput(section.overlay || 'none', [
+                ['none', 'None'], ['light', 'Light'], ['medium', 'Medium'], ['dark', 'Dark'],
+            ], function (v) { mutate(function () { section.overlay = v; }); })));
+            inspectorFields.appendChild(field('Show on devices', selectInput(section.visibility || 'all', [
+                ['all', 'All devices'], ['desktop', 'Desktop only'], ['tablet', 'Tablet only'], ['mobile', 'Mobile only'],
+            ], function (v) { mutate(function () { section.visibility = v; }); })));
+            var overlapCheck = document.createElement('label');
+            overlapCheck.className = 'cza-check';
+            var overlapBox = document.createElement('input');
+            overlapBox.type = 'checkbox';
+            overlapBox.checked = !!section.overlap;
+            overlapBox.addEventListener('change', function () { mutate(function () { section.overlap = overlapBox.checked; }); });
+            overlapCheck.appendChild(overlapBox);
+            overlapCheck.appendChild(document.createTextNode(' Pull the next section up (overlap)'));
+            inspectorFields.appendChild(overlapCheck);
             inspectorFields.appendChild(field('Anchor id', textInput(section.anchor, function (v) { section.anchor = v; })));
             inspectorFields.appendChild(field('CSS class', textInput(section.class, function (v) { section.class = v; })));
             return;
@@ -1012,7 +1134,12 @@
             var loc = findColumnLocation(selected.sectionId, selected.columnId);
             if (!loc) { inspector.hidden = true; return; }
             inspectorTitle.textContent = 'Column ' + (loc.c + 1);
-            inspectorHint.textContent = 'Drag the handle on the canvas to resize, or set the 12-column span below.';
+            inspectorHint.textContent = inspectorTab === 'style' ? 'Optional column-level overrides.' : 'Drag the handle on the canvas to resize, or set the 12-column span below.';
+            if (inspectorTab === 'style') {
+                if (!loc.column.style || typeof loc.column.style !== 'object' || Array.isArray(loc.column.style)) { loc.column.style = {}; }
+                inspectorFields.appendChild(advancedPanel(loc.column));
+                return;
+            }
             var spanInput = document.createElement('input');
             spanInput.type = 'range'; spanInput.min = '1'; spanInput.max = '12'; spanInput.value = String(loc.column.width || 12);
             var spanVal = document.createElement('span');
@@ -1042,10 +1169,34 @@
                 return;
             }
             widgetFields(wl.widget);
+            // Widget-level identity: anchor for deep links, classes for
+            // custom CSS, and a device restriction.
+            inspectorFields.appendChild(field('Anchor id', textInput(wl.widget.anchor || '', function (v) { wl.widget.anchor = v; })));
+            inspectorFields.appendChild(field('CSS class', textInput(wl.widget.class || '', function (v) { wl.widget.class = v; })));
+            inspectorFields.appendChild(field('Show on devices', selectInput(wl.widget.visibility || 'all', [
+                ['all', 'All devices'], ['desktop', 'Desktop only'], ['tablet', 'Tablet only'], ['mobile', 'Mobile only'],
+            ], function (v) { mutate(function () { wl.widget.visibility = v; }); })));
         }
     }
 
     /* ── canvas messaging ─────────────────────────────────────────────── */
+
+    // After every canvas reload the iframe loses the parent-side state
+    // (device width, preview mode, current selection). The canvas announces
+    // readiness; this re-sends everything so a reload never flashes the
+    // desktop-width, edit-mode default state.
+    function resendCanvasState() {
+        postToCanvas({ type: 'device', device: currentDevice });
+        postToCanvas({ type: 'preview', on: previewMode });
+        if (canvasWrap) { canvasWrap.setAttribute('data-device', currentDevice); }
+        if (selected) {
+            postToCanvas({
+                type: 'select',
+                kind: selected.kind,
+                id: selected.widgetId || selected.columnId || selected.sectionId || ''
+            });
+        }
+    }
 
     function postToCanvas(message) {
         message.__czParent = true;
@@ -1204,47 +1355,64 @@
 
     window.addEventListener('message', function (event) {
         if (event.origin !== window.location.origin) { return; }
+        // Only the canvas iframe may talk to the builder.
+        if (!canvasFrame || event.source !== canvasFrame.contentWindow) { return; }
         var data = event.data || {};
-        if (data.__czCanvas !== true) { return; }
+        if (data.__czCanvas !== true || typeof data.type !== 'string') { return; }
+
+        // Inbound canvas payloads are validated before they touch the
+        // document: ids and kinds must be plain identifier-ish strings.
+        function saneId(value) {
+            return typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+        }
 
         switch (data.type) {
             case 'ready':
                 canvasReady = true;
+                // The (re)loaded canvas starts from the server-rendered
+                // defaults; re-apply everything the parent decided.
+                resendCanvasState();
                 break;
             case 'select':
-                if (data.kind === 'section') {
+                if (data.kind === 'section' && saneId(data.id)) {
                     selected = { kind: 'section', sectionId: data.id };
-                } else if (data.kind === 'column') {
+                } else if (data.kind === 'column' && saneId(data.id) && saneId(data.sectionId)) {
                     selected = { kind: 'column', sectionId: data.sectionId, columnId: data.id };
-                } else if (data.kind === 'widget') {
+                } else if (data.kind === 'widget' && saneId(data.id)) {
                     var wl = findWidgetLocation(data.id);
                     selected = {
                         kind: 'widget',
-                        sectionId: data.sectionId || (wl ? wl.section.id : ''),
-                        columnId: data.columnId || (wl ? wl.section.id + '-c' + wl.c : ''),
+                        sectionId: saneId(data.sectionId) ? data.sectionId : (wl ? wl.section.id : ''),
+                        columnId: saneId(data.columnId) ? data.columnId : (wl ? wl.section.id + '-c' + wl.c : ''),
                         widgetId: data.id
                     };
-                }
+                } else { break; }
                 renderOutline();
                 renderInspector();
                 break;
             case 'inline-edit':
-                applyInlineEdit(data.widgetId, data.path, data.value);
+                if (saneId(data.widgetId) && typeof data.path === 'string' && data.path.length <= 40 && typeof data.value === 'string' && data.value.length <= 4000) {
+                    applyInlineEdit(data.widgetId, data.path, data.value);
+                }
                 break;
             case 'widget-duplicate':
-                duplicateWidget(data.widgetId);
+                if (saneId(data.widgetId)) { duplicateWidget(data.widgetId); }
                 break;
             case 'widget-delete':
-                deleteWidget(data.widgetId);
+                if (saneId(data.widgetId)) { deleteWidget(data.widgetId); }
                 break;
             case 'widget-drop':
-                moveWidget(data.from, data.to);
+                if (data.from && data.to) { moveWidget(data.from, data.to); }
                 break;
             case 'palette-drop':
-                addPaletteWidget(data.widgetType, data.to);
+                if (typeof data.widgetType === 'string' && WIDGET_LABELS[data.widgetType] && data.to) {
+                    addPaletteWidget(data.widgetType, data.to);
+                }
                 break;
             case 'palette-drop-new-section':
-                addPaletteWidgetNewSection(data.widgetType);
+                if (typeof data.widgetType === 'string' && WIDGET_LABELS[data.widgetType]) {
+                    addPaletteWidgetNewSection(data.widgetType);
+                }
                 break;
             case 'widget-drop-new-section':
                 if (data.from && data.from.widgetId) {
@@ -1262,7 +1430,7 @@
                 break;
             case 'section-move':
                 var f = findSection(data.sectionId);
-                if (!f) { break; }
+                if (!f || (data.direction !== 'up' && data.direction !== 'down')) { break; }
                 var swapWith = data.direction === 'up' ? f.index - 1 : f.index + 1;
                 if (swapWith < 0 || swapWith >= doc.sections.length) { break; }
                 mutate(function () {
@@ -1272,16 +1440,16 @@
                 });
                 break;
             case 'section-duplicate':
-                duplicateSection(data.sectionId);
+                if (saneId(data.sectionId)) { duplicateSection(data.sectionId); }
                 break;
             case 'section-delete':
-                deleteSection(data.sectionId);
+                if (saneId(data.sectionId)) { deleteSection(data.sectionId); }
                 break;
             case 'section-drop':
-                moveSection(data.fromId, data.toId, data.before);
+                if (saneId(data.fromId) && saneId(data.toId)) { moveSection(data.fromId, data.toId, data.before); }
                 break;
             case 'column-resize':
-                resizeColumn(data.sectionId, data.spans);
+                if (saneId(data.sectionId) && Array.isArray(data.spans)) { resizeColumn(data.sectionId, data.spans); }
                 break;
             case 'add-section':
                 mutate(function () {
@@ -1404,27 +1572,51 @@
         button.addEventListener('click', function () { insertSectionPreset(button.getAttribute('data-cz-section-preset')); });
     });
 
-    // Full-page templates replace the whole document (with confirmation).
-    function insertPageTemplate(key) {
+    // Full-page templates: Append adds their sections to the end of the
+    // current page; Replace swaps the whole document (with confirmation and
+    // an exact undo). Both regenerate every id so nothing collides.
+    function freshenIds(document_) {
+        document_.sections.forEach(function (section) {
+            section.id = uid('sec');
+            (section.columns || []).forEach(function (col) {
+                (col.widgets || []).forEach(function (widget) { widget.id = uid('w'); });
+            });
+        });
+        return document_;
+    }
+
+    function appendPageTemplate(key) {
+        var template = pageTemplates[key];
+        if (!template || !template.document) { return; }
+        mutate(function () {
+            var copy = freshenIds(JSON.parse(JSON.stringify(template.document)));
+            doc.sections = doc.sections.concat(copy.sections);
+            selected = null;
+        });
+        toast(template.label + ' sections appended.');
+    }
+
+    function replacePageTemplate(key) {
         var template = pageTemplates[key];
         if (!template || !template.document) { return; }
         var hasContent = doc.sections && doc.sections.length > 0;
         if (hasContent && !window.confirm('Replace the current homepage with “' + template.label + '”? You can undo this.')) { return; }
         mutate(function () {
-            var copy = JSON.parse(JSON.stringify(template.document));
-            copy.sections.forEach(function (section) {
-                section.id = uid('sec');
-                (section.columns || []).forEach(function (col) {
-                    (col.widgets || []).forEach(function (widget) { widget.id = uid('w'); });
-                });
-            });
+            var copy = freshenIds(JSON.parse(JSON.stringify(template.document)));
             doc.sections = copy.sections;
             selected = null;
         });
         toast(template.label + ' template loaded.');
     }
+
     root.querySelectorAll('[data-cz-page-template]').forEach(function (button) {
-        button.addEventListener('click', function () { insertPageTemplate(button.getAttribute('data-cz-page-template')); });
+        button.addEventListener('click', function () { replacePageTemplate(button.getAttribute('data-cz-page-template')); });
+    });
+    root.querySelectorAll('[data-cz-page-template-append]').forEach(function (button) {
+        button.addEventListener('click', function (e) {
+            e.stopPropagation();
+            appendPageTemplate(button.getAttribute('data-cz-page-template-append'));
+        });
     });
 
     // History popover: saved-page snapshots from the revisions endpoint.
@@ -1485,10 +1677,25 @@
     }
 
     var saveBtn = root.querySelector('[data-cz-save]');
+    var saveInFlight = false;
+    // A save snapshot marker: which document the in-flight save carries.
+    // A late response from an older save must never clobber a document the
+    // admin edited while the request was in the air (or a second save they
+    // fired meanwhile) — that was the "canvas reverts my edit" race.
+    var saveSeq = 0;
     function saveDocument() {
-        if (!saveBtn) { return; }
+        if (!saveBtn || saveInFlight) { return; }
+        saveInFlight = true;
+        saveBtn.disabled = true;
+        var seq = ++saveSeq;
+        var sentJson = snapshot();
         showError(''); setStatus('Saving…');
         postJson(saveUrl, { document: doc }).then(function (res) {
+            saveInFlight = false;
+            saveBtn.disabled = false;
+            // A stale response (a newer save was fired meanwhile): its
+            // "success" flash would lie and its document would revert edits.
+            if (seq !== saveSeq) { return; }
             if (!res.ok) {
                 var msg = 'Could not save homepage.';
                 if (res.data && res.data.message) { msg = res.data.message; }
@@ -1499,7 +1706,11 @@
                 showError(msg); setStatus('Save failed.'); toast(msg, 'error');
                 return;
             }
-            if (res.data.document) { doc = res.data.document; }
+            // Only adopt the server's sanitised document when the local one
+            // has not changed since the save was sent.
+            if (res.data.document && snapshot() === sentJson) {
+                doc = res.data.document;
+            }
             savedJson = snapshot();
             var banner = root.querySelector('[data-cz-seed-banner]');
             if (banner) { banner.remove(); }
@@ -1507,7 +1718,12 @@
             markDirty();
             renderAll();
             toast('Homepage saved.');
-        }).catch(function () { showError('Could not save homepage.'); setStatus('Save failed.'); toast('Could not save homepage.', 'error'); });
+        }).catch(function () {
+            saveInFlight = false;
+            saveBtn.disabled = false;
+            if (seq !== saveSeq) { return; }
+            showError('Could not save homepage.'); setStatus('Save failed.'); toast('Could not save homepage.', 'error');
+        });
     }
     if (saveBtn) { saveBtn.addEventListener('click', saveDocument); }
 
@@ -1588,6 +1804,8 @@
 
     var deviceButtons = root.querySelectorAll('[data-cz-device-toggle] [data-cz-device]');
     function setDevice(device) {
+        if (device !== 'desktop' && device !== 'tablet' && device !== 'mobile') { return; }
+        currentDevice = device;
         deviceButtons.forEach(function (b) { b.classList.toggle('is-active', b.getAttribute('data-cz-device') === device); });
         if (canvasWrap) { canvasWrap.setAttribute('data-device', device); }
         postToCanvas({ type: 'device', device: device });
