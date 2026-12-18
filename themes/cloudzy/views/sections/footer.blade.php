@@ -146,48 +146,54 @@
             @if($show('show_domains'))
             <div>
                 <div class="footer__col-title">{{ __('sections.footer.col_domains') }}</div>
-                <a href="{{ url('/client/domain-search') }}" class="footer__link">{{ __('sections.footer.domain_search') }}</a>
-                <a href="{{ url('/client/domain-search') }}" class="footer__link">{{ __('sections.footer.domain_transfer') }}</a>
-                <a href="{{ url('/client/domain-search') }}" class="footer__link">{{ __('sections.footer.whois_lookup') }}</a>
+                <div class="footer__links">
+                    <a href="{{ url('/client/domain-search') }}" class="footer__link">{{ __('sections.footer.domain_search') }}</a>
+                    <a href="{{ url('/client/domain-search') }}" class="footer__link">{{ __('sections.footer.domain_transfer') }}</a>
+                    <a href="{{ url('/client/domain-search') }}" class="footer__link">{{ __('sections.footer.whois_lookup') }}</a>
+                </div>
             </div>
             @endif
 
             @if($show('show_hosting'))
             <div>
                 <div class="footer__col-title">{{ __('sections.footer.col_hosting') }}</div>
-                @if($czCatalogActive)
-                    @forelse($czHostingLinks as $link)
-                        <a href="{{ $link['url'] }}" class="footer__link">{{ $link['name'] }}</a>
-                    @empty
-                        <a href="{{ url('/client/store') }}" class="footer__link">View all products</a>
-                    @endforelse
-                @else
-                    {{-- Addon absent: the exact core fallback links. --}}
-                    <a href="{{ url('/client/store') }}" class="footer__link">{{ __('sections.footer.shared_hosting') }}</a>
-                    <a href="{{ url('/client/store') }}" class="footer__link">{{ __('sections.footer.wordpress_hosting') }}</a>
-                    <a href="{{ url('/client/store') }}" class="footer__link">{{ __('sections.footer.business_hosting') }}</a>
-                    <a href="{{ url('/client/store') }}" class="footer__link">{{ __('sections.footer.reseller_hosting') }}</a>
-                    <a href="{{ url('/client/store') }}" class="footer__link">{{ __('sections.footer.vps_server') }}</a>
-                @endif
-                @if(\Illuminate\Support\Facades\Route::has('pages.mail-setup'))
-                    <a href="{{ route('pages.mail-setup') }}" class="footer__link">{{ __('sections.footer.mail_setup') }}</a>
-                @endif
+                <div class="footer__links">
+                    @if($czCatalogActive)
+                        @forelse($czHostingLinks as $link)
+                            <a href="{{ $link['url'] }}" class="footer__link">{{ $link['name'] }}</a>
+                        @empty
+                            <a href="{{ url('/client/store') }}" class="footer__link">View all products</a>
+                        @endforelse
+                    @else
+                        {{-- Addon absent: the exact core fallback links. --}}
+                        <a href="{{ url('/client/store') }}" class="footer__link">{{ __('sections.footer.shared_hosting') }}</a>
+                        <a href="{{ url('/client/store') }}" class="footer__link">{{ __('sections.footer.wordpress_hosting') }}</a>
+                        <a href="{{ url('/client/store') }}" class="footer__link">{{ __('sections.footer.business_hosting') }}</a>
+                        <a href="{{ url('/client/store') }}" class="footer__link">{{ __('sections.footer.reseller_hosting') }}</a>
+                        <a href="{{ url('/client/store') }}" class="footer__link">{{ __('sections.footer.vps_server') }}</a>
+                    @endif
+                    @if(\Illuminate\Support\Facades\Route::has('pages.mail-setup'))
+                        <a href="{{ route('pages.mail-setup') }}" class="footer__link">{{ __('sections.footer.mail_setup') }}</a>
+                    @endif
+                </div>
             </div>
             @endif
 
             @if($show('show_support'))
             <div>
                 <div class="footer__col-title">{{ __('sections.footer.col_support') }}</div>
-                @if(kb_enabled())
-                <a href="{{ url('/client/knowledgebase') }}" class="footer__link">{{ __('sections.footer.knowledge_base') }}</a>
-                @endif
-                <a href="{{ url('/client/announcements') }}" class="footer__link">{{ __('sections.footer.announcements') }}</a>
-                <a href="{{ url('/client/contact') }}" class="footer__link">{{ __('sections.footer.contact_us') }}</a>
-                <a href="{{ $bUrl }}" class="footer__link">{{ $websiteLabel }}</a>
-                <a href="{{ $bUrl }}/blog" class="footer__link">{{ __('sections.footer.blog') }}</a>
-                @if($show('show_github') && ! branding_removed())
-                <a href="https://github.com/Panelica/pnlcs" class="footer__link" target="_blank" rel="noopener"><i class="ri-github-fill"></i> GitHub</a>
-                @endif
+                <div class="footer__links">
+                    @if(kb_enabled())
+                    <a href="{{ url('/client/knowledgebase') }}" class="footer__link">{{ __('sections.footer.knowledge_base') }}</a>
+                    @endif
+                    <a href="{{ url('/client/announcements') }}" class="footer__link">{{ __('sections.footer.announcements') }}</a>
+                    <a href="{{ url('/client/contact') }}" class="footer__link">{{ __('sections.footer.contact_us') }}</a>
+                    <a href="{{ $bUrl }}" class="footer__link">{{ $websiteLabel }}</a>
+                    <a href="{{ $bUrl }}/blog" class="footer__link">{{ __('sections.footer.blog') }}</a>
+                    @if($show('show_github') && ! branding_removed())
+                    <a href="https://github.com/Panelica/pnlcs" class="footer__link" target="_blank" rel="noopener"><i class="ri-github-fill"></i> GitHub</a>
+                    @endif
+                </div>
             </div>
             @endif
         </div>

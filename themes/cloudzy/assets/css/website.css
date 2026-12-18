@@ -912,8 +912,8 @@ ul, ol { list-style: none; }
 }
 .footer__grid {
     display: grid;
-    grid-template-columns: 2fr repeat(auto-fit, minmax(150px, 1fr));
-    gap: 28px;
+    grid-template-columns: minmax(240px, 1.5fr) repeat(3, minmax(0, 1.1fr));
+    gap: 24px 32px;
 }
 .footer__brand { color: var(--czw-heading); font-weight: 800; font-size: 16px; text-decoration: none; }
 .footer__brand-dot { color: var(--czw-primary); }
@@ -929,6 +929,7 @@ ul, ol { list-style: none; }
 }
 .footer__link { display: block; padding: 4px 0; color: var(--czw-muted); text-decoration: none; }
 .footer__link:hover { color: var(--czw-primary); }
+.footer__links { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 2px 16px; }
 .footer__payments { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .footer__payment-icon {
     padding: 4px 9px;
@@ -1175,13 +1176,17 @@ ul, ol { list-style: none; }
     .main-nav__hamburger { display: inline-flex; }
     .main-nav__right .main-nav__login, .main-nav__right .dark-toggle { display: none; }
     .hero__inner { grid-template-columns: 1fr; }
-    .footer__grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+    .footer__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .footer__grid > :first-child { grid-column: 1 / -1; }
+    .footer__links { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
 }
 
 @media (max-width: 640px) {
     .top-bar__left { display: none; }
     .container { padding: 0 16px; }
     .czw-section, .hosting-plans, .vps, .testimonials, .faq { padding: 44px 0; }
+    .footer__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .footer__links { grid-template-columns: 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {

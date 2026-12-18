@@ -26,6 +26,14 @@ test('hero globe boots from heroCanvas and animates with Three.js', () => {
     assert.match(heroGlobeSource, /renderer\.render\(scene, camera\)/);
 });
 
+test('footer link groups sit in a row instead of collapsing into one column', () => {
+    assert.match(websiteCssSource, /\.footer__grid\s*\{[^}]*grid-template-columns:\s*minmax\(240px,\s*1\.5fr\)\s+repeat\(3,\s*minmax\(0,\s*1\.1fr\)\)/);
+    assert.doesNotMatch(websiteCssSource, /\.footer__grid\s*\{[^}]*repeat\(auto-fit/);
+    assert.match(websiteCssSource, /\.footer__links\s*\{\s*display:\s*grid;/);
+    const footerSource = fs.readFileSync(path.join(themeRoot, 'views', 'sections', 'footer.blade.php'), 'utf8');
+    assert.equal((footerSource.match(/class="footer__links"/g) || []).length, 3);
+});
+
 test('Cloudzy FAQ keeps its plus/minus toggle and hides the core chevron', () => {
     assert.match(faqViewSource, /aria-expanded="false" aria-controls=/);
     assert.doesNotMatch(faqViewSource, /ri-arrow-down-s-line|x-data=|x-show=/);
