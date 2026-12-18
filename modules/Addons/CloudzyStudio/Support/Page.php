@@ -434,21 +434,70 @@ final class Page
 
     private static function sanitizeHtml(string $html): string
     {
+        $html = mb_substr($html, 0, 8000);
+        $clean = null;
+        if (class_exists(\Masterminds\HTML5::class)) {
+            try {
+                $parser = new \Masterminds\HTML5(['disable_html_ns' => true]);
+                $fragment = $parser->loadHTMLFragment($html);
+                $clean = self::sanitizeHtmlNodes($fragment->childNodes);
+            } catch (\Throwable) {
+                $clean = null;
+            }
+        }
+        if ($clean === null) {
+            $clean = self::sanitizeHtmlWithDom($html);
+        }
+        if ($clean === null) {
+            // Last resort without ext-dom: keep readable text, never raw markup.
+            $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $clean = htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
+        }
+
+        return mb_substr($clean, 0, 8000);
+    }
+
+    /** @param iterable<\DOMNode> $nodes */
+    private static function sanitizeHtmlNodes(iterable $nodes): string
+    {
+        $clean = '';
+        foreach ($nodes as $node) {
+            $clean .= self::sanitizeHtmlNode($node);
+        }
+
+        return $clean;
+    }
+
+    /**
+     * Native DOM fallback used when the optional HTML5 parser is absent or
+     * throws. It feeds the same allowlist walker, so the output contract is
+     * identical; null means even DOMDocument is unavailable.
+     */
+    private static function sanitizeHtmlWithDom(string $html): ?string
+    {
+        if (! class_exists(\DOMDocument::class)) {
+            return null;
+        }
         try {
-            if (! class_exists(\Masterminds\HTML5::class)) {
-                return '';
+            $document = new \DOMDocument('1.0', 'UTF-8');
+            $previous = libxml_use_internal_errors(true);
+            try {
+                $loaded = $document->loadHTML(
+                    '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>'.$html.'</body></html>',
+                    LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING
+                );
+            } finally {
+                libxml_clear_errors();
+                libxml_use_internal_errors($previous);
+            }
+            $body = $document->getElementsByTagName('body')->item(0);
+            if (! $loaded || ! $body instanceof \DOMElement) {
+                return null;
             }
 
-            $parser = new \Masterminds\HTML5(['disable_html_ns' => true]);
-            $fragment = $parser->loadHTMLFragment(mb_substr($html, 0, 8000));
-            $clean = '';
-            foreach ($fragment->childNodes as $child) {
-                $clean .= self::sanitizeHtmlNode($child);
-            }
-
-            return mb_substr($clean, 0, 8000);
+            return self::sanitizeHtmlNodes($body->childNodes);
         } catch (\Throwable) {
-            return '';
+            return null;
         }
     }
 

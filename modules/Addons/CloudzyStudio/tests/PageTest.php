@@ -136,6 +136,26 @@ class PageTest extends TestCase
         $this->assertStringNotContainsString('class=', $html);
     }
 
+    public function test_html_widget_dom_fallback_matches_the_allowlist_contract(): void
+    {
+        if (! class_exists(\DOMDocument::class)) {
+            $this->markTestSkipped('ext-dom is not installed.');
+        }
+        $method = new \ReflectionMethod(Page::class, 'sanitizeHtmlWithDom');
+        $method->setAccessible(true);
+        $html = $method->invoke(
+            null,
+            '<p onclick="alert(1)">Hi<script>evil()</script><a href="javascript:alert(1)">x</a> <a href="https://example.test">ok</a></p>'
+        );
+
+        $this->assertIsString($html);
+        $this->assertStringContainsString('<p>Hi', $html);
+        $this->assertStringContainsString('<a href="https://example.test">ok</a>', $html);
+        $this->assertStringNotContainsString('<script', $html);
+        $this->assertStringNotContainsString('onclick', $html);
+        $this->assertStringNotContainsString('javascript:', strtolower($html));
+    }
+
     public function test_html_widget_keeps_safe_legacy_formatting_and_links(): void
     {
         $clean = Page::sanitize([

@@ -80,7 +80,7 @@ final class Settings
         'navigation' => 'sidebar',   // sidebar | topbar
         'side' => 'left',            // left | right (sidebar layout)
         'mode' => 'full',            // full | rail | collapsed | dual (sidebar layout)
-        'rail' => true,              // sidebar can collapse to a rail (derived from mode; kept for back-compat)
+        'rail' => false,             // derived from mode (full = off); kept for back-compat
         'density' => 'comfortable',  // comfortable | compact
         'condensed' => false,        // tighter vertical rhythm
         'sticky' => true,            // sidebar stays in view while scrolling
@@ -1037,16 +1037,18 @@ final class Settings
                 }
             }
         }
-        if (array_key_exists('schema', $data['seo']) && $data['seo']['schema'] !== self::SCHEMA) {
-            return false;
-        }
-        if (isset($data['seo']['seo'])) {
-            if (! is_array($data['seo']['seo'])) {
+        if (array_key_exists('seo', $data)) {
+            if (array_key_exists('schema', $data['seo']) && $data['seo']['schema'] !== self::SCHEMA) {
                 return false;
             }
-            foreach ($data['seo']['seo'] as $fields) {
-                if (! is_array($fields)) {
+            if (array_key_exists('seo', $data['seo'])) {
+                if (! is_array($data['seo']['seo'])) {
                     return false;
+                }
+                foreach ($data['seo']['seo'] as $fields) {
+                    if (! is_array($fields)) {
+                        return false;
+                    }
                 }
             }
         }
@@ -1093,14 +1095,14 @@ final class Settings
                 }
                 self::writeJson(self::KEY_STYLES, ['schema' => self::SCHEMA, 'styles' => $clean]);
             }
-            if (($data['layout'] ?? []) !== []) {
-                self::saveLayout(array_replace(self::layout(), $data['layout']));
+            if (array_key_exists('layout', $data)) {
+                self::saveLayout($data['layout'] === [] ? [] : array_replace(self::layout(), $data['layout']));
             }
-            if (($data['branding'] ?? []) !== []) {
-                self::saveBranding(array_replace(self::branding(), $data['branding']));
+            if (array_key_exists('branding', $data)) {
+                self::saveBranding($data['branding'] === [] ? [] : array_replace(self::branding(), $data['branding']));
             }
-            $seo = $data['seo']['seo'] ?? null;
-            if (is_array($seo)) {
+            if (array_key_exists('seo', $data)) {
+                $seo = is_array($data['seo']['seo'] ?? null) ? $data['seo']['seo'] : [];
                 $cleanSeo = [];
                 foreach ($seo as $key => $fields) {
                     if (is_string($key) && Pages::find($key) !== null && is_array($fields)) {
@@ -1121,17 +1123,20 @@ final class Settings
             if (array_key_exists('section_library', $data)) {
                 self::writeJson(self::KEY_SECTION_LIBRARY, self::sanitizeSectionLibraryPayload($data['section_library']) ?? []);
             }
-            if (is_array($data['nav_promo'] ?? null)) {
-                $promo = $data['nav_promo']['nav_promo'] ?? $data['nav_promo'];
-                if ($promo !== []) {
+            if (array_key_exists('nav_promo', $data)) {
+                $rawPromo = $data['nav_promo'];
+                $promo = array_key_exists('nav_promo', $rawPromo) ? $rawPromo['nav_promo'] : array_diff_key($rawPromo, ['schema' => true]);
+                if (is_array($promo) && $promo !== []) {
                     self::saveNavPromo($promo);
+                } else {
+                    // An empty export section means the shipped defaults, not a hidden card.
+                    self::deleteJson(self::KEY_NAV_PROMO);
                 }
             }
-            if (is_array($data['footer'] ?? null)) {
-                $footer = $data['footer']['footer'] ?? $data['footer'];
-                if ($footer !== []) {
-                    self::saveFooter($footer);
-                }
+            if (array_key_exists('footer', $data)) {
+                $rawFooter = $data['footer'];
+                $footer = array_key_exists('footer', $rawFooter) ? $rawFooter['footer'] : $rawFooter;
+                self::saveFooter(is_array($footer) ? $footer : []);
             }
         });
         ThemeService::clearCache();
@@ -1427,7 +1432,7 @@ final class Settings
             ],
         ];
 
-        // Layout: dual dies; the old "collapsed" mode becomes the rail.
+        // Layout: legacy rail collapse maps to the collapsible rail mode.
         $layout = ['schema' => self::SCHEMA] + self::LAYOUT_DEFAULTS;
         $layout['navigation'] = 'sidebar';
         $layout['density'] = ($legacyLayout['density'] ?? null) === 'compact' ? 'compact' : 'comfortable';
@@ -1437,6 +1442,7 @@ final class Settings
         $layout['footer'] = ($legacyLayout['footer'] ?? null) === 'minimal' ? 'minimal' : 'standard';
         $layout['boxed'] = ($legacyLayout['content_width'] ?? null) === 'boxed';
         $layout['condensed'] = ($legacyLayout['header'] ?? null) === 'minimal';
+        $layout['mode'] = 'rail';
         $layout['rail'] = true; // rail collapse is always available
 
         // Branding: same four fields survive, context extras are dropped.

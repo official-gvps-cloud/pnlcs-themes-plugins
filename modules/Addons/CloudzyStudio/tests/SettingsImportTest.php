@@ -23,6 +23,16 @@ final class SettingsImportTest extends TestCase
             'inputs' => Style::presetInputs('clearwater'),
         ];
         $this->assertFalse(Settings::isValidFullExport($styleOnly));
+
+        $legacy = $this->fullExport();
+        unset($legacy['seo']);
+        $this->assertTrue(Settings::isValidFullExport($legacy), 'Exports written before SEO settings existed remain valid.');
+
+        $seoOnly = $this->fullExport();
+        $seoOnly['seo'] = ['seo' => ['home' => ['title' => 'Home']]];
+        $this->assertTrue(Settings::isValidFullExport($seoOnly));
+        $seoOnly['seo']['seo'] = ['home' => 'not-an-array'];
+        $this->assertFalse(Settings::isValidFullExport($seoOnly));
     }
 
     public function test_full_export_rejects_unknown_kind_schema_excess_depth_and_size(): void

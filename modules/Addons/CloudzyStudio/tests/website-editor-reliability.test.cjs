@@ -71,10 +71,22 @@ function runMotion(elements, options = {}) {
     return { rootClasses, observerLog };
 }
 
+test('cancelled data-cz-confirm submit stops before field-mutating submit handlers', () => {
+    assert.match(
+        styleBuilderSource,
+        /!window\.confirm\(form\.getAttribute\('data-cz-confirm'\)\)\)\s*\{\s*event\.preventDefault\(\);\s*event\.stopPropagation\(\);/
+    );
+});
+
 test('live Style preview sanitizes tokens and accepts messages only from its parent', () => {
     assert.match(styleBuilderSource, /data-preview-tokens-url/);
     assert.match(styleControllerSource, /sanitizeDraftSchemes/);
     assert.match(stylePreviewSource, /event\.source !== window\.parent/);
+});
+
+test('style save accepts every stored decoration value including legacy swirl', () => {
+    assert.match(styleControllerSource, /'decoration' => \['required', 'string', 'in:'\.implode\(',', Decoration::VALUES\)\]/);
+    assert.match(styleToolbarSource, /\$selectedDecoration = \$decoration === 'swirl' \? 'contour' : \$decoration/);
 });
 
 test('revision preview uses a session draft and a read-only iframe modal', () => {

@@ -3,8 +3,8 @@
      website.css — every colour from the theme tokens, so the Style Builder
      drives the public site — plus the small behaviour scripts the old
      stylesheet carried (nav mobile menu, scrolled state, FAQ accordion). --}}
-<link rel="stylesheet" href="{{ ($activeThemeAssets ?? '').'/css/website.css' }}?v=1.2.5">
-<script src="{{ ($activeThemeAssets ?? '').'/js/website-motion.js' }}?v=1.2.5" defer></script>
+<link rel="stylesheet" href="{{ ($activeThemeAssets ?? '').'/css/website.css' }}?v=1.2.6">
+<script src="{{ ($activeThemeAssets ?? '').'/js/website-motion.js' }}?v=1.2.6" defer></script>
 <script>
 (function () {
     'use strict';
@@ -21,8 +21,12 @@
             var wasOpen = item.classList.contains('open');
             document.querySelectorAll('.faq__item.open').forEach(function (other) {
                 other.classList.remove('open');
+                var otherQuestion = other.querySelector('.faq__question');
+                if (otherQuestion) { otherQuestion.setAttribute('aria-expanded', 'false'); }
             });
-            item.classList.toggle('open', !wasOpen);
+            var isOpen = !wasOpen;
+            item.classList.toggle('open', isOpen);
+            question.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
         });
     });
 

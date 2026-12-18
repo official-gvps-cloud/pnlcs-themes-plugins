@@ -35,7 +35,7 @@ Two packages for the PNLCS back office and two for its front end, all drop-in: e
 |---|---|:---:|---|
 | **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.0.0 |
 | **SSL Nav Visibility addon** | `modules/Addons/SslNavVisibility/` | `modules/Addons/SslNavVisibility` | 1.0.0 |
-| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.4.1 |
+| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.4.2 |
 | **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.1.5 |
 | **Packaged installs** | `dist/*.zip` | - | per release |
 
@@ -154,8 +154,8 @@ Each release gets a NEW versioned archive - existing ones are never overwritten.
 |---|---|---|
 | Linode module | `dist/linode-server-module-<version>.zip` | the module build script, `Linode/` prefix |
 | SSL Nav Visibility | `dist/ssl-nav-visibility-addon-<version>.zip` | packaged manually, `SslNavVisibility/` folder |
-| Cloudzy theme | `dist/cloudzy-theme-<version>.zip` | `tools/package-cloudzy.ps1`, `cloudzy/` folder |
-| Cloudzy Studio | `dist/cloudzy-studio-<version>.zip` | `tools/package-cloudzy.ps1`, `CloudzyStudio/` folder |
+| Cloudzy theme | `dist/cloudzy-theme-<version>.zip` | `tools/package-cloudzy.sh` (bash) / `.ps1`, `cloudzy/` folder |
+| Cloudzy Studio | `dist/cloudzy-studio-<version>.zip` | `tools/package-cloudzy.sh` (bash) / `.ps1`, `CloudzyStudio/` folder |
 
 ## Verification and tests
 

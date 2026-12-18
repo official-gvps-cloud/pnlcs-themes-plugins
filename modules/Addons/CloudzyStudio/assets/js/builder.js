@@ -18,6 +18,7 @@
         if (form && form.matches && form.matches('form[data-cz-confirm]')
             && !window.confirm(form.getAttribute('data-cz-confirm'))) {
             event.preventDefault();
+            event.stopPropagation();
         }
     }, true);
 

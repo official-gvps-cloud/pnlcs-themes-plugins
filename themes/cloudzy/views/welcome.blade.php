@@ -41,7 +41,7 @@
     @endif
     @include('sections.styles')
     @if(!empty($activeThemeAssets))
-    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.2.5">
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.2.6">
     @endif
     {!! hook_output('ClientAreaHeadOutput', ['user' => auth()->user()]) !!}
     @include('partials.locale-alternates')
@@ -73,6 +73,14 @@
 
     <script defer src="https://cdn.jsdelivr.net/npm/@alpinejs/collapse@3.x.x/dist/cdn.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+
+    @if($czPage === null)
+    {{-- Three.js Globe Animation (mirrors core welcome; omitted by the theme override) --}}
+    <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+    @if(!empty($activeThemeAssets))
+    <script src="{{ $activeThemeAssets }}/js/hero-globe.js?v=1.2.6"></script>
+    @endif
+    @endif
 
     <script>
     function toggleDarkMode() {

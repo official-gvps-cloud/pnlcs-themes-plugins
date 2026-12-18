@@ -837,6 +837,9 @@ ul, ol { list-style: none; }
     gap: 10px;
     font-family: inherit;
 }
+/* PNLCS's FAQ button also prints a chevron icon. The Cloudzy theme owns the
+   plus/minus toggle below, so hide the core icon instead of showing both. */
+.faq__question > i { display: none !important; }
 .faq__question::after { content: "+"; color: var(--czw-primary); font-size: 18px; font-weight: 700; }
 .faq__item.open .faq__question::after { content: "−"; }
 .faq__answer { display: none; padding: 0 18px 16px; color: var(--czw-muted); font-size: 13.5px; }

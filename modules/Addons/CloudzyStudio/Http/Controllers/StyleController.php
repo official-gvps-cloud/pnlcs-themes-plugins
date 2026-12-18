@@ -67,7 +67,8 @@ class StyleController
             'inputs' => ['required', 'array'],
             'overrides' => ['nullable', 'array'],
             'layout' => ['required', 'array'],
-            'decoration' => ['required', 'string', 'in:'.implode(',', Decoration::CHOICES)],
+            // Accept every stored/importable value, including the legacy swirl alias.
+            'decoration' => ['required', 'string', 'in:'.implode(',', Decoration::VALUES)],
         ]);
 
         Settings::saveStyle(

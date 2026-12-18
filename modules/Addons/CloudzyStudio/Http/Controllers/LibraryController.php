@@ -16,6 +16,10 @@ use Modules\Addons\CloudzyStudio\Support\Takeover;
  */
 class LibraryController
 {
+    private const STAGED_IMPORT_TTL = 1200;
+
+    private const MAX_STAGED_IMPORTS = 3;
+
     public function index()
     {
         $page = Settings::page();
@@ -280,10 +284,15 @@ class LibraryController
         $name = trim($payload['name']);
         $library = $kind === 'page' ? Settings::pageLibrary() : Settings::sectionLibrary();
         if (array_key_exists($name, $library) && ! $confirmed) {
+            $token = $this->stageImport($kind, $payload);
+            if ($token === null) {
+                return back()->with('error', 'The imported item could not be staged for confirmation.');
+            }
+
             return response()->view('cloudzy-studio::admin.library-import-confirm', [
                 'kind' => $kind,
                 'name' => $name,
-                'token' => $this->stageImport($kind, $payload),
+                'token' => $token,
             ]);
         }
         try {
@@ -299,40 +308,172 @@ class LibraryController
         return redirect()->route('cloudzy.admin.library')->with('success', ucfirst($kind).' "'.$name.'" imported.');
     }
 
-    private function stageImport(string $kind, array $payload): string
+    /**
+     * Park a validated payload on disk for the confirm form. The session only
+     * carries token metadata: full exports can be up to 8 MiB, far too large
+     * for a session row.
+     */
+    private function stageImport(string $kind, array $payload): ?string
     {
-        $pending = session('cloudzy_studio.library_imports', []);
-        $pending = is_array($pending) ? $pending : [];
-        $cutoff = time() - 1200;
-        foreach ($pending as $key => $entry) {
-            if (! is_array($entry) || (int) ($entry['at'] ?? 0) < $cutoff) {
-                unset($pending[$key]);
-            }
-        }
+        $pending = $this->pruneStagedImports($this->stagedImports());
+        $this->pruneStagedImportDirectory();
         $token = bin2hex(random_bytes(12));
-        $pending[$token] = ['kind' => $kind, 'payload' => $payload, 'at' => time()];
-        if (count($pending) > 3) {
-            uasort($pending, static fn (array $a, array $b): int => ((int) ($b['at'] ?? 0)) <=> ((int) ($a['at'] ?? 0)));
-            $pending = array_slice($pending, 0, 3, true);
+        if (! $this->writeStagedImport($token, $payload)) {
+            session(['cloudzy_studio.library_imports' => $pending]);
+
+            return null;
+        }
+        $pending[$token] = ['kind' => $kind, 'at' => microtime(true)];
+        if (count($pending) > self::MAX_STAGED_IMPORTS) {
+            // Newest first; fractional timestamps keep rapid same-second
+            // stages ordered so the oldest confirmation is evicted.
+            uasort($pending, static fn (array $a, array $b): int => ((float) ($b['at'] ?? 0)) <=> ((float) ($a['at'] ?? 0)));
+            foreach (array_keys(array_slice($pending, self::MAX_STAGED_IMPORTS, null, true)) as $dropped) {
+                $this->deleteStagedImport((string) $dropped);
+            }
+            $pending = array_slice($pending, 0, self::MAX_STAGED_IMPORTS, true);
         }
         session(['cloudzy_studio.library_imports' => $pending]);
 
         return $token;
     }
 
+    /**
+     * Read and validate a staged import before consuming it, so a wrong-kind
+     * request cannot invalidate another pending confirmation.
+     */
     private function takeStagedImport(string $kind, string $token): ?array
     {
-        $pending = session('cloudzy_studio.library_imports', []);
-        $pending = is_array($pending) ? $pending : [];
+        if (! preg_match('/^[a-f0-9]{24}$/', $token)) {
+            return null;
+        }
+        $pending = $this->stagedImports();
         $entry = $pending[$token] ?? null;
+        if (! is_array($entry) || ($entry['kind'] ?? null) !== $kind) {
+            return null;
+        }
+        $expired = (float) ($entry['at'] ?? 0) < time() - self::STAGED_IMPORT_TTL;
+        $payload = $expired ? null : $this->readStagedImport($token);
+        if ($payload === null) {
+            unset($pending[$token]);
+            session(['cloudzy_studio.library_imports' => $pending]);
+            $this->deleteStagedImport($token);
+
+            return null;
+        }
         unset($pending[$token]);
         session(['cloudzy_studio.library_imports' => $pending]);
-        if (! is_array($entry) || ($entry['kind'] ?? null) !== $kind
-            || (int) ($entry['at'] ?? 0) < time() - 1200 || ! is_array($entry['payload'] ?? null)) {
+        $this->deleteStagedImport($token);
+
+        return $payload;
+    }
+
+    /** @return array<string, mixed> */
+    private function stagedImports(): array
+    {
+        $pending = session('cloudzy_studio.library_imports', []);
+
+        return is_array($pending) ? $pending : [];
+    }
+
+    /**
+     * @param  array<string, mixed>  $pending
+     * @return array<string, mixed>
+     */
+    private function pruneStagedImports(array $pending): array
+    {
+        $cutoff = time() - self::STAGED_IMPORT_TTL;
+        foreach ($pending as $token => $entry) {
+            if (! is_array($entry) || (float) ($entry['at'] ?? 0) < $cutoff) {
+                unset($pending[$token]);
+                $this->deleteStagedImport((string) $token);
+            }
+        }
+
+        return $pending;
+    }
+
+    private function pruneStagedImportDirectory(): void
+    {
+        $directory = storage_path('app/cloudzy-studio/imports');
+        if (! is_dir($directory)) {
+            return;
+        }
+        $cutoff = time() - self::STAGED_IMPORT_TTL;
+        foreach (glob($directory.DIRECTORY_SEPARATOR.'*.json') ?: [] as $file) {
+            if (is_file($file) && @filemtime($file) < $cutoff) {
+                @unlink($file);
+            }
+        }
+    }
+
+    private function stagedImportPath(string $token): ?string
+    {
+        if (! preg_match('/^[a-f0-9]{24}$/', $token)) {
             return null;
         }
 
-        return $entry['payload'];
+        return storage_path('app/cloudzy-studio/imports/'.$token.'.json');
+    }
+
+    private function writeStagedImport(string $token, array $payload): bool
+    {
+        $path = $this->stagedImportPath($token);
+        if ($path === null) {
+            return false;
+        }
+        $directory = dirname($path);
+        if (! is_dir($directory) && ! @mkdir($directory, 0700, true) && ! is_dir($directory)) {
+            return false;
+        }
+        try {
+            $json = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR, Settings::MAX_IMPORT_DEPTH);
+        } catch (\JsonException) {
+            return false;
+        }
+        if (strlen($json) > Settings::MAX_IMPORT_BYTES) {
+            return false;
+        }
+        $written = @file_put_contents($path, $json, LOCK_EX);
+        if ($written !== strlen($json)) {
+            @unlink($path);
+
+            return false;
+        }
+        @chmod($path, 0600);
+
+        return true;
+    }
+
+    private function readStagedImport(string $token): ?array
+    {
+        $path = $this->stagedImportPath($token);
+        if ($path === null || ! is_file($path)) {
+            return null;
+        }
+        $size = @filesize($path);
+        if (! is_int($size) || $size > Settings::MAX_IMPORT_BYTES) {
+            return null;
+        }
+        $json = @file_get_contents($path);
+        if (! is_string($json) || strlen($json) > Settings::MAX_IMPORT_BYTES) {
+            return null;
+        }
+        try {
+            $decoded = json_decode($json, true, Settings::MAX_IMPORT_DEPTH, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return null;
+        }
+
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    private function deleteStagedImport(string $token): void
+    {
+        $path = $this->stagedImportPath($token);
+        if ($path !== null && is_file($path)) {
+            @unlink($path);
+        }
     }
 
     private function downloadJson(array $payload, string $filename)
@@ -399,10 +540,15 @@ class LibraryController
             return back()->with('error', 'That file is not a valid full Cloudzy Studio configuration export.');
         }
         if ($this->fullImportHasCollisions($payload)) {
+            $token = $this->stageImport('full', $payload);
+            if ($token === null) {
+                return back()->with('error', 'The configuration import could not be staged for confirmation.');
+            }
+
             return response()->view('cloudzy-studio::admin.library-import-confirm', [
                 'kind' => 'full',
                 'name' => 'full configuration',
-                'token' => $this->stageImport('full', $payload),
+                'token' => $token,
             ]);
         }
         try {
