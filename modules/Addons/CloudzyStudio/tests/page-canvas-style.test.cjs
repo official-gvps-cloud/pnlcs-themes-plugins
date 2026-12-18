@@ -10,9 +10,10 @@ test('accepts structured allowlisted style values and classes', () => {
         vars: {
             '--czw-el-color': '#123abc',
             '--czw-el-fs': '24px',
+            '--czw-el-btn-fs': '20px',
             '--czw-el-hover-scale': '1.08'
         },
-        classes: ['czw-el-color', 'czw-el-shadow-sm']
+        classes: ['czw-el-color', 'czw-el-btn-fs', 'czw-el-shadow-sm']
     });
 
     assert.deepEqual(result, {
@@ -21,9 +22,10 @@ test('accepts structured allowlisted style values and classes', () => {
         vars: {
             '--czw-el-color': '#123abc',
             '--czw-el-fs': '24px',
+            '--czw-el-btn-fs': '20px',
             '--czw-el-hover-scale': '1.08'
         },
-        classes: ['czw-el-color', 'czw-el-shadow-sm']
+        classes: ['czw-el-color', 'czw-el-btn-fs', 'czw-el-shadow-sm']
     });
 });
 
@@ -35,6 +37,7 @@ test('drops injected properties, unsafe values, and unapproved classes', () => {
         vars: {
             '--czw-el-color': '#fff; background:url(https://evil.test)',
             '--background': 'url(https://evil.test)',
+            '--czw-el-btn-fs': '200px',
             '--czw-el-opacity': '2'
         },
         classes: ['czw-el-color', 'attacker-controlled']

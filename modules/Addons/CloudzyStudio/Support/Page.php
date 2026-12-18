@@ -546,6 +546,7 @@ final class Page
         // key => allowed unit => [min, max] (units differ in natural scale)
         $lengths = [
             'fs' => ['px' => [8, 96], 'rem' => [0.5, 6], 'em' => [0.5, 6]],
+            'btn_fs' => ['px' => [8, 40], 'rem' => [0.5, 2.5]],
             'lh' => ['' => [0.8, 3], 'em' => [0.8, 3]],
             'ls' => ['px' => [-2, 10], 'em' => [-0.2, 1]],
             'gap' => ['px' => [0, 96], 'rem' => [0, 6]],
@@ -695,6 +696,7 @@ final class Page
             'color' => '--czw-el-color',
             'bg' => '--czw-el-bg',
             'fs' => '--czw-el-fs',
+            'btn_fs' => '--czw-el-btn-fs',
             'lh' => '--czw-el-lh',
             'ls' => '--czw-el-ls',
             'fw' => '--czw-el-fw',
@@ -750,7 +752,7 @@ final class Page
         if (($style['shadow'] ?? '') !== '') {
             $classes[] = 'czw-el-shadow-'.$style['shadow'];
         }
-        foreach (['fs', 'fw', 'lh', 'ls', 'tt', 'color', 'ta', 'gap', 'max', 'min_h', 'radius', 'opacity', 'pad', 'mar'] as $key) {
+        foreach (['fs', 'btn_fs', 'fw', 'lh', 'ls', 'tt', 'color', 'ta', 'gap', 'max', 'min_h', 'radius', 'opacity', 'pad', 'mar'] as $key) {
             if (isset($style[$key]) && $style[$key] !== '' && $style[$key] !== []) {
                 $classes[] = 'czw-el-'.str_replace('_', '-', $key);
             }

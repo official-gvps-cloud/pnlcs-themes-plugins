@@ -215,6 +215,7 @@ class PageTest extends TestCase
                 'style' => [
                     'color' => '#FF0000',
                     'fs' => '200px',          // out of range
+                    'btn_fs' => '20px',
                     'max' => '720px',
                     'pad' => ['10px', '10px', '10px', '10px'],
                     'fw' => '999',            // not an allowed weight
@@ -235,6 +236,7 @@ class PageTest extends TestCase
         $section = $clean['sections'][0];
         $this->assertSame('#ff0000', $section['style']['color']);
         $this->assertArrayNotHasKey('fs', $section['style']);
+        $this->assertSame('20px', $section['style']['btn_fs']);
         $this->assertSame('720px', $section['style']['max']);
         $this->assertSame(['10px', '10px', '10px', '10px'], $section['style']['pad']);
         $this->assertArrayNotHasKey('fw', $section['style']);
@@ -256,6 +258,7 @@ class PageTest extends TestCase
                 'layout' => 'full',
                 'style' => [
                     'fs' => '18px;background:url(javascript:alert(1))',
+                    'btn_fs' => '20px;background:url(javascript:alert(1))',
                     'color' => 'red;}body{display:none',
                     'pad' => ['1px', '2px', '3px', '4px;position:fixed'],
                     'bg' => 'url(https://evil.example/x.png)',
@@ -278,6 +281,7 @@ class PageTest extends TestCase
     {
         $style = Page::sanitizeStyle([
             'color' => '#112233',
+            'btn_fs' => '17px',
             'pad' => ['4px', '8px', '4px', '8px'],
             'ta' => 'center',
             'shadow' => 'md',
@@ -286,6 +290,7 @@ class PageTest extends TestCase
 
         $vars = Page::styleVars($style);
         $this->assertStringContainsString('--czw-el-color:#112233;', $vars);
+        $this->assertStringContainsString('--czw-el-btn-fs:17px;', $vars);
         $this->assertStringContainsString('--czw-el-pad-t:4px;', $vars);
         $this->assertStringContainsString('--czw-el-pad-r:8px;', $vars);
         $this->assertStringContainsString('--czw-el-hover-bg:#445566;', $vars);
@@ -293,6 +298,7 @@ class PageTest extends TestCase
 
         $classes = Page::styleClasses($style);
         $this->assertStringContainsString('czw-el-color', $classes);
+        $this->assertStringContainsString('czw-el-btn-fs', $classes);
         $this->assertStringContainsString('czw-el-ta', $classes);
         $this->assertStringContainsString('czw-el-shadow-md', $classes);
         $this->assertStringContainsString('czw-el-hover-bg', $classes);

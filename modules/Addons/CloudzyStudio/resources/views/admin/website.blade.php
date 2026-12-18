@@ -131,10 +131,13 @@
                         <div class="cza-widget-palette">
                             @foreach($types as $type)
                                 @if(isset($widgetLabels[$type]))
-                                    <button type="button" class="cza-palette__item" draggable="true" data-cz-palette="{{ $type }}" data-cz-add-widget="{{ $type }}">
+                                    {{-- A div, not a button: Chromium never starts a native HTML5 drag from a
+                                         button, even with draggable="true", so palette-to-canvas dragging
+                                         silently did nothing. Role and keyboard handling keep it operable. --}}
+                                    <div class="cza-palette__item" role="button" tabindex="0" draggable="true" data-cz-palette="{{ $type }}" data-cz-add-widget="{{ $type }}">
                                         <i class="{{ $widgetIcons[$type] ?? 'ri-add-line' }}" aria-hidden="true"></i>
                                         <span>{{ $widgetLabels[$type] }}</span>
-                                    </button>
+                                    </div>
                                 @endif
                             @endforeach
                         </div>

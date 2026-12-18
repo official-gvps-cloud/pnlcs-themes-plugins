@@ -23,7 +23,7 @@ use Modules\Addons\CloudzyStudio\Support\Style;
 class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 {
     /** Cache-busting version for the asset route. Keep in step with getVersion(). */
-    public const VERSION = '1.3.1';
+    public const VERSION = '1.4.2';
 
     public function getName(): string
     {
@@ -42,7 +42,7 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function getVersion(): string
     {
-        return '1.3.1';
+        return '1.4.2';
     }
 
     public function getAuthor(): string
@@ -57,7 +57,32 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
     {
         return [
             [
-                'version' => '1.3.1',
+                'version' => '1.4.2',
+                'date' => '2026-12-17',
+                'changes' => [
+                    'Restyle the Style Builder layout toolbar as a compact strip: labels sit inline with their controls on one shared 36px baseline, fields are grouped (shell / density / page) as atomic wrap units so narrow screens wrap whole groups instead of stretching controls, and the bar pins to the viewport while the page scrolls so Save stays reachable.',
+                    'Accessibility pass on the toolbar: aria-pressed state on the Light/Dark and Desktop/Mobile segmented controls, a visible :focus-visible indicator for buttons/selects/checkboxes, and the Topbar "sidebar only" hint moved from a title tooltip to a shared visually hidden span wired via aria-describedby.',
+                    'Shorten the widest sidebar-mode option label to "Dual (rail + menu)" so the mode select stops dominating the row (stored value unchanged).',
+                ],
+            ],
+            [
+                'version' => '1.4.1',
+                'date' => '2026-12-17',
+                'changes' => [
+                    'Rebuild the Style Builder layout toolbar: every label is grouped with its control so wrapping never splits a pair, checkbox labels keep their clickable styling, and selects/toggles gain hover states plus narrow-screen wrapping.',
+                    'Line up the layout features end to end: the live preview now re-renders the sidebar/topbar shell on Navigation change (?nav=), rail is derived and sent with every layout push (Dual-from-Full engages the 3-column grid, Full-from-Dual hides the collapse button), mode Collapsed starts the preview rail collapsed, and Side/Sidebar mode are disabled with a hint while Topbar is active.',
+                    'Remove the unreachable sticky-off CSS branch and preview mapping (sticky is always on by design) and add a pure-PHP layout whitelist test suite.',
+                ],
+            ],
+            [
+                'version' => '1.4.0',
+                'date' => '2026-12-17',
+                'changes' => [
+                    'Add a Button size preset (S/M/L/XL) to the Website builder inspector: text-size presets keep scaling content only, while buttons get their own validated --czw-el-btn-fs override, scaled padding and a dedicated canvas allowlist entry.',
+                ],
+            ],
+            [
+                'version' => '1.3.2',
                 'date' => '2026-12-17',
                 'changes' => [
                     'Refresh the Studio asset cache-busting version for the Website canvas, revision preview, Style preview and tour fixes.',

@@ -255,7 +255,9 @@
                 scheme = button.getAttribute('data-scheme');
                 document.querySelectorAll('[data-cz-scheme-toggle]').forEach(function (otherGroup) {
                     otherGroup.querySelectorAll('button[data-scheme]').forEach(function (other) {
-                        other.classList.toggle('is-active', other.getAttribute('data-scheme') === scheme);
+                        var active = other.getAttribute('data-scheme') === scheme;
+                        other.classList.toggle('is-active', active);
+                        other.setAttribute('aria-pressed', active ? 'true' : 'false');
                     });
                 });
                 form.querySelectorAll('[data-cz-vars-scheme]').forEach(function (panel) {
@@ -274,6 +276,7 @@
                 var device = button.getAttribute('data-device');
                 deviceToggle.querySelectorAll('button').forEach(function (other) {
                     other.classList.toggle('is-active', other === button);
+                    other.setAttribute('aria-pressed', other === button ? 'true' : 'false');
                 });
                 if (previewBox) { previewBox.setAttribute('data-device', device); }
                 previewBox.classList.toggle('cza-preview--mobile', device === 'mobile');
@@ -319,10 +322,14 @@
             }
         });
         // Normalise the boolean-ish hidden/checkbox pairs to real booleans.
-        ['rail', 'condensed', 'sticky', 'boxed'].forEach(function (key) {
+        ['condensed', 'boxed'].forEach(function (key) {
             var cb = form.querySelector('input[type="checkbox"][name="layout[' + key + ']"]');
             if (cb) { layout[key] = cb.checked; }
         });
+        // Mirror Settings::resolveLayout(): rail is derived from the sidebar
+        // mode and never stored independently, so the preview engages or
+        // releases the 3-column shell the same way a save does.
+        layout.rail = layout.mode !== 'full';
         return layout;
     }
 
@@ -330,6 +337,42 @@
         var win = iframeWindow();
         if (!win) { return; }
         win.postMessage({ type: 'cloudzy-layout', layout: collectLayout() }, window.location.origin);
+    }
+
+    // Side and Sidebar mode only affect the sidebar shell. Disable them
+    // (dimmed; the shared hidden hint is wired via aria-describedby) while Topbar navigation is selected so the
+    // toolbar never offers controls that would silently do nothing; a
+    // submit listener re-enables them so their saved values still POST.
+    function syncSidebarOnlyFields() {
+        var navigation = form.querySelector('select[name="layout[navigation]"]');
+        if (!navigation) { return; }
+        var sidebarMode = navigation.value !== 'topbar';
+        form.querySelectorAll('[data-cz-sidebar-only]').forEach(function (field) {
+            field.querySelectorAll('select').forEach(function (select) {
+                select.disabled = !sidebarMode;
+            });
+            field.setAttribute('data-cz-sidebar-only', sidebarMode ? 'enabled' : 'disabled');
+        });
+    }
+
+    function previewPageUrl() {
+        var pages = form.querySelector('[data-cz-preview-pages]');
+        var base = pages ? pages.getAttribute('data-base-url') : '';
+        if (!base) { return ''; }
+        var active = pages.querySelector('button[data-page].is-active');
+        var page = active ? active.getAttribute('data-page') : 'dashboard';
+        return page === 'dashboard' ? base : base.replace(/\/dashboard$/, '/' + page);
+    }
+
+    // The preview's shell branch (sidebar vs topbar) is rendered server-side,
+    // so switching navigation reloads the frame with the requested shell;
+    // handlePreviewLoad re-applies every other unsaved value on top.
+    function reloadPreviewShell(navValue) {
+        var base = previewPageUrl();
+        if (!previewFrame || !base) { return; }
+        var url = base + '?nav=' + encodeURIComponent(navValue) + '&_cz_reload=' + Date.now();
+        if (previewUrl) { previewUrl.textContent = base + '?nav=' + encodeURIComponent(navValue); }
+        previewFrame.src = url;
     }
 
     function handlePreviewLoad() {
@@ -349,12 +392,22 @@
     form.addEventListener('change', function (event) {
         var target = event.target;
         if (target && target.name && target.name.indexOf('layout[') === 0) {
-            pushLayout();
+            if (target.name === 'layout[navigation]') {
+                reloadPreviewShell(target.value);
+            } else {
+                pushLayout();
+            }
+            syncSidebarOnlyFields();
         }
     });
 
     /* Submit: only real exceptions are stored as overrides. */
     form.addEventListener('submit', function () {
+        // Disabled sidebar-only selects must still carry their pre-switch
+        // values so a Topbar save never silently resets side/mode.
+        form.querySelectorAll('[data-cz-sidebar-only] select').forEach(function (select) {
+            select.disabled = false;
+        });
         form.querySelectorAll('[data-cz-token-input]').forEach(function (field) {
             var container = field.closest('[data-cz-var]');
             if (!container) { return; }
@@ -390,6 +443,18 @@
 
     // Seed a preview that finished loading before this deferred script ran;
     // the load listener above reapplies the current value after every reload.
+    // The toolbar is position:sticky; shadow it once it pins to the top of
+    // the viewport so scrolled content reads as passing under the bar.
+    var stuckBar = form.querySelector('.cza-toolbar');
+    if (stuckBar) {
+        var syncStuck = function () {
+            stuckBar.classList.toggle('is-stuck', stuckBar.getBoundingClientRect().top <= 1);
+        };
+        syncStuck();
+        window.addEventListener('scroll', syncStuck, { passive: true });
+    }
+
+    syncSidebarOnlyFields();
     handlePreviewLoad();
 })();
 

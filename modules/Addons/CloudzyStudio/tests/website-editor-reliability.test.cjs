@@ -15,6 +15,11 @@ const websiteControllerSource = fs.readFileSync(path.join(__dirname, '..', 'Http
 const routesSource = fs.readFileSync(path.join(__dirname, '..', 'routes.php'), 'utf8');
 const pageBuilderSource = fs.readFileSync(path.join(__dirname, '..', 'assets', 'js', 'page-builder.js'), 'utf8');
 const websiteEditorViewSource = fs.readFileSync(path.join(__dirname, '..', 'resources', 'views', 'admin', 'website.blade.php'), 'utf8');
+const styleToolbarSource = fs.readFileSync(path.join(__dirname, '..', 'resources', 'views', 'admin', 'style.blade.php'), 'utf8');
+const websiteCssSource = fs.readFileSync(path.join(repoRoot, 'themes', 'cloudzy', 'assets', 'css', 'website.css'), 'utf8');
+const themeCssSource = fs.readFileSync(path.join(repoRoot, 'themes', 'cloudzy', 'assets', 'css', 'theme.css'), 'utf8');
+const pageContentSource = fs.readFileSync(path.join(repoRoot, 'themes', 'cloudzy', 'views', 'client', 'layouts', 'partials', 'page-content.blade.php'), 'utf8');
+const adminCssSource = fs.readFileSync(path.join(__dirname, '..', 'assets', 'css', 'admin.css'), 'utf8');
 
 function classes() {
     const values = new Set();
@@ -78,6 +83,89 @@ test('revision preview uses a session draft and a read-only iframe modal', () =>
     assert.match(websiteControllerSource, /Draft::put\(\$row\['document'\]\)/);
     assert.match(websiteEditorViewSource, /data-cz-revision-preview-frame/);
     assert.match(pageBuilderSource, /Delete this saved revision\? This cannot be undone\./);
+});
+
+test('text size presets scale content text but never action buttons', () => {
+    const generalRuleAt = websiteCssSource.indexOf('.czw-el-fs :is(h1,h2,h3,h4,h5,h6,p,span,a,li,button,strong,em,small)');
+    assert.notEqual(generalRuleAt, -1, 'general text-size rule is missing');
+    const buttonRuleAt = websiteCssSource.indexOf('.czw-el-fs :is(.czw-btn, .czw-btn *)');
+    assert.notEqual(buttonRuleAt, -1, 'button exclusion rule is missing');
+    assert.ok(buttonRuleAt > generalRuleAt, 'button exclusion must come after the general rule');
+    assert.match(websiteCssSource, /\.czw-el-fs :is\(\.czw-btn, \.czw-btn \*\)\s*\{\s*font-size:\s*var\(--czw-el-btn-fs, var\(--czw-btn-fs, 14\.5px\)\) !important;/);
+    assert.match(websiteCssSource, /\.czw-el-btn-fs :is\(\.czw-btn, \.czw-btn \*\)\s*\{\s*font-size:\s*var\(--czw-el-btn-fs\) !important;/);
+    assert.match(websiteCssSource, /\.czw-el-fs :is\([^)]*\):not\(\.czw-edit-chrome, \.czw-edit-chrome \*\)\s*\{/);
+    assert.match(websiteCssSource, /\.czw-el-fw :is\([^)]*\):not\(\.czw-edit-chrome, \.czw-edit-chrome \*\)\s*\{/);
+    assert.match(websiteCssSource, /\.czw-btn, \.btn-primary\s*\{[^}]*--czw-btn-fs:\s*14\.5px;[^}]*font-size:\s*var\(--czw-el-btn-fs, var\(--czw-btn-fs\)\);/s);
+    assert.match(websiteCssSource, /\.czw-btn, \.btn-primary\s*\{[^}]*padding:\s*0\.83em 1\.79em;/s);
+    assert.match(pageBuilderSource, /chipRow\('Button size',/);
+});
+
+test('layout toolbar maps every offered feature to a real effect', () => {
+    // builder.js mirrors Settings::resolveLayout() by deriving rail.
+    assert.match(styleBuilderSource, /layout\.rail = layout\.mode !== 'full'/);
+    assert.doesNotMatch(styleBuilderSource, /\['rail',\s*'condensed',\s*'sticky',\s*'boxed'\]/);
+    // Topbar disables the sidebar-only fields; navigation reloads the shell
+    // server-side because the branch is chosen in Blade, not CSS.
+    assert.match(styleBuilderSource, /function syncSidebarOnlyFields/);
+    assert.match(styleBuilderSource, /data-cz-sidebar-only/);
+    assert.match(styleBuilderSource, /\?nav=' \+ encodeURIComponent/);
+    // The receiver maps every sent key and starts the rail collapsed for dual
+    // AND collapsed; sticky is not mapped (always-on by design).
+    assert.match(stylePreviewSource, /startsCollapsed = isDual \|\| data\.layout\.mode === 'collapsed'/);
+    assert.doesNotMatch(stylePreviewSource, /sticky:\s*\['data-cz-sticky'/);
+    // The sticky-off CSS branch is unreachable (resolveLayout forces true).
+    assert.doesNotMatch(themeCssSource, /data-cz-sticky="0"/);
+});
+
+test('toolbar keeps each label with its control and marks sidebar-only fields', () => {
+    assert.match(styleToolbarSource, /cza-toolbar__field"/);
+    assert.match(styleToolbarSource, /cza-toolbar__field--check/);
+    assert.match(styleToolbarSource, /data-cz-sidebar-only/);
+    // Checkbox fields keep their inline clickable label styling.
+    assert.match(styleToolbarSource, /class="cza-check"/);
+    assert.match(themeCssSource, /data-cz-footer="minimal"\] \.pn-footer span/);
+    assert.match(pageContentSource, /pn-footer__sep/);
+});
+
+test('compact toolbar strip: grouped inline fields, sticky pin, aria state and hint wiring', () => {
+    // Three labelled atomic wrap groups: shell, display density, page.
+    assert.match(styleToolbarSource, /cza-toolbar__group" role="group" aria-label="Navigation and layout"/);
+    assert.match(styleToolbarSource, /cza-toolbar__group" role="group" aria-label="Display density"/);
+    assert.match(styleToolbarSource, /cza-toolbar__group" role="group" aria-label="Page footer and width"/);
+    // Inline prefix labels share the 36px control baseline; the long mode
+    // label is shortened visually but keeps its full accessible name.
+    assert.match(styleToolbarSource, /<label class="cza-toolbar__label" for="cz-layout-navigation">Navigation<\/label>/);
+    assert.match(styleToolbarSource, /for="cz-layout-mode">Mode<\/label>/);
+    assert.match(styleToolbarSource, /id="cz-layout-mode"[^>]*aria-label="Sidebar mode"/);
+    assert.match(adminCssSource, /\.cza-toolbar__group\s*\{[^}]*flex-wrap:\s*nowrap/);
+    assert.match(adminCssSource, /\.cza-toolbar select\s*\{[^}]*height:\s*36px/);
+    // Sticky pin: CSS sticks at the viewport top and JS toggles the shadow.
+    assert.match(adminCssSource, /\.cza-toolbar\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;/);
+    assert.match(adminCssSource, /\.cza-toolbar\.is-stuck\s*\{[^}]*box-shadow/);
+    assert.match(styleBuilderSource, /classList\.toggle\('is-stuck'/);
+    // The sidebar-only hint is one shared visually-hidden span wired via
+    // aria-describedby on both disabled selects; the old title write is gone.
+    assert.match(styleToolbarSource, /id="cz-sidebar-only-hint" class="cza-visually-hidden"/);
+    const describedByCount = (styleToolbarSource.match(/aria-describedby="cz-sidebar-only-hint"/g) || []).length;
+    assert.equal(describedByCount, 2);
+    assert.match(adminCssSource, /\.cza-visually-hidden\s*\{/);
+    assert.doesNotMatch(styleBuilderSource, /field\.title/);
+    // Trimmed option label; the stored value is unchanged.
+    assert.match(styleToolbarSource, /<option value="dual"[^>]*>Dual \(rail \+ menu\)<\/option>/);
+    assert.doesNotMatch(styleToolbarSource, /Dual \(rail \+ section menu\)/);
+    // Segmented controls expose pressed state, server-rendered and synced.
+    assert.match(styleToolbarSource, /data-scheme="light" class="is-active" aria-pressed="true"/);
+    assert.match(styleToolbarSource, /data-scheme="dark" aria-pressed="false"/);
+    const desktopBtn = styleToolbarSource.match(/<button[^>]*data-device="desktop"[^>]*>/);
+    const mobileBtn = styleToolbarSource.match(/<button[^>]*data-device="mobile"[^>]*>/);
+    assert.ok(desktopBtn && desktopBtn[0].includes('aria-pressed="true"'));
+    assert.ok(mobileBtn && mobileBtn[0].includes('aria-pressed="false"'));
+    assert.match(styleBuilderSource, /setAttribute\('aria-pressed', active \? 'true' : 'false'\)/);
+    assert.match(styleBuilderSource, /other === button \? 'true' : 'false'/);
+    // Visible keyboard focus rings for the toolbar controls.
+    assert.match(adminCssSource, /\.cza-btn:focus-visible/);
+    assert.match(adminCssSource, /\.cza-seg button:focus-visible/);
+    assert.match(adminCssSource, /\.cza-check input:focus-visible/);
 });
 
 test('canvas preview loads the existing motion observer', () => {

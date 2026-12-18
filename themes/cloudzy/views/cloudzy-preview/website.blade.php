@@ -10,7 +10,7 @@
     } catch (\Throwable) {
         $czAssets = null;
     }
-    $czAssetVersion = '1.2.1';
+    $czAssetVersion = '1.2.5';
     $products = $czProducts ?? collect();
     $domainPricing = $czDomainPricing ?? collect();
 

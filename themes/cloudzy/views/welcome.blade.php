@@ -41,7 +41,7 @@
     @endif
     @include('sections.styles')
     @if(!empty($activeThemeAssets))
-    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.2.1">
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.2.5">
     @endif
     {!! hook_output('ClientAreaHeadOutput', ['user' => auth()->user()]) !!}
     @include('partials.locale-alternates')

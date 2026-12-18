@@ -6,43 +6,72 @@
 <form method="POST" action="{{ route('cloudzy.admin.style.save') }}" id="cza-style-form">
     @csrf
     {{-- Scheme tabs drive both the variables panel and the preview. --}}
+    {{-- Layout toolbar: one compact strip. Labels sit inline before their
+         controls and every control shares a 36px baseline; the fields are
+         grouped (shell, display, page) so flex-wrap moves whole groups and
+         never strands a label from its control. Side/Sidebar mode only
+         affect the sidebar shell, so they are disabled live while Topbar is
+         selected, with a shared hidden hint wired via aria-describedby. --}}
+    <span id="cz-sidebar-only-hint" class="cza-visually-hidden">Only applies to the Sidebar layout</span>
     <div class="cza-toolbar">
-        <label for="cz-layout-navigation">Navigation</label>
-        <select name="layout[navigation]" id="cz-layout-navigation">
-            <option value="sidebar" @selected($layout['navigation'] === 'sidebar')>Sidebar</option>
-            <option value="topbar" @selected($layout['navigation'] === 'topbar')>Topbar</option>
-        </select>
-        <label for="cz-layout-side">Side</label>
-        <select name="layout[side]" id="cz-layout-side">
-            <option value="left" @selected($layout['side'] === 'left')>Left</option>
-            <option value="right" @selected($layout['side'] === 'right')>Right</option>
-        </select>
-        <label for="cz-layout-mode">Sidebar mode</label>
-        <select name="layout[mode]" id="cz-layout-mode">
-            <option value="full" @selected(($layout['mode'] ?? 'full') === 'full')>Full sidebar</option>
-            <option value="rail" @selected(($layout['mode'] ?? '') === 'rail')>Collapsible rail</option>
-            <option value="collapsed" @selected(($layout['mode'] ?? '') === 'collapsed')>Collapsed by default</option>
-            <option value="dual" @selected(($layout['mode'] ?? '') === 'dual')>Dual (rail + section menu)</option>
-        </select>
-        <label for="cz-layout-density">Density</label>
-        <select name="layout[density]" id="cz-layout-density">
-            <option value="comfortable" @selected($layout['density'] === 'comfortable')>Comfortable</option>
-            <option value="compact" @selected($layout['density'] === 'compact')>Compact</option>
-        </select>
-        <label class="cza-check"><input type="hidden" name="layout[condensed]" value="0"><input type="checkbox" name="layout[condensed]" value="1" @checked($layout['condensed'])> Condensed</label>
-        <label for="cz-layout-footer">Footer</label>
-        <select name="layout[footer]" id="cz-layout-footer">
-            <option value="standard" @selected($layout['footer'] === 'standard')>Standard</option>
-            <option value="minimal" @selected($layout['footer'] === 'minimal')>Minimal</option>
-        </select>
-        <label class="cza-check"><input type="hidden" name="layout[boxed]" value="0"><input type="checkbox" name="layout[boxed]" value="1" @checked($layout['boxed'])> Boxed</label>
-        <span class="cza-toolbar__spacer"></span>
-        <div class="cza-seg" data-cz-scheme-toggle role="group" aria-label="Color scheme">
-            <button type="button" data-scheme="light" class="is-active">Light</button>
-            <button type="button" data-scheme="dark">Dark</button>
+        <div class="cza-toolbar__group" role="group" aria-label="Navigation and layout">
+            <div class="cza-toolbar__field">
+                <label class="cza-toolbar__label" for="cz-layout-navigation">Navigation</label>
+                <select name="layout[navigation]" id="cz-layout-navigation">
+                    <option value="sidebar" @selected($layout['navigation'] === 'sidebar')>Sidebar</option>
+                    <option value="topbar" @selected($layout['navigation'] === 'topbar')>Topbar</option>
+                </select>
+            </div>
+            <div class="cza-toolbar__field" data-cz-sidebar-only>
+                <label class="cza-toolbar__label" for="cz-layout-side">Side</label>
+                <select name="layout[side]" id="cz-layout-side" aria-describedby="cz-sidebar-only-hint">
+                    <option value="left" @selected($layout['side'] === 'left')>Left</option>
+                    <option value="right" @selected($layout['side'] === 'right')>Right</option>
+                </select>
+            </div>
+            <div class="cza-toolbar__field" data-cz-sidebar-only>
+                <label class="cza-toolbar__label" for="cz-layout-mode">Mode</label>
+                <select name="layout[mode]" id="cz-layout-mode" aria-label="Sidebar mode" aria-describedby="cz-sidebar-only-hint">
+                    <option value="full" @selected(($layout['mode'] ?? 'full') === 'full')>Full sidebar</option>
+                    <option value="rail" @selected(($layout['mode'] ?? '') === 'rail')>Collapsible rail</option>
+                    <option value="collapsed" @selected(($layout['mode'] ?? '') === 'collapsed')>Collapsed by default</option>
+                    <option value="dual" @selected(($layout['mode'] ?? '') === 'dual')>Dual (rail + menu)</option>
+                </select>
+            </div>
         </div>
-        <button type="submit" class="cza-btn">Save style</button>
-        <button type="submit" class="cza-btn cza-btn--ghost" form="cza-reset-form">Reset</button>
+        <div class="cza-toolbar__group" role="group" aria-label="Display density">
+            <div class="cza-toolbar__field">
+                <label class="cza-toolbar__label" for="cz-layout-density">Density</label>
+                <select name="layout[density]" id="cz-layout-density">
+                    <option value="comfortable" @selected($layout['density'] === 'comfortable')>Comfortable</option>
+                    <option value="compact" @selected($layout['density'] === 'compact')>Compact</option>
+                </select>
+            </div>
+            <div class="cza-toolbar__field cza-toolbar__field--check">
+                <label class="cza-check"><input type="hidden" name="layout[condensed]" value="0"><input type="checkbox" name="layout[condensed]" value="1" @checked($layout['condensed'])> Condensed</label>
+            </div>
+        </div>
+        <div class="cza-toolbar__group" role="group" aria-label="Page footer and width">
+            <div class="cza-toolbar__field">
+                <label class="cza-toolbar__label" for="cz-layout-footer">Footer</label>
+                <select name="layout[footer]" id="cz-layout-footer">
+                    <option value="standard" @selected($layout['footer'] === 'standard')>Standard</option>
+                    <option value="minimal" @selected($layout['footer'] === 'minimal')>Minimal</option>
+                </select>
+            </div>
+            <div class="cza-toolbar__field cza-toolbar__field--check">
+                <label class="cza-check"><input type="hidden" name="layout[boxed]" value="0"><input type="checkbox" name="layout[boxed]" value="1" @checked($layout['boxed'])> Boxed</label>
+            </div>
+        </div>
+        <span class="cza-toolbar__spacer"></span>
+        <div class="cza-toolbar__actions">
+            <div class="cza-seg" data-cz-scheme-toggle role="group" aria-label="Color scheme">
+                <button type="button" data-scheme="light" class="is-active" aria-pressed="true">Light</button>
+                <button type="button" data-scheme="dark" aria-pressed="false">Dark</button>
+            </div>
+            <button type="submit" class="cza-btn">Save style</button>
+            <button type="submit" class="cza-btn cza-btn--ghost" form="cza-reset-form">Reset</button>
+        </div>
     </div>
 
     <div class="cza-grid cza-grid--style">
@@ -212,8 +241,8 @@
                     </div>
                     <span class="cza-preview__url" data-cz-preview-url>{{ route('cloudzy.admin.style.preview', ['page' => 'dashboard']) }}</span>
                     <div class="cza-seg" data-cz-device-toggle role="group" aria-label="Preview device">
-                        <button type="button" data-device="desktop" class="is-active">Desktop</button>
-                        <button type="button" data-device="mobile">Mobile</button>
+                        <button type="button" data-device="desktop" class="is-active" aria-pressed="true">Desktop</button>
+                        <button type="button" data-device="mobile" aria-pressed="false">Mobile</button>
                     </div>
                 </div>
                 <div class="cza-preview__frame">

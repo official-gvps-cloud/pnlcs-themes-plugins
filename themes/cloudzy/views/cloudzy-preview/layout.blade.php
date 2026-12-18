@@ -44,7 +44,7 @@
     } catch (\Throwable) {
         $czAssets = null;
     }
-    $czAssetVersion = '1.2.1';
+    $czAssetVersion = '1.2.5';
 
     // The shared topbar would otherwise derive its crumb from the admin
     // preview route name ("Cloudzy Admin Style Preview"). Give it a clean
@@ -58,7 +58,7 @@
     data-cz-side="{{ $czLayout['side'] }}"
     data-cz-mode="{{ $czLayout['mode'] }}"
     data-cz-rail="{{ $czLayout['rail'] ? 'on' : 'off' }}"
-    data-cz-rail-state="{{ $czLayout['mode'] === 'dual' ? 'collapsed' : 'expanded' }}"
+    data-cz-rail-state="{{ in_array($czLayout['mode'] ?? 'full', ['dual', 'collapsed'], true) ? 'collapsed' : 'expanded' }}"
     data-cz-sticky="{{ $czLayout['sticky'] ? '1' : '0' }}"
     data-cz-density="{{ $czLayout['density'] }}"
     data-cz-condensed="{{ $czLayout['condensed'] ? '1' : '0' }}"
@@ -158,6 +158,8 @@
         }
 
         if (data.type === 'cloudzy-layout' && data.layout) {
+            // Sticky has no control by design (always on), so the builder
+            // never sends it and the attribute keeps its server-rendered value.
             var map = {
                 navigation: ['data-cz-nav', 'str'],
                 side: ['data-cz-side', 'str'],
@@ -165,7 +167,6 @@
                 rail: ['data-cz-rail', 'rail'],
                 density: ['data-cz-density', 'str'],
                 condensed: ['data-cz-condensed', 'bool'],
-                sticky: ['data-cz-sticky', 'bool'],
                 footer: ['data-cz-footer', 'str'],
                 boxed: ['data-cz-boxed', 'bool']
             };
@@ -183,10 +184,13 @@
                 root.setAttribute(spec[0], val);
             });
             // Mode also drives the rail state and whether the contextual
-            // column is shown; mirror the server-side rendering contract.
+            // column is shown; mirror the server-side rendering contract
+            // (app.blade.php starts the rail collapsed for dual AND for the
+            // collapsed-by-default mode).
             if (data.layout.mode) {
                 var isDual = data.layout.mode === 'dual';
-                root.setAttribute('data-cz-rail-state', isDual ? 'collapsed' : 'expanded');
+                var startsCollapsed = isDual || data.layout.mode === 'collapsed';
+                root.setAttribute('data-cz-rail-state', startsCollapsed ? 'collapsed' : 'expanded');
                 var shell = document.querySelector('.cz-shell');
                 if (shell) { shell.setAttribute('data-cz-shell-mode', data.layout.mode); }
                 // theme.js snapshots the mode at load; keep its rail button in

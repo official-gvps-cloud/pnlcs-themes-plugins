@@ -73,12 +73,12 @@
 
 <footer class="pn-footer">
     <span>&copy; {{ date("Y") }} {{ company_name() }}. {{ __('client.footer.all_rights_reserved') }}</span>
-    &nbsp;&middot;&nbsp;
+    <span class="pn-footer__sep">&nbsp;&middot;&nbsp;</span>
     <a href="{{ route("client.contact") }}">{{ __('client.nav.contact') }}</a>
-    &nbsp;&middot;&nbsp;
+    <span class="pn-footer__sep">&nbsp;&middot;&nbsp;</span>
     <a href="{{ route("client.announcements.index") }}">{{ __('client.nav.announcements') }}</a>
     @if(kb_enabled())
-    &nbsp;&middot;&nbsp;
+    <span class="pn-footer__sep">&nbsp;&middot;&nbsp;</span>
     <a href="{{ route("client.kb.index") }}">{{ __('client.nav.knowledge_base') }}</a>
     @endif
 </footer>

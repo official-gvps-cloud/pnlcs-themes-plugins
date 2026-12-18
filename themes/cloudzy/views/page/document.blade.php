@@ -98,7 +98,7 @@
                                  @if($widgetMotion !== 'none') data-czw-motion="{{ $widgetMotion }}" @endif
                                  @if($czEdit) data-cz-widget-id="{{ $widget['id'] ?? '' }}" data-cz-widget-type="{{ $widgetType }}" data-cz-widget-index="{{ $wIndex }}" @endif>
                                 @if($czEdit)
-                                    <div class="czw-edit-widget-bar">
+                                    <div class="czw-edit-widget-bar czw-edit-chrome">
                                         <span class="czw-edit-widget-bar__label">{{ ucfirst(str_replace('-', ' ', $widgetType)) }}</span>
                                         <button type="button" data-cz-widget-dup title="Duplicate widget">⧉</button>
                                         <button type="button" data-cz-widget-del title="Delete widget">✕</button>
@@ -108,7 +108,7 @@
                             </div>
                         @endforeach
                         @if($czEdit)
-                            <div class="czw-edit-drop" data-cz-dropzone>
+                            <div class="czw-edit-drop czw-edit-chrome" data-cz-dropzone>
                                 <span>Drop a widget here</span>
                             </div>
                             @if($cIndex < $columnCount - 1)
@@ -120,7 +120,7 @@
             </div>
         </div>
         @if($czEdit)
-            <div class="czw-edit-section-bar">
+            <div class="czw-edit-section-bar czw-edit-chrome">
                 <span class="czw-edit-section-bar__label">Section {{ $loop->iteration }}</span>
                 <button type="button" data-cz-section-move="up" title="Move section up">↑</button>
                 <button type="button" data-cz-section-move="down" title="Move section down">↓</button>
@@ -131,7 +131,7 @@
     </section>
 @endforeach
 @if($czEdit)
-    <div class="czw-edit-add-section" data-cz-add-section>
+    <div class="czw-edit-add-section czw-edit-chrome" data-cz-add-section>
         <button type="button" data-cz-add-section-btn>+ Add section</button>
     </div>
 @endif

@@ -81,14 +81,16 @@ ul, ol { list-style: none; }
 .czw-btn, .btn-primary {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 12px 26px;
+    /* em-based box so the Button size preset scales the whole control */
+    gap: 0.55em;
+    padding: 0.83em 1.79em;
     background: var(--czw-primary);
     color: #fff;
     border: 1px solid var(--czw-primary);
     border-radius: var(--czw-radius);
     font-weight: 700;
-    font-size: 14.5px;
+    --czw-btn-fs: 14.5px;
+    font-size: var(--czw-el-btn-fs, var(--czw-btn-fs));
     cursor: pointer;
     text-decoration: none;
     transition: background .15s ease, transform .15s ease, box-shadow .15s ease;
@@ -1209,10 +1211,18 @@ ul, ol { list-style: none; }
 .czw-el-lh { line-height: var(--czw-el-lh); }
 .czw-el-ls { letter-spacing: var(--czw-el-ls); }
 
-.czw-el-fs :is(h1,h2,h3,h4,h5,h6,p,span,a,li,button,strong,em,small) { font-size: var(--czw-el-fs) !important; }
-.czw-el-fw :is(h1,h2,h3,h4,h5,h6,p,span,a,li,button,strong,em,small) { font-weight: var(--czw-el-fw) !important; }
+/* Editor chrome (widget/section bars, drop zones) is never content: keep it
+   out of every typography preset so the canvas controls stay readable. */
+.czw-el-fs :is(h1,h2,h3,h4,h5,h6,p,span,a,li,button,strong,em,small):not(.czw-edit-chrome, .czw-edit-chrome *) { font-size: var(--czw-el-fs) !important; }
+/* Text size scales content text, never action buttons: .czw-btn keeps its
+   own typography (and the inner span inherits the button, not the preset). */
+.czw-el-fs :is(.czw-btn, .czw-btn *) { font-size: var(--czw-el-btn-fs, var(--czw-btn-fs, 14.5px)) !important; }
+/* The dedicated Button size preset (S/M/L/XL) is the one control that does
+   resize action buttons; it wins when a widget has both presets. */
+.czw-el-btn-fs :is(.czw-btn, .czw-btn *) { font-size: var(--czw-el-btn-fs) !important; }
+.czw-el-fw :is(h1,h2,h3,h4,h5,h6,p,span,a,li,button,strong,em,small):not(.czw-edit-chrome, .czw-edit-chrome *) { font-weight: var(--czw-el-fw) !important; }
 .czw-el-color,
-.czw-el-color :is(h1,h2,h3,h4,h5,h6,p,span,li,strong,em,small) { color: var(--czw-el-color) !important; }
+.czw-el-color :is(h1,h2,h3,h4,h5,h6,p,span,li,strong,em,small):not(.czw-edit-chrome, .czw-edit-chrome *) { color: var(--czw-el-color) !important; }
 
 .czw-el-shadow-sm { box-shadow: var(--czw-shadow-sm); }
 .czw-el-shadow-md { box-shadow: var(--czw-shadow); }

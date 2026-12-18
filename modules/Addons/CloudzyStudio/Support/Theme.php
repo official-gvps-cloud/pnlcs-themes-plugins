@@ -15,7 +15,7 @@ final class Theme
 {
     /**
      * @param  string|null  $routeName  the current route name, for SEO
-     * @return array{tokens: array{light: array<string, string>, dark: array<string, string>}, layout: array{navigation: string, side: string, rail: bool, density: string, condensed: bool, sticky: bool, footer: string, boxed: bool}, branding: array{name: string, mark: string, tagline: string, logo: string, logo_url: string}, seo: array{title: string, description: string, image: string}|null, fonts_link: string, decoration: string}|null
+     * @return array{tokens: array{light: array<string, string>, dark: array<string, string>}, layout: array{navigation: string, side: string, mode: string, rail: bool, density: string, condensed: bool, sticky: bool, footer: string, boxed: bool}, branding: array{name: string, mark: string, tagline: string, logo: string, logo_url: string}, seo: array{title: string, description: string, image: string}|null, fonts_link: string, decoration: string}|null
      */
     public static function viewModel(?string $routeName): ?array
     {

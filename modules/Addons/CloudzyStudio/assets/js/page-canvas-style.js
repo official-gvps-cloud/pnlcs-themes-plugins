@@ -8,6 +8,7 @@
 
     var simpleLengths = {
         '--czw-el-fs': { px: [8, 96], rem: [0.5, 6], em: [0.5, 6] },
+        '--czw-el-btn-fs': { px: [8, 40], rem: [0.5, 2.5] },
         '--czw-el-ls': { px: [-2, 10], em: [-0.2, 1] },
         '--czw-el-gap': { px: [0, 96], rem: [0, 6] },
         '--czw-el-min-h': { px: [0, 2000], rem: [0, 120], vh: [0, 100] },
@@ -34,7 +35,7 @@
     });
     var fixedClasses = new Set([
         'czw-el-hover-bg', 'czw-el-hover-color', 'czw-el-hover-move', 'czw-el-bg',
-        'czw-el-fs', 'czw-el-fw', 'czw-el-lh', 'czw-el-ls', 'czw-el-tt', 'czw-el-color',
+        'czw-el-fs', 'czw-el-btn-fs', 'czw-el-fw', 'czw-el-lh', 'czw-el-ls', 'czw-el-tt', 'czw-el-color',
         'czw-el-ta', 'czw-el-gap', 'czw-el-max', 'czw-el-min-h', 'czw-el-radius',
         'czw-el-opacity', 'czw-el-pad', 'czw-el-mar', 'czw-el-shadow-none',
         'czw-el-shadow-sm', 'czw-el-shadow-md', 'czw-el-shadow-lg'

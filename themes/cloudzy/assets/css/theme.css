@@ -478,8 +478,9 @@ html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__actions { j
     }
 }
 
-/* Sticky behaviour and content column */
-html[data-cz-sticky="0"] .cz-sidebar { position: static; height: auto; min-height: 100vh; }
+/* Sticky behaviour and content column.
+   The sticky toggle was removed; the sidebar is always sticky, so there is
+   intentionally no sticky-off branch here. */
 /* .cz-content is a flex ITEM of the .cz-main column (flex:1 fills the height),
    but it must ALSO be a flex CONTAINER for its own children. Without this,
    margin-top:auto on .pn-footer is a no-op in block layout and the footer

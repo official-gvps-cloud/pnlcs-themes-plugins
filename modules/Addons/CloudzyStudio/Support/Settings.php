@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
  * Schema 2 (the current rebuild):
  *   style    {schema, preset, inputs, overrides{light,dark}}
  *   styles   {name: {inputs, overrides{light,dark}, saved_at}}
- *   layout   {navigation, side, rail, density, condensed, sticky, footer, boxed}
+ *   layout   {navigation, side, mode, rail, density, condensed, sticky, footer, boxed}
  *   branding {name, mark, tagline, logo}
  *   seo      {pageKey: {title, description, image}}
  *   page     {schema, sections[]} — freeform homepage document (absent/empty = PNLCS loop)
@@ -333,7 +333,7 @@ final class Settings
     /**
      * The global layout. One whitelist, used for both reading and writing.
      *
-     * @return array{navigation: string, side: string, rail: bool, density: string, condensed: bool, sticky: bool, footer: string, boxed: bool}
+     * @return array{navigation: string, side: string, mode: string, rail: bool, density: string, condensed: bool, sticky: bool, footer: string, boxed: bool}
      */
     public static function layout(): array
     {
@@ -1264,10 +1264,15 @@ final class Settings
     }
 
     /**
+     * Normalise a raw layout payload against the whitelist. rail is always
+     * DERIVED from the sidebar mode (full = off), and sticky is always on:
+     * the toggle was removed, the key survives for back-compat with old
+     * stored rows and full exports.
+     *
      * @param  array<string, mixed>  $raw
-     * @return array{navigation: string, side: string, rail: bool, density: string, condensed: bool, sticky: bool, footer: string, boxed: bool}
+     * @return array{navigation: string, side: string, mode: string, rail: bool, density: string, condensed: bool, sticky: bool, footer: string, boxed: bool}
      */
-    private static function resolveLayout(array $raw): array
+    public static function resolveLayout(array $raw): array
     {
         $layout = self::LAYOUT_DEFAULTS;
         $layout['navigation'] = in_array($raw['navigation'] ?? '', ['sidebar', 'topbar'], true) ? $raw['navigation'] : 'sidebar';
@@ -1277,11 +1282,14 @@ final class Settings
         // `rail` boolean, so map rail=off -> full (no collapse control),
         // rail=on -> rail (collapsible, starts expanded). `collapsed` starts
         // the visitor on the slim rail. `dual` is the icon rail plus a
-        // contextual second column (the old pre-1.0 dual sidebar).
+        // contextual second column (the old pre-1.0 dual sidebar). When
+        // neither key is present (a fresh/empty save) fall through to the
+        // documented default instead of assuming a legacy rail existed.
         $mode = $raw['mode'] ?? null;
         if (! in_array($mode, ['full', 'rail', 'collapsed', 'dual'], true)) {
-            $legacyRail = array_key_exists('rail', $raw) ? (bool) $raw['rail'] : true;
-            $mode = $legacyRail ? 'rail' : 'full';
+            $mode = array_key_exists('rail', $raw)
+                ? ((bool) $raw['rail'] ? 'rail' : 'full')
+                : self::LAYOUT_DEFAULTS['mode'];
         }
         $layout['mode'] = $mode;
         // Derived boolean consumed by the existing data-cz-rail / CSS contract:

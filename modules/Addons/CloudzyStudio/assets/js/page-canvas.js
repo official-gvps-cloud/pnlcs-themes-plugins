@@ -53,6 +53,7 @@
 
     document.addEventListener('click', function (event) {
         if (previewMode) { return; }
+        if (suppressNextClick) { suppressNextClick = false; event.preventDefault(); return; }
         if (event.target.closest('[data-cz-edit]')) {
             // Inline editing: select the widget, do not treat as a navigation click.
             event.preventDefault();
@@ -144,6 +145,10 @@
 
     /* ── Drag & drop inside the canvas ─────────────────────────────────── */
     var dragPayload = null;
+    // The palette lives in the parent document. Chromium does not expose its
+    // custom dataTransfer payload here at drop time, so the parent announces
+    // the palette drag over postMessage and this variable carries the type.
+    var paletteDragType = '';
 
     function widgetPayload(widget) {
         var section = closestSection(widget);
@@ -156,21 +161,66 @@
         };
     }
 
+    // Widget reordering uses pointer events rather than native HTML5 drag:
+    // the drag chrome inside the canvas (contenteditable fields, buttons)
+    // makes the native drag unreliable, and the pointer path works for any
+    // input source. Section reordering below still uses the native drag from
+    // the section bar.
+    var suppressNextClick = false;
     document.querySelectorAll('[data-cz-widget-id]').forEach(function (widget) {
-        widget.setAttribute('draggable', 'true');
-        widget.addEventListener('dragstart', function (event) {
-            if (previewMode) { event.preventDefault(); return; }
-            dragPayload = widgetPayload(widget);
-            event.dataTransfer.setData('application/x-cz-widget', JSON.stringify(dragPayload));
-            event.dataTransfer.effectAllowed = 'move';
-            widget.classList.add('czw-is-dragging');
-            document.body.classList.add('czw-is-dragging');
-        });
-        widget.addEventListener('dragend', function () {
-            widget.classList.remove('czw-is-dragging');
-            document.body.classList.remove('czw-is-dragging');
-            document.querySelectorAll('.czw-is-drop-target').forEach(function (el) { el.classList.remove('czw-is-drop-target'); });
-            dragPayload = null;
+        widget.addEventListener('mousedown', function (event) {
+            if (previewMode || event.button !== 0) { return; }
+            if (event.target.closest('[data-cz-edit], a, button, input, textarea, select')) { return; }
+            var startX = event.clientX;
+            var startY = event.clientY;
+            var state = { active: false };
+
+            function move(moveEvent) {
+                if (!state.active && Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) > 6) {
+                    state.active = true;
+                    widget.classList.add('czw-is-dragging');
+                    document.body.classList.add('czw-is-dragging');
+                }
+                if (!state.active) { return; }
+                document.querySelectorAll('.czw-is-drop-target').forEach(function (el) { el.classList.remove('czw-is-drop-target'); });
+                var under = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY);
+                var column = under && under.closest ? under.closest('[data-cz-col-id]') : null;
+                if (column) { column.classList.add('czw-is-drop-target'); }
+            }
+
+            function up(upEvent) {
+                document.removeEventListener('mousemove', move, true);
+                document.removeEventListener('mouseup', up, true);
+                widget.classList.remove('czw-is-dragging');
+                document.body.classList.remove('czw-is-dragging');
+                document.querySelectorAll('.czw-is-drop-target').forEach(function (el) { el.classList.remove('czw-is-drop-target'); });
+                if (!state.active) { return; }
+                suppressNextClick = true;
+                setTimeout(function () { suppressNextClick = false; }, 0);
+                var under = document.elementFromPoint(upEvent.clientX, upEvent.clientY);
+                if (!under) { return; }
+                var column = under.closest('[data-cz-col-id]');
+                if (column) {
+                    var section = column.closest('[data-cz-section-id]');
+                    if (!section) { return; }
+                    post({
+                        type: 'widget-drop',
+                        from: widgetPayload(widget),
+                        to: {
+                            sectionId: section.getAttribute('data-cz-section-id'),
+                            columnId: column.getAttribute('data-cz-col-id'),
+                            index: dropIndexInColumn(column, upEvent.clientY)
+                        }
+                    });
+                    return;
+                }
+                if (under.closest('[data-cz-add-section]')) {
+                    post({ type: 'widget-drop-new-section', from: widgetPayload(widget) });
+                }
+            }
+
+            document.addEventListener('mousemove', move, true);
+            document.addEventListener('mouseup', up, true);
         });
     });
 
@@ -210,7 +260,12 @@
     }
 
     function paletteType(event) {
+        if (paletteDragType) { return paletteDragType; }
         try { return event.dataTransfer.getData('application/x-cz-palette'); } catch (e) { return ''; }
+    }
+
+    function isPaletteDrag(event) {
+        return paletteDragType !== '' || hasType(event, 'application/x-cz-palette');
     }
 
     function dropIndexInColumn(col, clientY) {
@@ -226,9 +281,9 @@
     document.querySelectorAll('[data-cz-col-id]').forEach(function (col) {
         col.addEventListener('dragover', function (event) {
             if (previewMode) { return; }
-            if (!dragPayload && !hasType(event, 'application/x-cz-widget') && !hasType(event, 'application/x-cz-palette')) { return; }
+            if (!dragPayload && !hasType(event, 'application/x-cz-widget') && !isPaletteDrag(event)) { return; }
             event.preventDefault();
-            event.dataTransfer.dropEffect = hasType(event, 'application/x-cz-palette') ? 'copy' : 'move';
+            event.dataTransfer.dropEffect = isPaletteDrag(event) ? 'copy' : 'move';
             document.querySelectorAll('.czw-is-drop-target').forEach(function (el) { if (el !== col) { el.classList.remove('czw-is-drop-target'); } });
             col.classList.add('czw-is-drop-target');
         });
@@ -264,7 +319,7 @@
         addStrip.addEventListener('dragover', function (event) {
             if (previewMode) { return; }
             if (dragPayload && dragPayload.kind === 'widget') { event.preventDefault(); }
-            else if (hasType(event, 'application/x-cz-palette')) { event.preventDefault(); }
+            else if (isPaletteDrag(event)) { event.preventDefault(); }
         });
         addStrip.addEventListener('drop', function (event) {
             event.preventDefault();
@@ -406,6 +461,10 @@
             if (['desktop', 'tablet', 'mobile'].indexOf(data.device) !== -1) { applyDevice(data.device); }
         } else if (data.type === 'preview') {
             if (typeof data.on === 'boolean') { applyPreview(data.on); }
+        } else if (data.type === 'palette-drag') {
+            paletteDragType = typeof data.widgetType === 'string' ? data.widgetType : '';
+        } else if (data.type === 'palette-drag-end') {
+            paletteDragType = '';
         }
     });
 

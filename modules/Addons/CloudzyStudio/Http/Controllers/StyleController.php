@@ -160,9 +160,18 @@ class StyleController
         }
         $style = Settings::style();
 
+        // The preview's shell branch (sidebar vs topbar) is chosen server-side,
+        // so an unsaved Navigation change re-renders the frame through ?nav=.
+        // Everything else keeps flowing through postMessage live.
+        $layout = Settings::layout();
+        $navOverride = $request->query('nav');
+        if (is_string($navOverride) && in_array($navOverride, ['sidebar', 'topbar'], true)) {
+            $layout['navigation'] = $navOverride;
+        }
+
         return response()->view('cloudzy-preview.'.$page, [
             'czTokens' => $tokens ?? $style['tokens'],
-            'czLayoutData' => Settings::layout(),
+            'czLayoutData' => $layout,
             'czBrand' => Settings::branding(),
             'czDecoration' => Settings::decoration(),
             'czPreviewAuth' => $page === 'login',

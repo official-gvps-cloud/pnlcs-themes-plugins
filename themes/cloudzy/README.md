@@ -2,7 +2,7 @@
 
 A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. Sidebar or topbar navigation, an optional dual context column, one design-token system, and light/dark schemes — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.1.1 · Requires PNLCS `>=1.37 <2`.
+Version 1.1.5 · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
@@ -83,6 +83,27 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 
 ## Changelog
 
+### 1.1.5 — 2026-12-17
+
+- Support the Style Builder's live navigation switch: the preview shell branch accepts a `?nav=` override, and the preview rail starts collapsed for the Collapsed-by-default mode.
+- Remove the unreachable sticky-off CSS branch (sticky is always on) and hide footer link separators in the minimal footer.
+- Refresh the theme asset cache-busting version to 1.2.5.
+
+### 1.1.4 — 2026-12-17
+
+- Keep the canvas editor chrome (widget/section bars, drop zones) out of the typography presets, so Text size and other overrides never resize the editor controls.
+- Refresh the theme asset cache-busting version to 1.2.4.
+
+### 1.1.3 — 2026-12-17
+
+- Add the button-size override (`--czw-el-btn-fs`): the Studio Button size preset scales `.czw-btn` typography and, through em-based padding, the whole control. Text size still affects content text only.
+- Refresh the theme asset cache-busting version to 1.2.3.
+
+### 1.1.2 — 2026-12-17
+
+- Text size presets scale content text only: `.czw-btn` buttons keep their own typography instead of inheriting the widget's S/M/L/XL size.
+- Refresh the theme asset cache-busting version to 1.2.2.
+
 ### 1.1.1 — 2026-12-17
 
 - Align the default CTA widget variant with the registered `plain` option.
@@ -100,7 +121,7 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 - Fix nav link contrast on the always-dark sidebar/navbar island in both light and dark schemes: the active/hover accent is now a lightened WCAG-AA brand tint instead of the dim light-surface blue, so Services and other active/hovered items stay clearly readable.
 - Fix the two-column aside layout on pages where PNLCS prints the side column as a sibling AFTER `.pn-aside-grid` (ticket create: the "Before You Submit" / "Estimated Response Times" cards stacked below the form). A scoped `:has()` rule lays `.pn-main` out as a two-column grid so the aside sits beside the main card; without `:has()` support the stacked core layout is kept.
 - Fix unreadable text on the standalone auth pages (login/register/forgot/reset/2fa): core renders them light-only while Cloudzy's dark token flip made agreement/label text near-white on white cards. Auth component styles are now scoped to an `html[data-cz-auth="1"]` marker (set by Head only on standalone auth routes, so the homepage/portal are unaffected), given a branded aurora backdrop, and pinned to a consistent high-contrast light surface in both schemes.
-- Pairs with Cloudzy Studio 1.3.1 (full Appearance takeover, Theme and Brand screens, canvas builder, SEO and revision tools).
+- Pairs with Cloudzy Studio 1.4.1 (full Appearance takeover, Theme and Brand screens, canvas builder, SEO and revision tools).
 
 ### 1.0.2 — 2026-12-15
 

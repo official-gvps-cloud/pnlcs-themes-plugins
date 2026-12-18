@@ -583,7 +583,7 @@
         // Structured map (property => value), not a CSS string: the canvas
         // re-validates both sides of the contract before applying anything.
         var map = {
-            color: '--czw-el-color', bg: '--czw-el-bg', fs: '--czw-el-fs', lh: '--czw-el-lh',
+            color: '--czw-el-color', bg: '--czw-el-bg', fs: '--czw-el-fs', btn_fs: '--czw-el-btn-fs', lh: '--czw-el-lh',
             ls: '--czw-el-ls', fw: '--czw-el-fw', ta: '--czw-el-ta', tt: '--czw-el-tt',
             gap: '--czw-el-gap', max: '--czw-el-max', min_h: '--czw-el-min-h',
             radius: '--czw-el-radius', opacity: '--czw-el-opacity'
@@ -614,7 +614,7 @@
         if (hover.color) { classes.push('czw-el-hover-color'); }
         if (hover.lift || hover.scale) { classes.push('czw-el-hover-move'); }
         if (style.shadow) { classes.push('czw-el-shadow-' + style.shadow); }
-        ['fs', 'fw', 'lh', 'ls', 'tt', 'color', 'ta', 'gap', 'max', 'min_h', 'radius', 'opacity', 'pad', 'mar'].forEach(function (key) {
+        ['fs', 'btn_fs', 'fw', 'lh', 'ls', 'tt', 'color', 'ta', 'gap', 'max', 'min_h', 'radius', 'opacity', 'pad', 'mar'].forEach(function (key) {
             if (style[key] && (!Array.isArray(style[key]) || style[key].length)) {
                 classes.push('czw-el-' + key.replace(/_/g, '-'));
             }
@@ -801,6 +801,11 @@
         wrap.appendChild(chipRow('Text size', [
             ['14px', 'S'], ['18px', 'M'], ['24px', 'L'], ['36px', 'XL']
         ], style.fs || '', function (v) { applyStyle(target, 'fs', v); }));
+        // Buttons do not follow Text size (content text only), so they get
+        // their own control; the theme scales padding with this font size.
+        wrap.appendChild(chipRow('Button size', [
+            ['13px', 'S'], ['14.5px', 'M'], ['17px', 'L'], ['20px', 'XL']
+        ], style.btn_fs || '', function (v) { applyStyle(target, 'btn_fs', v); }));
         wrap.appendChild(chipRow('Spacing', [
             ['12px', 'Compact'], ['24px', 'Normal'], ['40px', 'Roomy']
         ], Array.isArray(style.pad) ? style.pad[0] : '', function (v) { applyBox(target, 'pad', [v, v, v, v]); }));
@@ -1604,31 +1609,146 @@
         });
     });
 
+    function addWidgetNearSelection(type) {
+        if (!doc.sections || doc.sections.length === 0) { doc.sections = [newSection()]; }
+        var sIndex = selected && typeof selected.sectionId === 'string'
+            ? (findSection(selected.sectionId) || { index: doc.sections.length - 1 }).index
+            : doc.sections.length - 1;
+        var section = doc.sections[sIndex];
+        ensureColumns(section);
+        var cIndex = selected && typeof selected.columnId === 'string'
+            ? colIndexFromId(selected.columnId, section)
+            : 0;
+        if (!section.columns[cIndex]) { cIndex = 0; }
+        var widget = newWidget(type);
+        mutate(function () {
+            section.columns[cIndex].widgets.push(widget);
+            selected = { kind: 'widget', sectionId: section.id, columnId: section.id + '-c' + cIndex, widgetId: widget.id };
+        });
+    }
+
+    /* ── Pointer-based palette drag into the canvas ─────────────────────
+       Native HTML5 drag from a palette item into the canvas iframe is not
+       reliable in Chromium (the drag source resolves to the text node and
+       the custom dataTransfer payload is not readable at the iframe's drop),
+       so the palette drives the drop with pointer events instead. The canvas
+       is same-origin, so the drop target is resolved directly. */
+    var paletteDrag = null;
+    var suppressPaletteClick = false;
+
+    function paletteDropIndex(col, localY) {
+        var widgets = col.querySelectorAll(':scope > [data-cz-widget-id]');
+        for (var i = 0; i < widgets.length; i++) {
+            var rect = widgets[i].getBoundingClientRect();
+            if (localY < rect.top + rect.height / 2) { return i; }
+        }
+        return widgets.length;
+    }
+
+    function addWidgetAt(type, sectionId, columnId, index) {
+        var loc = findColumnLocation(sectionId, columnId);
+        if (!loc) { return; }
+        var widget = newWidget(type);
+        mutate(function () {
+            var at = Math.max(0, Math.min(typeof index === 'number' ? index : loc.column.widgets.length, loc.column.widgets.length));
+            loc.column.widgets.splice(at, 0, widget);
+            selected = { kind: 'widget', sectionId: sectionId, columnId: columnId, widgetId: widget.id };
+        });
+    }
+
+    function dropPaletteAt(type, x, y) {
+        if (!canvasFrame) { return; }
+        var rect = canvasFrame.getBoundingClientRect();
+        if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) { return; }
+        var frameDoc = canvasFrame.contentDocument;
+        if (!frameDoc) { return; }
+        var el = frameDoc.elementFromPoint(x - rect.left, y - rect.top);
+        if (!el) { return; }
+        var col = el.closest('[data-cz-col-id]');
+        if (col) {
+            var section = col.closest('[data-cz-section-id]');
+            if (!section) { return; }
+            addWidgetAt(type, section.getAttribute('data-cz-section-id'), col.getAttribute('data-cz-col-id'), paletteDropIndex(col, y - rect.top));
+            return;
+        }
+        if (el.closest('[data-cz-add-section]')) { addPaletteWidgetNewSection(type); }
+    }
+
+    function beginPaletteDrag(event, type) {
+        if (event.button !== 0) { return; }
+        var startX = event.clientX;
+        var startY = event.clientY;
+        var state = { type: type, active: false, ghost: null, listeners: [] };
+        paletteDrag = state;
+
+        function move(x, y) {
+            if (paletteDrag !== state) { return; }
+            if (!state.active && Math.hypot(x - startX, y - startY) > 6) {
+                state.active = true;
+                state.ghost = document.createElement('div');
+                state.ghost.className = 'cza-drag-ghost';
+                state.ghost.textContent = WIDGET_LABELS[type] || type;
+                document.body.appendChild(state.ghost);
+                document.body.classList.add('cza-palette-dragging');
+            }
+            if (state.ghost) {
+                state.ghost.style.left = (x + 12) + 'px';
+                state.ghost.style.top = (y + 12) + 'px';
+            }
+        }
+
+        function end(x, y) {
+            if (paletteDrag !== state) { return; }
+            paletteDrag = null;
+            state.listeners.forEach(function (entry) { entry.doc.removeEventListener(entry.name, entry.handler, true); });
+            if (state.ghost) { state.ghost.remove(); }
+            document.body.classList.remove('cza-palette-dragging');
+            if (!state.active) { return; }
+            suppressPaletteClick = true;
+            setTimeout(function () { suppressPaletteClick = false; }, 0);
+            dropPaletteAt(type, x, y);
+        }
+
+        function listen(doc, offsetX, offsetY) {
+            [['mousemove', move], ['mouseup', end]].forEach(function (pair) {
+                var handler = function (e) { pair[1](e.clientX + offsetX, e.clientY + offsetY); };
+                doc.addEventListener(pair[0], handler, true);
+                state.listeners.push({ doc: doc, name: pair[0], handler: handler });
+            });
+        }
+
+        listen(document, 0, 0);
+        if (canvasFrame) {
+            var frameRect = canvasFrame.getBoundingClientRect();
+            var frameDoc = canvasFrame.contentDocument;
+            if (frameDoc) { listen(frameDoc, frameRect.left, frameRect.top); }
+        }
+        event.preventDefault();
+    }
+
     root.querySelectorAll('[data-cz-add-widget]').forEach(function (button) {
         var type = button.getAttribute('data-cz-add-widget');
-        button.addEventListener('click', function () {
-            if (!doc.sections || doc.sections.length === 0) { doc.sections = [newSection()]; }
-            var sIndex = selected && typeof selected.sectionId === 'string'
-                ? (findSection(selected.sectionId) || { index: doc.sections.length - 1 }).index
-                : doc.sections.length - 1;
-            var section = doc.sections[sIndex];
-            ensureColumns(section);
-            var cIndex = selected && typeof selected.columnId === 'string'
-                ? colIndexFromId(selected.columnId, section)
-                : 0;
-            if (!section.columns[cIndex]) { cIndex = 0; }
-            var widget = newWidget(type);
-            mutate(function () {
-                section.columns[cIndex].widgets.push(widget);
-                selected = { kind: 'widget', sectionId: section.id, columnId: section.id + '-c' + cIndex, widgetId: widget.id };
-            });
+        button.addEventListener('click', function () { if (!suppressPaletteClick) { addWidgetNearSelection(type); } });
+        button.addEventListener('mousedown', function (event) { beginPaletteDrag(event, type); });
+        // Palette items are role="button" divs (buttons cannot start a drag);
+        // Enter/Space keep them keyboard-operable like a real button.
+        button.addEventListener('keydown', function (event) {
+            if (event.key !== 'Enter' && event.key !== ' ') { return; }
+            event.preventDefault();
+            addWidgetNearSelection(type);
         });
 
-        // Palette drag into the canvas iframe.
+        // Palette drag into the canvas iframe. The canvas is a separate
+        // document, where Chromium does not expose the custom dataTransfer
+        // payload at drop time, so announce the drag over postMessage too.
         if (button.hasAttribute('draggable')) {
             button.addEventListener('dragstart', function (event) {
                 event.dataTransfer.setData('application/x-cz-palette', type);
                 event.dataTransfer.effectAllowed = 'copy';
+                postToCanvas({ type: 'palette-drag', widgetType: type });
+            });
+            button.addEventListener('dragend', function () {
+                postToCanvas({ type: 'palette-drag-end' });
             });
         }
     });

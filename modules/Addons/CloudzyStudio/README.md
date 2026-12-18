@@ -2,7 +2,7 @@
 
 The admin half of the **Cloudzy** theme for [PNLCS](https://pnlcs.com): a Style Builder that generates the whole design from brand inputs, a homepage builder, brand identity fields and a style library — modeled on the workflow of [Lagom's Style Builder](https://lagom.rsstudio.net/style-builder/).
 
-Version 1.3.1 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for live previews (the Website screen explains when its canvas is unavailable).
+Version 1.4.1 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for live previews (the Website screen explains when its canvas is unavailable).
 
 ## Requirements
 
@@ -80,6 +80,26 @@ hooks.php                client/admin head/footer assets and Appearance navigati
 - Studio only intercepts Appearance while the Cloudzy theme is active and an admin with `manage_settings` is signed in. Switching themes or deactivating the addon restores PNLCS's core Appearance editor and routes.
 
 ## Changelog
+
+### 1.4.2 — 2026-12-17
+
+- Restyle the Style toolbar as a compact strip: inline labels, one 36px control baseline, grouped fields that wrap as whole units on narrow screens, and a sticky bar that keeps **Save style** reachable while the page scrolls.
+- Accessibility pass: `aria-pressed` on the scheme/device toggles, `:focus-visible` outlines on every toolbar control, and the Topbar-only hint served through a visually hidden span via `aria-describedby`.
+- Trim the sidebar-mode option label to "Dual (rail + menu)".
+
+### 1.4.1 — 2026-12-17
+
+- Regroup the Style toolbar so labels stay with their controls when the row wraps; checkbox labels keep their clickable styling and controls gain hover states.
+- Live preview now switches the sidebar/topbar shell on Navigation change, receives the derived rail flag with every layout push, and starts the rail collapsed for the Collapsed-by-default mode. Side/Sidebar mode are disabled with a hint while Topbar is active.
+- Remove the unreachable sticky-off CSS/preview branches and add a layout whitelist test suite.
+
+### 1.4.0 — 2026-12-17
+
+- Add a **Button size** preset (S/M/L/XL) to the inspector Style tab. Text size still scales content text only; button size is the dedicated control for action buttons, with em-based padding so the whole control scales.
+
+### 1.3.2 — 2026-12-17
+
+- Fix palette-to-canvas dragging: Chromium never starts a native drag from a `<button>` even with `draggable="true"`, so the widget palette items are now role="button" divs with Enter/Space keyboard support.
 
 ### 1.3.1 — 2026-12-17
 
