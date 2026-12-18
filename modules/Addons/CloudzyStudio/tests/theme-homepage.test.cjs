@@ -14,7 +14,7 @@ const sectionScriptsSource = fs.readFileSync(path.join(themeRoot, 'views', 'sect
 test('theme welcome restores the homepage hero globe for PNLCS sections', () => {
     assert.match(
         welcomeSource,
-        /@if\(\$czPage === null\)[\s\S]*?cdn\.jsdelivr\.net\/npm\/three@0\.160\.0\/build\/three\.min\.js[\s\S]*?\/js\/hero-globe\.js\?v=1\.2\.6/
+        /@if\(\$czPage === null\)[\s\S]*?cdn\.jsdelivr\.net\/npm\/three@0\.160\.0\/build\/three\.min\.js[\s\S]*?\/js\/hero-globe\.js\?v=1\.2\.7/
     );
 });
 

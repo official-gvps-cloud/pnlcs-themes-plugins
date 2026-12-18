@@ -2,7 +2,7 @@
 
 The admin half of the **Cloudzy** theme for [PNLCS](https://pnlcs.com): a Style Builder that generates the whole design from brand inputs, a homepage builder, brand identity fields and a style library — modeled on the workflow of [Lagom's Style Builder](https://lagom.rsstudio.net/style-builder/).
 
-Version 1.4.2 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for live previews (the Website screen explains when its canvas is unavailable).
+Version 1.4.3 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for live previews (the Website screen explains when its canvas is unavailable).
 
 ## Requirements
 
@@ -20,6 +20,7 @@ Version 1.4.2 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy 
 
 - **Style** — the builder. Toolbar: Sidebar/Topbar navigation, side, Sidebar mode (Full/Rail/Collapsed/Dual), density, condensed rhythm, footer and boxed content; the sidebar stays sticky. Quick panel: style preset + brand colours + fonts + radius base + shadow feel, plus a theme-wide background style (Default, None, Contour/Swirl, Aurora, Mesh, Orbs, Grid, Glow, Noise) stored separately from the 56 tokens. Variables panel: per-token exceptions per scheme with "modified" badges and per-token reset. Dark-mode toggle for the client area. Preview: real client pages (dashboard, services, invoice, store, sign-in) with desktop/mobile and light/dark toggles.
 - **Website** — a live drag-and-drop canvas homepage builder (sections → columns → widgets). Drag widgets from the palette onto the canvas, reorder sections and widgets, resize columns on a 12-column grid, edit text in place, use the structure tree and inspector, undo/redo, and preview at desktop/tablet/mobile widths. The draft autosaves to a session-bound preview token; **Save homepage** publishes one JSON row in `addon_settings`. History offers revision preview and restore; deleting a revision requires confirmation, and Undo after restore returns to the previously published page as an unpublished draft. An empty/reset document falls back to PNLCS's HomepageSection loop, and the first open can seed from enabled PNLCS sections.
+- The Website starter templates and section presets include live product/domain/app catalogue widgets. Imported section text, promotion prices, testimonials and stats are carried through as configured; blank starter content does not invent prices, testimonials or metrics.
 - **Brand** — Studio identity (name, mark, tagline, logo) plus the PNLCS white-label fields (company name, URL, support email, copyright, remove branding), the site logo and favicon, the Hosting mega-menu promotion editor, and the **footer manager** (description, contact/support emails, website label/URL, copyright override, and Domains/Hosting/Support/GitHub/payment visibility toggles). These write the same core settings the old Appearance tabs did, so the admin bar, emails, invoices and setup checklist keep reading them.
 - **Theme** — installed themes: activate, upload a theme ZIP (full administrator only), download or delete. Activating a theme other than Cloudzy returns Setup → Appearance to PNLCS.
 - **Library** — saved styles, pages and sections (apply/export/import), per-page SEO overrides for PNLCS route families, full configuration export/import, diagnostics, and the reset switch (type `RESET`).
@@ -80,6 +81,13 @@ hooks.php                client/admin head/footer assets and Appearance navigati
 - Studio only intercepts Appearance while the Cloudzy theme is active and an admin with `manage_settings` is signed in. Switching themes or deactivating the addon restores PNLCS's core Appearance editor and routes.
 
 ## Changelog
+
+### 1.4.3 — 2026-12-18
+
+- Map known native homepage sections into editable Studio widgets, including configured hero details, plan promotions, FAQs, testimonials, metrics and CTAs; unknown native sections remain skipped.
+- Repair only untouched imported Docker Apps/Infrastructure heading placeholders in the editor draft, without publishing or modifying other page content.
+- Add live Docker app and domain pricing support, plus a Docker catalogue section preset and live commerce storefront template.
+- Refresh the Cloudzy Studio asset version.
 
 ### 1.4.2 — 2026-12-17
 

@@ -174,6 +174,109 @@ final class Page
     }
 
     /**
+     * Repair only the untouched heading placeholders emitted by older imports
+     * for the native Docker Apps and Infrastructure sections. The caller uses
+     * the returned document as an unsaved editor draft; every other section,
+     * widget, revision, template and stored page remains untouched.
+     *
+     * Passing contentBySlug makes this transformation usable without a PNLCS
+     * boot in regression tests. When omitted, content is read from the native
+     * homepage table only for placeholders that actually need repair.
+     *
+     * @param  array<string, mixed>  $document
+     * @param  array<string, mixed>|null  $contentBySlug
+     * @return array<string, mixed>
+     */
+    public static function repairImportedPlaceholders(array $document, ?array $contentBySlug = null): array
+    {
+        $targets = [
+            'seed-docker-apps' => 'docker-apps',
+            'seed-infrastructure' => 'infrastructure',
+        ];
+        $changed = false;
+
+        foreach (($document['sections'] ?? []) as $sectionIndex => $section) {
+            if (! is_array($section)) {
+                continue;
+            }
+            $id = (string) ($section['id'] ?? '');
+            $slug = $targets[$id] ?? null;
+            if ($slug === null || ! self::isImportedHeadingPlaceholder($section, $slug)) {
+                continue;
+            }
+
+            if ($contentBySlug === null) {
+                $content = self::homepageContentFor($slug);
+            } else {
+                $content = $contentBySlug[$slug] ?? [];
+            }
+            $mapped = self::mapSectionToWidgets($slug, $content);
+            $replacement = $mapped['columns'][0]['widgets'][0] ?? null;
+            $old = $section['columns'][0]['widgets'][0] ?? null;
+            if (! is_array($replacement) || ! is_array($old)) {
+                continue;
+            }
+            if ($slug === 'infrastructure') {
+                $props = $replacement['props'] ?? [];
+                if (trim((string) ($props['title'] ?? '').(string) ($props['subtitle'] ?? '')) === ''
+                    && empty($props['items'])) {
+                    continue;
+                }
+            }
+
+            // Retain the widget's identity and non-content editor settings.
+            foreach (['id', 'style', 'motion', 'anchor', 'class', 'visibility'] as $key) {
+                if (array_key_exists($key, $old)) {
+                    $replacement[$key] = $old[$key];
+                }
+            }
+            $document['sections'][$sectionIndex]['columns'][0]['widgets'][0] = $replacement;
+            $changed = true;
+        }
+
+        return $changed ? self::sanitize($document) : $document;
+    }
+
+    /**
+     * Whether this is still the exact single-heading placeholder written by
+     * the old generic importer, rather than a section the operator edited.
+     *
+     * @param  array<string, mixed>  $section
+     */
+    private static function isImportedHeadingPlaceholder(array $section, string $slug): bool
+    {
+        $columns = $section['columns'] ?? [];
+        if (! is_array($columns) || count($columns) !== 1) {
+            return false;
+        }
+        $widgets = $columns[0]['widgets'] ?? [];
+        if (! is_array($widgets) || count($widgets) !== 1) {
+            return false;
+        }
+        $widget = $widgets[0] ?? null;
+        if (! is_array($widget) || ($widget['type'] ?? '') !== 'heading') {
+            return false;
+        }
+
+        return (string) ($widget['props']['text'] ?? '') === ucwords(str_replace('-', ' ', $slug));
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<string, mixed>|array<string, mixed>
+     */
+    private static function homepageContentFor(string $slug)
+    {
+        try {
+            return HomepageContent::query()
+                ->where('section_slug', $slug)
+                ->get()
+                ->keyBy('content_key');
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
      * @param  array<string, mixed>  $section
      * @return array<string, mixed>|null
      */
@@ -371,7 +474,13 @@ final class Page
                 if ($key === 'icon') {
                     $limit = 60;
                 }
-                $row[$key] = self::text($item[$key] ?? '', $limit);
+                if ($key === 'src') {
+                    $row[$key] = self::imageSrc((string) ($item[$key] ?? ''));
+                } elseif (in_array($key, ['url', 'link', 'cta_url', 'button_url'], true)) {
+                    $row[$key] = self::url($item[$key] ?? '');
+                } else {
+                    $row[$key] = self::text($item[$key] ?? '', $limit);
+                }
             }
             $out[] = $row;
         }
@@ -408,7 +517,7 @@ final class Page
         if ($url === '') {
             return '#';
         }
-        if (str_starts_with($url, '/') || str_starts_with($url, '#')) {
+        if ((str_starts_with($url, '/') && ! str_starts_with($url, '//')) || str_starts_with($url, '#')) {
             return mb_substr($url, 0, 500);
         }
         if (preg_match('#^https?://#i', $url) === 1) {
@@ -829,7 +938,7 @@ final class Page
      * @param  \Illuminate\Support\Collection<string, mixed>|array<string, mixed>  $content
      * @return array<string, mixed>|null
      */
-    private static function mapSectionToWidgets(string $slug, $content): ?array
+    public static function mapSectionToWidgets(string $slug, $content): ?array
     {
         $get = function (string $key) use ($content): string {
             if (is_array($content)) {
@@ -856,9 +965,19 @@ final class Page
                         'type' => 'hero',
                         'props' => [
                             'title' => $get('title') !== '' ? $get('title') : $get('headline'),
-                            'subtitle' => $get('subtitle') !== '' ? $get('subtitle') : $get('description'),
+                            'subtitle' => $get('subtitle'),
+                            'description' => $get('description'),
+                            'badge_text' => $get('badge_text'),
                             'button_label' => $get('button_text') !== '' ? $get('button_text') : $get('cta_text'),
                             'button_url' => $get('button_url') !== '' ? $get('button_url') : $get('cta_url'),
+                            'stat_1_icon' => $get('stat_1_icon'),
+                            'stat_1_text' => $get('stat_1_text'),
+                            'stat_2_icon' => $get('stat_2_icon'),
+                            'stat_2_text' => $get('stat_2_text'),
+                            'callout_1_icon' => $get('callout_1_icon'),
+                            'callout_1_text' => $get('callout_1_text'),
+                            'callout_2_icon' => $get('callout_2_icon'),
+                            'callout_2_text' => $get('callout_2_text'),
                             'align' => 'center',
                         ],
                     ]],
@@ -876,6 +995,69 @@ final class Page
                         'props' => [
                             'title' => $get('title'),
                             'subtitle' => $get('subtitle'),
+                            'placeholder' => $get('placeholder') !== '' ? $get('placeholder') : 'Enter your domain name...',
+                        ],
+                    ]],
+                ]],
+            ],
+            'docker-apps' => [
+                'id' => 'seed-docker-apps',
+                'layout' => 'full',
+                'padding' => 'lg',
+                'background' => 'default',
+                'columns' => [[
+                    'widgets' => [[
+                        'id' => 'seed-docker-apps-w',
+                        'type' => 'docker-apps',
+                        'props' => [
+                            'eyebrow' => $get('eyebrow'),
+                            'title' => $get('title') !== '' ? $get('title') : 'Docker app catalogue',
+                            'subtitle' => $get('subtitle'),
+                            'limit' => $get('limit') !== '' ? $get('limit') : '24',
+                            'point_1' => $get('point_1'),
+                            'point_2' => $get('point_2'),
+                            'point_3' => $get('point_3'),
+                            'cta_text' => $get('cta_text'),
+                            'cta_url' => $get('cta_url'),
+                            'cta2_text' => $get('cta2_text'),
+                            'cta2_url' => $get('cta2_url'),
+                            'variant' => 'showcase',
+                        ],
+                    ]],
+                ]],
+            ],
+            'infrastructure' => [
+                'id' => 'seed-infrastructure',
+                'layout' => 'full',
+                'padding' => 'lg',
+                'background' => 'default',
+                'columns' => [[
+                    'widgets' => [[
+                        'id' => 'seed-infrastructure-w',
+                        'type' => 'features',
+                        'props' => [
+                            'title' => $get('title'),
+                            'subtitle' => $get('subtitle'),
+                            'items' => self::decodeItems($get('cards'), ['icon', 'title', 'desc']),
+                            'variant' => 'cards',
+                        ],
+                    ]],
+                ]],
+            ],
+            'promo-cards' => [
+                'id' => 'seed-promo-cards',
+                'layout' => 'full',
+                'padding' => 'lg',
+                'background' => 'tinted',
+                'columns' => [[
+                    'widgets' => [[
+                        'id' => 'seed-promo-cards-w',
+                        'type' => 'promo-cards',
+                        'props' => [
+                            'title' => $get('title'),
+                            'subtitle' => $get('subtitle'),
+                            'items' => self::decodePromoCards($get('cards')),
+                            'variant' => 'cards',
                         ],
                     ]],
                 ]],
@@ -892,6 +1074,48 @@ final class Page
                         'props' => [
                             'title' => $get('title'),
                             'subtitle' => $get('subtitle'),
+                            'product_type' => $slug === 'vps-plans' ? 'vps' : 'hosting',
+                            'limit' => $slug === 'vps-plans' ? '4' : '3',
+                            'aside_icon' => $get($slug === 'vps-plans' ? 'visual_icon' : 'promo_icon'),
+                            'aside_title' => $get($slug === 'vps-plans' ? 'visual_title' : 'promo_title'),
+                            'aside_text' => $get($slug === 'vps-plans' ? 'visual_desc' : 'promo_text'),
+                            'aside_button_label' => $slug === 'vps-plans' ? '' : $get('promo_cta'),
+                            'aside_button_url' => $slug === 'vps-plans' ? '' : '/client/store',
+                        ],
+                    ]],
+                ]],
+            ],
+            'stats' => [
+                'id' => 'seed-stats',
+                'layout' => 'full',
+                'padding' => 'md',
+                'background' => 'default',
+                'columns' => [[
+                    'widgets' => [[
+                        'id' => 'seed-stats-w',
+                        'type' => 'stats',
+                        'props' => [
+                            'title' => $get('title'),
+                            'items' => self::decodeStats($get('items')),
+                            'variant' => 'row',
+                        ],
+                    ]],
+                ]],
+            ],
+            'testimonials' => [
+                'id' => 'seed-testimonials',
+                'layout' => 'full',
+                'padding' => 'lg',
+                'background' => 'tinted',
+                'columns' => [[
+                    'widgets' => [[
+                        'id' => 'seed-testimonials-w',
+                        'type' => 'testimonials',
+                        'props' => [
+                            'title' => $get('title'),
+                            'subtitle' => $get('subtitle'),
+                            'items' => self::decodeTestimonials($get('items')),
+                            'variant' => 'cards',
                         ],
                     ]],
                 ]],
@@ -907,6 +1131,7 @@ final class Page
                         'type' => 'faq',
                         'props' => [
                             'title' => $get('title'),
+                            'subtitle' => $get('subtitle'),
                             'items' => self::decodeItems($get('items'), ['question', 'answer']),
                         ],
                     ]],
@@ -924,8 +1149,9 @@ final class Page
                         'props' => [
                             'title' => $get('title'),
                             'subtitle' => $get('subtitle'),
-                            'button_label' => $get('button_text'),
-                            'button_url' => $get('button_url'),
+                            'button_label' => $get('button_text') !== '' ? $get('button_text') : $get('cta_text'),
+                            'button_url' => $get('button_url') !== '' ? $get('button_url') : $get('cta_url'),
+                            'note' => $get('note_text'),
                         ],
                     ]],
                 ]],
@@ -1001,23 +1227,10 @@ final class Page
                     ]],
                 ]],
             ],
-            default => [
-                'id' => 'seed-'.$slug,
-                'layout' => 'full',
-                'padding' => 'lg',
-                'background' => 'default',
-                'columns' => [[
-                    'widgets' => [[
-                        'id' => 'seed-'.$slug.'-h',
-                        'type' => 'heading',
-                        'props' => [
-                            'text' => $get('title') !== '' ? $get('title') : ucwords(str_replace('-', ' ', $slug)),
-                            'level' => '2',
-                            'align' => 'center',
-                        ],
-                    ]],
-                ]],
-            ],
+            // Unknown native sections are skipped, never represented by an
+            // empty heading. Add an explicit mapping when a real editable
+            // widget exists for the section's data.
+            default => null,
         };
     }
 
@@ -1033,5 +1246,70 @@ final class Page
         }
 
         return self::sanitizeItems($decoded, $keys, 20);
+    }
+
+    /**
+     * @return array<int, array<string, string>>
+     */
+    private static function decodePromoCards(string $json): array
+    {
+        $decoded = json_decode($json, true);
+        if (! is_array($decoded)) {
+            return [];
+        }
+
+        return self::sanitizeItems($decoded, ['title', 'subtitle', 'old_price', 'new_price', 'period', 'cta_text', 'cta_url'], 8);
+    }
+
+    /**
+     * PNLCS calls a testimonial's body `text`; the Studio widget uses `quote`.
+     *
+     * @return array<int, array<string, string>>
+     */
+    private static function decodeTestimonials(string $json): array
+    {
+        $decoded = json_decode($json, true);
+        if (! is_array($decoded)) {
+            return [];
+        }
+        $items = [];
+        foreach (array_slice(array_values($decoded), 0, 9) as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $items[] = [
+                'quote' => $item['text'] ?? $item['quote'] ?? '',
+                'name' => $item['name'] ?? '',
+                'role' => $item['role'] ?? '',
+            ];
+        }
+
+        return self::sanitizeItems($items, ['quote', 'name', 'role'], 9);
+    }
+
+    /**
+     * PNLCS stats use separate number/suffix fields; the Studio widget keeps
+     * their displayed value together without changing the stored source.
+     *
+     * @return array<int, array<string, string>>
+     */
+    private static function decodeStats(string $json): array
+    {
+        $decoded = json_decode($json, true);
+        if (! is_array($decoded)) {
+            return [];
+        }
+        $items = [];
+        foreach (array_slice(array_values($decoded), 0, 6) as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $items[] = [
+                'value' => (string) ($item['number'] ?? $item['value'] ?? '').(string) ($item['suffix'] ?? ''),
+                'label' => $item['label'] ?? '',
+            ];
+        }
+
+        return self::sanitizeItems($items, ['value', 'label'], 6);
     }
 }

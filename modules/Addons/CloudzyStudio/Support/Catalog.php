@@ -5,6 +5,10 @@ namespace Modules\Addons\CloudzyStudio\Support;
 use App\Models\Product;
 use App\Models\ProductGroup;
 use App\Models\DomainPricing;
+use App\Models\DockerApp;
+use App\Models\Server;
+use App\Services\Module\ModuleRegistry;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * The public navigation catalog: the real visible product groups and active
@@ -157,6 +161,90 @@ final class Catalog
     }
 
     /**
+     * Enabled extension pricing in the homepage's preferred order. When the
+     * core suggestion helper is available, use the same operator-selected
+     * order as PNLCS's native homepage, then fill any remaining slots with the
+     * enabled catalogue.
+     *
+     * @return \Illuminate\Support\Collection<int, \App\Models\DomainPricing>|array<int, mixed>
+     */
+    public static function domainPricing(int $limit = 8)
+    {
+        $limit = max(1, min(40, $limit));
+
+        try {
+            if (class_exists(\App\Support\DomainSuggestions::class)) {
+                $suggested = \App\Support\DomainSuggestions::tlds();
+                $available = DomainPricing::where('enabled', true)
+                    ->whereIn('extension', $suggested)
+                    ->get()
+                    ->keyBy('extension');
+                $rows = collect($suggested)
+                    ->map(static fn ($tld) => $available->get($tld))
+                    ->filter()
+                    ->take($limit)
+                    ->values();
+
+                if ($rows->count() < $limit) {
+                    $rows = $rows->concat(
+                        DomainPricing::where('enabled', true)
+                            ->when($rows->isNotEmpty(), static fn ($query) => $query->whereNotIn('extension', $rows->pluck('extension')->all()))
+                            ->orderByDesc('is_popular')
+                            ->orderBy('sort_order')
+                            ->orderBy('extension')
+                            ->take($limit - $rows->count())
+                            ->get()
+                    )->values();
+                }
+
+                return $rows;
+            }
+
+            return DomainPricing::where('enabled', true)
+                ->orderByDesc('is_popular')
+                ->orderBy('sort_order')
+                ->orderBy('extension')
+                ->take($limit)
+                ->get();
+        } catch (\Throwable) {
+            return class_exists(\Illuminate\Support\Collection::class) ? collect() : [];
+        }
+    }
+
+    /**
+     * Sellable Docker applications from the active Panelica catalogue,
+     * decorated with the operator's local logos and presentation settings.
+     * Shares the native homepage cache key so the panel is not queried twice
+     * during one request or between the native and freeform homepages.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function dockerApps(): array
+    {
+        if (! class_exists(DockerApp::class) || ! class_exists(Server::class) || ! class_exists(ModuleRegistry::class)) {
+            return [];
+        }
+
+        try {
+            $server = Server::where('type', 'panelica')->where('active', true)->first();
+            if (! $server) {
+                return [];
+            }
+
+            $key = 'showcase-apps:'.$server->id.':'.optional($server->updated_at)->timestamp;
+            $templates = Cache::get($key);
+            if (! is_array($templates)) {
+                $templates = self::panelAppTemplates($server);
+                Cache::put($key, $templates, $templates === [] ? 60 : 300);
+            }
+
+            return DockerApp::decorate($templates, sellableOnly: true);
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
      * Payment badges selectable in the footer manager. Each id maps to a local
      * SVG shipped with the theme (the footer renders <img>, never hotlinked
      * brand assets). Order here is the display order in the editor and footer.
@@ -214,6 +302,25 @@ final class Catalog
             return (string) route('client.store.configure', $product);
         } catch (\Throwable) {
             return '';
+        }
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private static function panelAppTemplates($server): array
+    {
+        try {
+            $module = app(ModuleRegistry::class)->getServerModule('panelica');
+            if (! $module || ! method_exists($module, 'appTemplates')) {
+                return [];
+            }
+
+            $templates = $module->appTemplates($server);
+
+            return is_array($templates) ? $templates : [];
+        } catch (\Throwable) {
+            return [];
         }
     }
 }

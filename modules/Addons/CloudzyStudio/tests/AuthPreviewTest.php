@@ -61,6 +61,23 @@ final class AuthPreviewTest extends TestCase
         }
     }
 
+    public function test_builder_document_and_live_catalogue_widgets_compile_as_blade(): void
+    {
+        $compiler = new \Illuminate\View\Compilers\BladeCompiler(
+            new \Illuminate\Filesystem\Filesystem(),
+            dirname(__DIR__, 4)
+        );
+
+        foreach ([
+            'themes/cloudzy/views/cloudzy-preview/website.blade.php',
+            'themes/cloudzy/views/page/document.blade.php',
+            'themes/cloudzy/views/page/widget.blade.php',
+        ] as $path) {
+            $compiled = $compiler->compileString($this->source($path));
+            $this->assertNotEmpty(token_get_all($compiled, TOKEN_PARSE), "{$path} failed Blade/PHP parsing.");
+        }
+    }
+
     public function test_style_and_decoration_messages_are_reapplied_and_reflected_by_auth_css(): void
     {
         $layout = $this->source('themes/cloudzy/views/cloudzy-preview/layout.blade.php');

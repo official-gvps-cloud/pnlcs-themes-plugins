@@ -24,6 +24,13 @@ class NavCatalogTest extends TestCase
         $this->assertFalse(Catalog::isServerProduct('Business Hosting', ''));
     }
 
+    public function test_live_commerce_catalogs_fail_soft_without_the_pnlcs_runtime(): void
+    {
+        $this->assertSame([], Catalog::dockerApps());
+        $pricing = Catalog::domainPricing();
+        $this->assertCount(0, $pricing);
+    }
+
     public function test_a_non_generic_server_module_type_marks_a_product_as_server(): void
     {
         $this->assertTrue(Catalog::isServerProduct('Starter', 'linode'));

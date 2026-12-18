@@ -1975,7 +1975,7 @@
                     : { document: doc, savedJson: sentJson });
             doc = reconciliation.document;
             savedJson = reconciliation.savedJson;
-            var banner = root.querySelector('[data-cz-seed-banner], [data-cz-library-draft-banner]');
+            var banner = root.querySelector('[data-cz-seed-banner], [data-cz-repair-banner], [data-cz-library-draft-banner]');
             if (banner) { banner.remove(); }
             showError('');
             markDirty();

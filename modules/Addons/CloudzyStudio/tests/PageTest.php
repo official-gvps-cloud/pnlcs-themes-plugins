@@ -345,4 +345,170 @@ class PageTest extends TestCase
         $this->assertSame('centered', $widgets[1]['props']['variant']);
         $this->assertArrayNotHasKey('variant', $widgets[2]['props']);
     }
+
+    public function test_native_homepage_sections_map_to_editable_widgets_or_are_skipped(): void
+    {
+        $hero = Page::mapSectionToWidgets('hero', [
+            'title' => 'Homepage title',
+            'description' => 'Existing site description',
+            'badge_text' => 'Existing badge',
+            'stat_1_text' => 'Existing stat',
+            'callout_2_text' => 'Existing callout',
+            'cta_text' => 'Continue',
+            'cta_url' => '/client/register',
+        ]);
+        $heroProps = $hero['columns'][0]['widgets'][0]['props'];
+        $this->assertSame('hero', $hero['columns'][0]['widgets'][0]['type']);
+        $this->assertSame('Existing site description', $heroProps['description']);
+        $this->assertSame('Existing badge', $heroProps['badge_text']);
+        $this->assertSame('Existing stat', $heroProps['stat_1_text']);
+        $this->assertSame('Existing callout', $heroProps['callout_2_text']);
+
+        $domain = Page::mapSectionToWidgets('domain-search', [
+            'title' => 'Find a domain',
+            'subtitle' => 'Search available names',
+            'placeholder' => 'yourname.example',
+        ]);
+        $this->assertSame('domain-search', $domain['columns'][0]['widgets'][0]['type']);
+        $this->assertSame('yourname.example', $domain['columns'][0]['widgets'][0]['props']['placeholder']);
+
+        $apps = Page::mapSectionToWidgets('docker-apps', [
+            'title' => 'Available applications',
+            'subtitle' => 'Browse the current catalogue',
+            'limit' => '48',
+            'point_1' => 'Operator-provided highlight',
+        ]);
+        $this->assertSame('docker-apps', $apps['columns'][0]['widgets'][0]['type']);
+        $this->assertSame('48', $apps['columns'][0]['widgets'][0]['props']['limit']);
+        $this->assertSame('Operator-provided highlight', $apps['columns'][0]['widgets'][0]['props']['point_1']);
+
+        $infrastructure = Page::mapSectionToWidgets('infrastructure', [
+            'title' => 'Infrastructure',
+            'subtitle' => 'Operator-provided summary',
+            'cards' => json_encode([['icon' => 'ri-server-line', 'title' => 'Configured feature', 'desc' => 'Configured detail']]),
+        ]);
+        $this->assertSame('features', $infrastructure['columns'][0]['widgets'][0]['type']);
+        $this->assertSame('Configured feature', $infrastructure['columns'][0]['widgets'][0]['props']['items'][0]['title']);
+
+        $hosting = Page::mapSectionToWidgets('hosting-plans', [
+            'title' => 'Hosting products',
+            'promo_title' => 'Existing promotion',
+            'promo_text' => 'Existing promotion details',
+            'promo_cta' => 'View plans',
+            'promo_icon' => 'ri-gift-line',
+        ]);
+        $this->assertSame('hosting', $hosting['columns'][0]['widgets'][0]['props']['product_type']);
+        $this->assertSame('Existing promotion', $hosting['columns'][0]['widgets'][0]['props']['aside_title']);
+
+        $vps = Page::mapSectionToWidgets('vps-plans', [
+            'title' => 'Server products',
+            'visual_title' => 'Existing visual title',
+            'visual_desc' => 'Existing visual description',
+        ]);
+        $this->assertSame('vps', $vps['columns'][0]['widgets'][0]['props']['product_type']);
+        $this->assertSame('Existing visual description', $vps['columns'][0]['widgets'][0]['props']['aside_text']);
+
+        $promos = Page::mapSectionToWidgets('promo-cards', [
+            'cards' => json_encode([[
+                'title' => 'Existing offer',
+                'old_price' => '$10',
+                'new_price' => '$8',
+                'cta_text' => 'View offer',
+                'cta_url' => '/client/store',
+            ]]),
+        ]);
+        $this->assertSame('promo-cards', $promos['columns'][0]['widgets'][0]['type']);
+        $this->assertSame('$8', $promos['columns'][0]['widgets'][0]['props']['items'][0]['new_price']);
+
+        $stats = Page::mapSectionToWidgets('stats', [
+            'items' => json_encode([['number' => '5', 'suffix' => '+', 'label' => 'Configured metric']]),
+        ]);
+        $this->assertSame('5+', $stats['columns'][0]['widgets'][0]['props']['items'][0]['value']);
+
+        $testimonials = Page::mapSectionToWidgets('testimonials', [
+            'subtitle' => 'Existing subtitle',
+            'items' => json_encode([['text' => 'Existing quote', 'name' => 'Existing author', 'role' => 'Existing role']]),
+        ]);
+        $this->assertSame('Existing quote', $testimonials['columns'][0]['widgets'][0]['props']['items'][0]['quote']);
+        $this->assertSame('Existing subtitle', $testimonials['columns'][0]['widgets'][0]['props']['subtitle']);
+
+        $cta = Page::mapSectionToWidgets('cta-banner', [
+            'title' => 'Existing CTA',
+            'cta_text' => 'Continue',
+            'cta_url' => '/client/register',
+            'note_text' => 'Existing note',
+        ]);
+        $ctaProps = $cta['columns'][0]['widgets'][0]['props'];
+        $this->assertSame('Continue', $ctaProps['button_label']);
+        $this->assertSame('/client/register', $ctaProps['button_url']);
+        $this->assertSame('Existing note', $ctaProps['note']);
+
+        $this->assertNull(Page::mapSectionToWidgets('unsupported-native-section', ['title' => 'Do not turn this into a blank heading']));
+    }
+
+    public function test_import_placeholder_repair_preserves_other_content_and_only_replaces_untouched_placeholders(): void
+    {
+        $document = Page::sanitize(['sections' => [
+            [
+                'id' => 'seed-docker-apps',
+                'layout' => 'full',
+                'columns' => [[
+                    'widgets' => [[
+                        'id' => 'seed-app-heading',
+                        'type' => 'heading',
+                        'class' => 'keep-this',
+                        'props' => ['text' => 'Docker Apps', 'level' => '2', 'align' => 'center'],
+                    ]],
+                ]],
+            ],
+            [
+                'id' => 'custom-section',
+                'layout' => 'full',
+                'columns' => [[
+                    'widgets' => [[
+                        'id' => 'custom-title',
+                        'type' => 'heading',
+                        'props' => ['text' => 'Operator custom title'],
+                    ]],
+                ]],
+            ],
+        ]]);
+
+        $repaired = Page::repairImportedPlaceholders($document, [
+            'docker-apps' => ['title' => 'Current app catalogue'],
+        ]);
+
+        $repairedWidget = $repaired['sections'][0]['columns'][0]['widgets'][0];
+        $this->assertSame('docker-apps', $repairedWidget['type']);
+        $this->assertSame('Current app catalogue', $repairedWidget['props']['title']);
+        $this->assertSame('seed-app-heading', $repairedWidget['id']);
+        $this->assertSame('keep-this', $repairedWidget['class']);
+        $this->assertSame($document['sections'][1], $repaired['sections'][1]);
+
+        $editedPlaceholder = $document;
+        $editedPlaceholder['sections'][0]['columns'][0]['widgets'][0]['props']['text'] = 'My edited apps heading';
+        $this->assertSame(
+            $editedPlaceholder,
+            Page::repairImportedPlaceholders($editedPlaceholder, ['docker-apps' => ['title' => 'Current app catalogue']])
+        );
+    }
+
+    public function test_item_urls_are_sanitized_without_changing_price_copy(): void
+    {
+        $clean = Page::sanitize(['sections' => [[
+            'layout' => 'full',
+            'columns' => [['widgets' => [[
+                'type' => 'promo-cards',
+                'props' => ['items' => [[
+                    'title' => 'Offer',
+                    'new_price' => '$9.99',
+                    'cta_url' => 'javascript:alert(1)',
+                ]]],
+            ]]]],
+        ]]]);
+
+        $item = $clean['sections'][0]['columns'][0]['widgets'][0]['props']['items'][0];
+        $this->assertSame('$9.99', $item['new_price']);
+        $this->assertSame('#', $item['cta_url']);
+    }
 }

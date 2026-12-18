@@ -2,12 +2,12 @@
 
 A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. Sidebar or topbar navigation, an optional dual context column, one design-token system, and light/dark schemes — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.1.5 · Requires PNLCS `>=1.37 <2`.
+Version 1.1.6 · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
 - **Client area**: the portal shell (sidebar or topbar, left/right, collapsible rail, comfortable/compact density, condensed rhythm, boxed content) is replaced; every PNLCS form, route and guard keeps working.
-- **Public site**: the homepage, legal and auth pages are restyled through the 56 theme tokens plus `website.css` — including the homepage sections PNLCS's own builder manages.
+- **Public site**: the homepage, legal and auth pages are restyled through the 56 theme tokens plus `website.css` — including the homepage sections PNLCS's own builder manages. With Cloudzy Studio, known native sections can be edited in the freeform canvas while commerce widgets use live PNLCS products, domain pricing and Docker apps.
 - **Everything else** (admin area, order process internals) is untouched.
 - The theme is complete on its own: with the addon absent it falls back to the shipped **Clearwater** light look and a dark palette. Cloudzy Studio adds the Style Builder, homepage editor, brand fields and the style library.
 
@@ -83,6 +83,12 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 - **Dark mode looks off** — with the Studio active, dark tokens come from the Style Builder's dark scheme; without it, the theme ships a fallback dark palette.
 
 ## Changelog
+
+### 1.1.6 — 2026-12-18
+
+- Render the Cloudzy Studio storefront, imported native homepage sections and live commerce widgets with responsive product, domain pricing and Docker app layouts.
+- Preserve the existing domain-search form contract and use configured PNLCS catalogue values instead of hardcoded prices.
+- Refresh theme asset cache-busting to 1.2.7.
 
 ### 1.1.5 — 2026-12-17
 

@@ -23,7 +23,7 @@ use Modules\Addons\CloudzyStudio\Support\Style;
 class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 {
     /** Cache-busting version for the asset route. Keep in step with getVersion(). */
-    public const VERSION = '1.4.2';
+    public const VERSION = '1.4.3';
 
     public function getName(): string
     {
@@ -42,7 +42,7 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function getVersion(): string
     {
-        return '1.4.2';
+        return '1.4.3';
     }
 
     public function getAuthor(): string
@@ -56,6 +56,15 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
     public function changelog(): array
     {
         return [
+            [
+                'version' => '1.4.3',
+                'date' => '2026-12-18',
+                'changes' => [
+                    'Bring the Website builder starter content closer to the native PNLCS homepage: map configured section details into editable widgets, repair only untouched Docker Apps/Infrastructure import placeholders in the unsaved draft, and add live Panelica apps and domain pricing.',
+                    'Add the Docker catalogue section preset and storefront page template; keep sample plan prices, testimonials and metrics empty rather than presenting fabricated commercial claims.',
+                    'Refresh the Cloudzy Studio asset version for the editor updates.',
+                ],
+            ],
             [
                 'version' => '1.4.2',
                 'date' => '2026-12-17',

@@ -45,7 +45,7 @@ class WidgetsTest extends TestCase
 
     public function test_new_widgets_survive_sanitize(): void
     {
-        $types = ['gallery', 'testimonials', 'stats', 'logos', 'tabs', 'video', 'pricing-compare', 'contact-form', 'newsletter'];
+        $types = ['gallery', 'testimonials', 'stats', 'logos', 'tabs', 'video', 'pricing-compare', 'contact-form', 'newsletter', 'docker-apps', 'promo-cards'];
         foreach ($types as $type) {
             $clean = Page::sanitize([
                 'sections' => [[
@@ -133,6 +133,17 @@ class WidgetsTest extends TestCase
         $widget = $clean['sections'][0]['columns'][0]['widgets'][0];
         $this->assertSame(['plain', 'box'], Widgets::variants('cta'));
         $this->assertSame('plain', $widget['props']['variant']);
+    }
+
+    public function test_commerce_widgets_expose_live_catalogue_controls_and_variants(): void
+    {
+        $registry = Widgets::all();
+        $this->assertSame(['showcase', 'grid', 'compact'], $registry['docker-apps']['variants']);
+        $this->assertContains('limit', array_column($registry['docker-apps']['fields'], 'key'));
+        $this->assertContains('placeholder', array_column($registry['domain-search']['fields'], 'key'));
+        $this->assertContains('product_type', array_column($registry['hosting-plans']['fields'], 'key'));
+        $this->assertSame(['cards', 'compact'], $registry['promo-cards']['variants']);
+        $this->assertSame('commerce', strtolower($registry['docker-apps']['category']));
     }
 
     public function test_section_presets_are_valid_documents(): void
@@ -267,6 +278,44 @@ class WidgetsTest extends TestCase
             foreach ($clean['sections'] as $section) {
                 foreach ($section['columns'] as $column) {
                     $this->assertNotEmpty($column['widgets'], $key.' has an empty column');
+                }
+            }
+        }
+    }
+
+    public function test_storefront_template_uses_live_commerce_widgets(): void
+    {
+        $template = PageTemplates::all()['storefront'];
+        $clean = Page::sanitize($template['document']);
+        $types = [];
+        foreach ($clean['sections'] as $section) {
+            foreach ($section['columns'] as $column) {
+                foreach ($column['widgets'] as $widget) {
+                    $types[] = $widget['type'];
+                }
+            }
+        }
+
+        $this->assertContains('domain-search', $types);
+        $this->assertContains('hosting-plans', $types);
+        $this->assertContains('docker-apps', $types);
+        $this->assertNotContains('pricing-compare', $types);
+    }
+
+    public function test_commerce_presets_do_not_seed_fake_prices_or_customer_quotes(): void
+    {
+        $planPreset = SectionPresets::all()['plans']['section'];
+        $this->assertSame([], $planPreset['columns'][0]['widgets'][0]['props']['items'] ?? []);
+
+        foreach (PageTemplates::all() as $template) {
+            $clean = Page::sanitize($template['document']);
+            foreach ($clean['sections'] as $section) {
+                foreach ($section['columns'] as $column) {
+                    foreach ($column['widgets'] as $widget) {
+                        if (in_array($widget['type'], ['testimonials', 'stats', 'pricing-compare'], true)) {
+                            $this->assertSame([], $widget['props']['items'] ?? []);
+                        }
+                    }
                 }
             }
         }

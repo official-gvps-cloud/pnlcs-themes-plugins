@@ -23,8 +23,8 @@ final class SectionPresets
                 'icon' => 'ri-rocket-line',
                 'section' => self::section('primary', 'xl', [
                     self::widget('hero', [
-                        'title' => 'Hosting that simply works',
-                        'subtitle' => 'Fast, secure hosting with support that answers.',
+                        'title' => 'Find a service that fits',
+                        'subtitle' => 'Explore the available services and domain options.',
                         'button_label' => 'View plans',
                         'button_url' => '/client/store',
                         'align' => 'center',
@@ -39,14 +39,10 @@ final class SectionPresets
                 'icon' => 'ri-layout-grid-line',
                 'section' => self::section('default', 'lg', [
                     self::widget('features', [
-                        'title' => 'Everything you need to launch',
-                        'subtitle' => 'A complete hosting stack, managed for you.',
+                        'title' => 'Service features',
+                        'subtitle' => 'Add details that match your current offer.',
                         'variant' => 'grid',
-                        'items' => [
-                            ['icon' => 'ri-flashlight-line', 'title' => 'Fast by default', 'desc' => 'NVMe storage and a tuned stack keep pages quick.'],
-                            ['icon' => 'ri-shield-check-line', 'title' => 'Secure', 'desc' => 'Free SSL, firewalls and daily backups.'],
-                            ['icon' => 'ri-customer-service-2-line', 'title' => 'Human support', 'desc' => 'Real people, around the clock.'],
-                        ],
+                        'items' => [],
                     ]),
                 ]),
             ],
@@ -55,7 +51,28 @@ final class SectionPresets
                 'description' => 'Your live product catalogue as plan cards.',
                 'icon' => 'ri-price-tag-3-line',
                 'section' => self::section('tinted', 'lg', [
-                    self::widget('hosting-plans', ['title' => 'Pick your plan', 'subtitle' => 'Upgrade any time as you grow.', 'variant' => 'cards']),
+                    self::widget('hosting-plans', ['title' => 'Available plans', 'subtitle' => '', 'variant' => 'cards']),
+                ]),
+            ],
+            'docker-apps' => [
+                'label' => 'Docker app catalogue',
+                'description' => 'Show sellable apps from the live Panelica catalogue.',
+                'icon' => 'ri-apps-2-line',
+                'section' => self::section('default', 'lg', [
+                    self::widget('docker-apps', [
+                        'title' => 'Docker app catalogue',
+                        'subtitle' => '',
+                        'limit' => '24',
+                        'variant' => 'showcase',
+                    ]),
+                ]),
+            ],
+            'promotions' => [
+                'label' => 'Promotion cards',
+                'description' => 'Add the current offer details and prices supplied by your business.',
+                'icon' => 'ri-coupon-3-line',
+                'section' => self::section('tinted', 'lg', [
+                    self::widget('promo-cards', ['title' => 'Current offers', 'items' => [], 'variant' => 'cards']),
                 ]),
             ],
             'steps' => [
@@ -64,12 +81,12 @@ final class SectionPresets
                 'icon' => 'ri-list-ordered',
                 'section' => self::section('default', 'lg', [
                     self::widget('steps', [
-                        'title' => 'Online in minutes',
+                        'title' => 'Getting started',
                         'variant' => 'default',
                         'items' => [
-                            ['title' => 'Choose a plan', 'desc' => 'Pick what fits and check out.'],
-                            ['title' => 'We set it up', 'desc' => 'Your account is provisioned automatically.'],
-                            ['title' => 'Go live', 'desc' => 'Point your domain and publish.'],
+                            ['title' => 'Browse services', 'desc' => 'Review the available services.'],
+                            ['title' => 'Choose an option', 'desc' => 'Select the option that matches your needs.'],
+                            ['title' => 'Complete your order', 'desc' => 'Review your details and continue to checkout.'],
                         ],
                     ]),
                 ]),
@@ -82,11 +99,7 @@ final class SectionPresets
                     self::widget('faq', [
                         'title' => 'Questions, answered',
                         'variant' => 'simple',
-                        'items' => [
-                            ['question' => 'Can I upgrade later?', 'answer' => 'Yes — plans can be changed at any time from your client area.'],
-                            ['question' => 'Do you offer a money-back guarantee?', 'answer' => 'Contact support within the refund window and we will sort it out.'],
-                            ['question' => 'Is SSL included?', 'answer' => 'Free SSL is included with every hosting plan.'],
-                        ],
+                        'items' => [],
                     ]),
                 ]),
             ],
@@ -97,7 +110,7 @@ final class SectionPresets
                 'section' => self::section('primary', 'md', [
                     self::widget('cta', [
                         'title' => 'Ready to get started?',
-                        'subtitle' => 'Deploy your first site today.',
+                        'subtitle' => 'Choose an option to continue.',
                         'button_label' => 'Create an account',
                         'button_url' => '/client/register',
                         'variant' => 'plain',
@@ -110,13 +123,9 @@ final class SectionPresets
                 'icon' => 'ri-double-quotes-l',
                 'section' => self::section('tinted', 'lg', [
                     self::widget('testimonials', [
-                        'title' => 'Loved by growing teams',
+                        'title' => 'Customer testimonials',
                         'variant' => 'cards',
-                        'items' => [
-                            ['quote' => 'Fast hosting and faster support. Migration took minutes.', 'name' => 'Ana Kowalski', 'role' => 'CTO, Brightlane'],
-                            ['quote' => 'We moved three sites and cut our bill in half.', 'name' => 'Dev Patel', 'role' => 'Owner, Studio Nine'],
-                            ['quote' => 'Uptime has been flawless for two years.', 'name' => 'Mary Okafor', 'role' => 'Lead Dev, Keel'],
-                        ],
+                        'items' => [],
                     ]),
                 ]),
             ],
@@ -126,13 +135,9 @@ final class SectionPresets
                 'icon' => 'ri-bar-chart-line',
                 'section' => self::section('dark', 'md', [
                     self::widget('stats', [
-                        'title' => '',
-                        'variant' => 'row',
-                        'items' => [
-                            ['value' => '99.98%', 'label' => 'Uptime'],
-                            ['value' => '12k+', 'label' => 'Sites hosted'],
-                            ['value' => '4.9/5', 'label' => 'Support rating'],
-                        ],
+                            'title' => '',
+                            'variant' => 'row',
+                            'items' => [],
                     ]),
                 ]),
             ],
@@ -150,9 +155,9 @@ final class SectionPresets
                     'style' => [],
                     'columns' => [
                         ['width' => 6, 'widgets' => [
-                            self::widget('heading', ['text' => 'Built for speed', 'level' => '2', 'align' => 'left']),
-                            self::widget('text', ['text' => 'Every plan runs on NVMe storage with a tuned web stack, so your pages load fast out of the box.', 'align' => 'left']),
-                            self::widget('button', ['label' => 'See what is included', 'url' => '/client/store', 'style' => 'ghost', 'align' => 'left']),
+                            self::widget('heading', ['text' => 'About your services', 'level' => '2', 'align' => 'left']),
+                            self::widget('text', ['text' => 'Add details about the services and features you offer.', 'align' => 'left']),
+                            self::widget('button', ['label' => 'View available services', 'url' => '/client/store', 'style' => 'ghost', 'align' => 'left']),
                         ]],
                         ['width' => 6, 'widgets' => [
                             self::widget('image', ['src' => '', 'alt' => 'Dashboard preview']),
@@ -197,7 +202,7 @@ final class SectionPresets
                     'style' => [],
                     'columns' => [
                         ['width' => 6, 'widgets' => [
-                            self::widget('heading', ['text' => 'See how it works', 'level' => '2', 'align' => 'left']),
+                            self::widget('heading', ['text' => 'Video', 'level' => '2', 'align' => 'left']),
                             self::widget('text', ['text' => 'Add a short introduction to your video.', 'align' => 'left']),
                         ]],
                         ['width' => 6, 'widgets' => [
@@ -240,12 +245,8 @@ final class SectionPresets
                 'section' => self::section('default', 'lg', [
                     self::widget('pricing-compare', [
                         'title' => 'Compare plans',
-                        'subtitle' => 'Everything you get at each tier.',
-                        'items' => [
-                            ['plan' => 'Starter', 'price' => '$4 / mo', 'features' => '10 GB SSD|1 website|Free SSL'],
-                            ['plan' => 'Business', 'price' => '$12 / mo', 'features' => '100 GB SSD|10 websites|Free SSL|Daily backups'],
-                            ['plan' => 'Scale', 'price' => '$29 / mo', 'features' => 'Unlimited sites|Priority support|Staging'],
-                        ],
+                        'subtitle' => 'Enter the current prices and included features for each plan.',
+                        'items' => [],
                     ]),
                 ]),
             ],

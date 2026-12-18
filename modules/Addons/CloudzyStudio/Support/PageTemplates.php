@@ -23,43 +23,65 @@ final class PageTemplates
                 'accent' => 'primary',
                 'document' => self::document([
                     self::section('primary', 'xl', [
-                        self::widget('hero', ['title' => 'Hosting that simply works', 'subtitle' => 'Fast, secure hosting with support that answers.', 'button_label' => 'View plans', 'button_url' => '/client/store', 'align' => 'center', 'variant' => 'centered']),
+                        self::widget('hero', ['title' => 'Explore available services', 'subtitle' => 'Review the current catalogue and choose an option that fits.', 'button_label' => 'View plans', 'button_url' => '/client/store', 'align' => 'center', 'variant' => 'centered']),
                         self::widget('domain-search', ['title' => '', 'subtitle' => '', 'variant' => 'compact']),
                     ]),
                     self::section('default', 'lg', [
                         self::widget('features', [
-                            'title' => 'Everything you need to launch', 'subtitle' => 'A complete hosting stack, managed for you.', 'variant' => 'grid',
-                            'items' => [
-                                ['icon' => 'ri-flashlight-line', 'title' => 'Fast by default', 'desc' => 'NVMe storage and a tuned stack keep pages quick.'],
-                                ['icon' => 'ri-shield-check-line', 'title' => 'Secure', 'desc' => 'Free SSL, firewalls and daily backups.'],
-                                ['icon' => 'ri-customer-service-2-line', 'title' => 'Human support', 'desc' => 'Real people, around the clock.'],
-                            ],
+                            'title' => 'Service features', 'subtitle' => 'Add details that match your current offer.', 'variant' => 'grid',
+                            'items' => [],
                         ]),
                     ]),
                     self::section('tinted', 'lg', [
-                        self::widget('hosting-plans', ['title' => 'Pick your plan', 'subtitle' => 'Upgrade any time as you grow.', 'variant' => 'cards']),
+                        self::widget('hosting-plans', ['title' => 'Available plans', 'subtitle' => '', 'product_type' => 'all', 'limit' => '6', 'variant' => 'cards']),
                     ]),
                     self::section('default', 'lg', [
                         self::widget('steps', [
-                            'title' => 'Online in minutes', 'variant' => 'default',
+                            'title' => 'How to get started', 'variant' => 'default',
                             'items' => [
-                                ['title' => 'Choose a plan', 'desc' => 'Pick what fits and check out.'],
-                                ['title' => 'We set it up', 'desc' => 'Your account is provisioned automatically.'],
-                                ['title' => 'Go live', 'desc' => 'Point your domain and publish.'],
+                                ['title' => 'Browse services', 'desc' => 'Review the available services.'],
+                                ['title' => 'Choose an option', 'desc' => 'Select the option that matches your needs.'],
+                                ['title' => 'Complete your order', 'desc' => 'Review your details and continue to checkout.'],
                             ],
                         ]),
                     ]),
                     self::section('default', 'lg', [
                         self::widget('faq', [
-                            'title' => 'Questions, answered', 'variant' => 'simple',
-                            'items' => [
-                                ['question' => 'Can I upgrade later?', 'answer' => 'Yes — plans can be changed at any time from your client area.'],
-                                ['question' => 'Do you offer a money-back guarantee?', 'answer' => 'Contact support within the refund window and we will sort it out.'],
-                            ],
+                            'title' => 'Questions and answers', 'variant' => 'simple',
+                            'items' => [],
                         ]),
                     ]),
                     self::section('primary', 'md', [
-                        self::widget('cta', ['title' => 'Ready to get started?', 'subtitle' => 'Deploy your first site today.', 'button_label' => 'Create an account', 'button_url' => '/client/register', 'variant' => 'plain']),
+                        self::widget('cta', ['title' => 'Ready to get started?', 'subtitle' => 'Choose an option to continue.', 'button_label' => 'Create an account', 'button_url' => '/client/register', 'variant' => 'plain']),
+                    ]),
+                ]),
+            ],
+            'storefront' => [
+                'label' => 'Live hosting storefront',
+                'description' => 'A neutral starter page with live domains, products and Docker apps.',
+                'accent' => 'primary',
+                'document' => self::document([
+                    self::section('primary', 'xl', [
+                        self::widget('hero', [
+                            'title' => 'Explore our catalogue',
+                            'subtitle' => 'Browse available services, domain extensions and applications.',
+                            'button_label' => 'View plans',
+                            'button_url' => '/client/store',
+                            'align' => 'center',
+                            'variant' => 'centered',
+                        ]),
+                    ]),
+                    self::section('default', 'lg', [
+                        self::widget('domain-search', ['title' => 'Find a domain', 'subtitle' => '', 'variant' => 'default']),
+                    ]),
+                    self::section('tinted', 'lg', [
+                        self::widget('hosting-plans', ['title' => 'Available products', 'subtitle' => '', 'product_type' => 'all', 'limit' => '6', 'variant' => 'cards']),
+                    ]),
+                    self::section('default', 'lg', [
+                        self::widget('docker-apps', ['title' => 'Docker app catalogue', 'subtitle' => '', 'limit' => '24', 'variant' => 'showcase']),
+                    ]),
+                    self::section('primary', 'md', [
+                        self::widget('cta', ['title' => 'Ready to continue?', 'subtitle' => '', 'button_label' => 'Create an account', 'button_url' => '/client/register', 'variant' => 'plain']),
                     ]),
                 ]),
             ],
@@ -77,31 +99,24 @@ final class PageTemplates
                             'items' => [
                                 ['icon' => 'ri-palette-line', 'title' => 'Brand & identity', 'desc' => 'Positioning, naming and a visual system that scales.'],
                                 ['icon' => 'ri-layout-4-line', 'title' => 'Product design', 'desc' => 'Interfaces people actually enjoy using.'],
-                                ['icon' => 'ri-code-s-slash-line', 'title' => 'Engineering', 'desc' => 'Fast, accessible sites and apps.'],
+                                ['icon' => 'ri-code-s-slash-line', 'title' => 'Engineering', 'desc' => 'Build and maintain software for the web.'],
                             ],
                         ]),
                     ]),
                     self::section('tinted', 'lg', [
                         self::widget('testimonials', [
-                            'title' => 'Clients on working with us', 'variant' => 'cards',
-                            'items' => [
-                                ['quote' => 'They shipped faster than any team we have worked with.', 'name' => 'Sam Rivera', 'role' => 'Founder, Nimbus'],
-                                ['quote' => 'The design system paid for itself in a quarter.', 'name' => 'Priya Nair', 'role' => 'Head of Product, Orbis'],
-                            ],
+                            'title' => 'Customer testimonials', 'variant' => 'cards',
+                            'items' => [],
                         ]),
                     ]),
                     self::section('default', 'md', [
                         self::widget('stats', [
                             'title' => '', 'variant' => 'row',
-                            'items' => [
-                                ['value' => '120+', 'label' => 'Projects shipped'],
-                                ['value' => '9 yrs', 'label' => 'In business'],
-                                ['value' => '4.9/5', 'label' => 'Client rating'],
-                            ],
+                            'items' => [],
                         ]),
                     ]),
                     self::section('default', 'lg', [
-                        self::widget('contact-form', ['title' => 'Tell us about your project', 'subtitle' => 'We get back within one business day.', 'button_label' => 'Send message']),
+                        self::widget('contact-form', ['title' => 'Tell us about your project', 'subtitle' => 'Add your contact details and response expectations.', 'button_label' => 'Send message']),
                     ]),
                 ]),
             ],
@@ -116,11 +131,7 @@ final class PageTemplates
                     self::section('default', 'lg', [
                         self::widget('tabs', [
                             'title' => 'Selected work',
-                            'items' => [
-                                ['title' => 'Deploykit', 'body' => 'A tiny zero-config deployment CLI used by 4k developers.'],
-                                ['title' => 'Gridnote', 'body' => 'A local-first notes app with a plugin API.'],
-                                ['title' => 'Shiplog', 'body' => 'Changelog generator that reads your git history.'],
-                            ],
+                            'items' => [],
                         ]),
                     ]),
                     self::section('tinted', 'md', [
@@ -130,30 +141,17 @@ final class PageTemplates
             ],
             'domains' => [
                 'label' => 'Domain marketplace',
-                'description' => 'Domain search front and centre, plan comparison, FAQ.',
+                'description' => 'Domain search with live extension pricing and a configurable FAQ.',
                 'accent' => 'primary',
                 'document' => self::document([
                     self::section('primary', 'xl', [
                         self::widget('heading', ['text' => 'Find your next domain', 'level' => '1', 'align' => 'center']),
-                        self::widget('domain-search', ['title' => '', 'subtitle' => 'Search across every extension we sell.', 'variant' => 'default']),
-                    ]),
-                    self::section('default', 'lg', [
-                        self::widget('pricing-compare', [
-                            'title' => 'Compare extensions', 'subtitle' => 'Transparent pricing, no surprises.',
-                            'items' => [
-                                ['plan' => '.com', 'price' => '$12 / yr', 'features' => 'Free WHOIS privacy|Free DNS|Instant setup'],
-                                ['plan' => '.net', 'price' => '$14 / yr', 'features' => 'Free WHOIS privacy|Free DNS|Instant setup'],
-                                ['plan' => '.io', 'price' => '$38 / yr', 'features' => 'Free WHOIS privacy|Free DNS|Premium support'],
-                            ],
-                        ]),
+                        self::widget('domain-search', ['title' => '', 'subtitle' => 'Search using the enabled domain catalogue.', 'variant' => 'default']),
                     ]),
                     self::section('default', 'md', [
                         self::widget('faq', [
                             'title' => 'Domain questions', 'variant' => 'boxed',
-                            'items' => [
-                                ['question' => 'Can I transfer a domain?', 'answer' => 'Yes, transfers are free and keep the remaining registration time.'],
-                                ['question' => 'Do you include DNS?', 'answer' => 'Every domain includes free DNS management.'],
-                            ],
+                            'items' => [],
                         ]),
                     ]),
                 ]),
@@ -164,19 +162,15 @@ final class PageTemplates
                 'accent' => 'accent',
                 'document' => self::document([
                     self::section('default', 'xl', [
-                        self::widget('hero', ['title' => 'Launch your product this week', 'subtitle' => 'Everything you need to go from idea to paying customers.', 'button_label' => 'Get early access', 'button_url' => '/client/register', 'align' => 'center', 'variant' => 'centered']),
+                        self::widget('hero', ['title' => 'Introduce your product', 'subtitle' => 'Share what it does and how people can get started.', 'button_label' => 'Get started', 'button_url' => '/client/register', 'align' => 'center', 'variant' => 'centered']),
                     ]),
                     self::section('default', 'sm', [
-                        self::widget('logos', ['title' => 'Backed by teams you know', 'items' => [['src' => '', 'alt' => ''], ['src' => '', 'alt' => ''], ['src' => '', 'alt' => '']]]),
+                        self::widget('logos', ['title' => 'Logos', 'items' => []]),
                     ]),
                     self::section('tinted', 'md', [
                         self::widget('stats', [
                             'title' => '', 'variant' => 'cards',
-                            'items' => [
-                                ['value' => '10k', 'label' => 'Waitlist signups'],
-                                ['value' => '99.9%', 'label' => 'Uptime'],
-                                ['value' => '< 200ms', 'label' => 'Median response'],
-                            ],
+                            'items' => [],
                         ]),
                     ]),
                     self::section('default', 'lg', [
@@ -184,11 +178,8 @@ final class PageTemplates
                     ]),
                     self::section('default', 'lg', [
                         self::widget('testimonials', [
-                            'title' => 'Early users say', 'variant' => 'quotes',
-                            'items' => [
-                                ['quote' => 'Saved us a month of setup.', 'name' => 'Jordan Lee', 'role' => 'CTO, Hatch'],
-                                ['quote' => 'The onboarding is unreal.', 'name' => 'Maya Chen', 'role' => 'Founder, Depot'],
-                            ],
+                            'title' => 'Customer testimonials', 'variant' => 'quotes',
+                            'items' => [],
                         ]),
                     ]),
                 ]),

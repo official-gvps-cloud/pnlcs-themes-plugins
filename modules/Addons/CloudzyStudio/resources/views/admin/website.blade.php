@@ -81,6 +81,8 @@
         <div class="cza-flash" data-cz-library-draft-banner>This Library item is an unpublished draft. Save homepage to publish it; Undo returns to the previous published page.</div>
     @elseif($seeded)
         <div class="cza-flash" data-cz-seed-banner>This is a draft taken from your enabled homepage sections. Save to switch the public homepage onto it; Reset discards the draft.</div>
+    @elseif($repairedPlaceholders ?? false)
+        <div class="cza-flash" data-cz-repair-banner>Untouched Docker Apps and Infrastructure import placeholders have been repaired in this editor draft. Other sections and customizations are unchanged; the published page is unchanged until you save.</div>
     @endif
     <div class="cza-flash cza-flash--error" data-cz-page-error hidden></div>
     <div class="cza-toast" data-cz-toast role="status" aria-live="polite"></div>

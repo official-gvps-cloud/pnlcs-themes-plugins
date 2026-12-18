@@ -3,11 +3,11 @@
 namespace Modules\Addons\CloudzyStudio\Http\Controllers;
 
 use App\Models\Currency;
-use App\Models\DomainPricing;
 use App\Models\Product;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
 use Modules\Addons\CloudzyStudio\Support\Branding;
+use Modules\Addons\CloudzyStudio\Support\Catalog;
 use Modules\Addons\CloudzyStudio\Support\Draft;
 use Modules\Addons\CloudzyStudio\Support\Media;
 use Modules\Addons\CloudzyStudio\Support\Page;
@@ -39,9 +39,14 @@ class WebsiteController
         }
 
         $seeded = false;
+        $repairedPlaceholders = false;
         if (! $loadedLibraryDraft && ! Page::isActive($page)) {
             $page = Page::seedFromHomepage();
             $seeded = Page::isActive($page);
+        } elseif (! $loadedLibraryDraft && Page::isActive($page)) {
+            $repairedPage = Page::repairImportedPlaceholders($page);
+            $repairedPlaceholders = $repairedPage !== $page;
+            $page = $repairedPage;
         }
 
         return view('cloudzy-studio::admin.website', [
@@ -49,6 +54,7 @@ class WebsiteController
             'publishedPage' => $publishedPage,
             'loadedLibraryDraft' => $loadedLibraryDraft,
             'seeded' => $seeded,
+            'repairedPlaceholders' => $repairedPlaceholders,
             'widgets' => Page::widgets(),
             'layouts' => Page::LAYOUTS,
             'paddings' => Page::PADDING,
@@ -155,17 +161,34 @@ class WebsiteController
 
         $products = collect();
         $domainPricing = collect();
+        $apps = [];
         try {
-            $products = Product::with('pricing', 'group', 'translations')
+            $products = Product::with('pricing', 'group', 'translations', 'terms')
                 ->where('hidden', false)
                 ->where('retired', false)
                 ->orderBy('sort_order')
                 ->get();
-            $domainPricing = DomainPricing::where('enabled', true)
-                ->orderByDesc('is_popular')
-                ->orderBy('sort_order')
-                ->take(8)
-                ->get();
+        } catch (\Throwable) {
+        }
+        $needsDockerApps = false;
+        $needsDomainPricing = false;
+        foreach (($document['sections'] ?? []) as $section) {
+            foreach (($section['columns'] ?? []) as $column) {
+                foreach (($column['widgets'] ?? []) as $widget) {
+                    $needsDockerApps = $needsDockerApps || ($widget['type'] ?? '') === 'docker-apps';
+                    $needsDomainPricing = $needsDomainPricing || ($widget['type'] ?? '') === 'domain-search';
+                }
+            }
+        }
+        if ($needsDockerApps) {
+            $apps = Catalog::dockerApps();
+        }
+        if ($needsDomainPricing) {
+            $domainPricing = Catalog::domainPricing();
+        }
+        $currency = null;
+        try {
+            $currency = Currency::getDefault();
         } catch (\Throwable) {
         }
 
@@ -174,7 +197,8 @@ class WebsiteController
             'czEdit' => ! $request->boolean('readonly'),
             'czProducts' => $products,
             'czDomainPricing' => $domainPricing,
-            'czCurrency' => Currency::getDefault(),
+            'czApps' => $apps,
+            'czCurrency' => $currency,
         ])->header('Cache-Control', 'no-store, private');
     }
 
