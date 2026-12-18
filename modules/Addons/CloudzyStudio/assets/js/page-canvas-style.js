@@ -85,5 +85,18 @@
         return { kind: data.kind, id: data.id, vars: vars, classes: classes };
     }
 
-    return { sanitizeStyleMessage: sanitizeStyleMessage };
+    function sanitizeScheme(value) {
+        return value === 'light' || value === 'dark' ? value : null;
+    }
+
+    function schemeFromMessage(data) {
+        if (!data || data.__czParent !== true || data.type !== 'scheme') { return null; }
+        return sanitizeScheme(data.scheme);
+    }
+
+    return {
+        sanitizeStyleMessage: sanitizeStyleMessage,
+        sanitizeScheme: sanitizeScheme,
+        schemeFromMessage: schemeFromMessage
+    };
 }));

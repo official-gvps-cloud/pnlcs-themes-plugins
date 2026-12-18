@@ -111,6 +111,16 @@
     var toastTimer = null;
     var currentDevice = 'desktop';
     var previewMode = false;
+    var PREVIEW_SCHEME_KEY = 'cloudzy.studio.website.previewScheme';
+    var previewScheme = 'light';
+    try {
+        var storedScheme = window.localStorage.getItem(PREVIEW_SCHEME_KEY);
+        if (storedScheme === 'light' || storedScheme === 'dark') { previewScheme = storedScheme; }
+    } catch (e) { /* storage may be disabled */ }
+
+    function persistPreviewScheme(scheme) {
+        try { window.localStorage.setItem(PREVIEW_SCHEME_KEY, scheme); } catch (e) { /* storage may be disabled */ }
+    }
 
     /* ── small helpers ─────────────────────────────────────────────────── */
 
@@ -1248,13 +1258,17 @@
     /* ── canvas messaging ─────────────────────────────────────────────── */
 
     // After every canvas reload the iframe loses the parent-side state
-    // (device width, preview mode, current selection). The canvas announces
-    // readiness; this re-sends everything so a reload never flashes the
-    // desktop-width, edit-mode default state.
+    // (device width, preview mode, color scheme, current selection). The
+    // canvas announces readiness; this re-sends everything so a reload never
+    // flashes the desktop-width, edit-mode, light-scheme default state.
     function resendCanvasState() {
         postToCanvas({ type: 'device', device: currentDevice });
         postToCanvas({ type: 'preview', on: previewMode });
-        if (canvasWrap) { canvasWrap.setAttribute('data-device', currentDevice); }
+        postToCanvas({ type: 'scheme', scheme: previewScheme });
+        if (canvasWrap) {
+            canvasWrap.setAttribute('data-device', currentDevice);
+            canvasWrap.setAttribute('data-preview-scheme', previewScheme);
+        }
         if (selected) {
             postToCanvas({
                 type: 'select',
@@ -1826,6 +1840,7 @@
     }
 
     if (revisionPreviewClose) { revisionPreviewClose.addEventListener('click', closeRevisionPreview); }
+    if (revisionPreview) { revisionPreview.setAttribute('data-preview-scheme', previewScheme); }
     if (revisionPreview) {
         revisionPreview.addEventListener('click', function (event) {
             if (event.target === revisionPreview) { closeRevisionPreview(); }
@@ -1846,9 +1861,34 @@
             }
             revisionPreviewReturnFocus = trigger;
             revisionPreview.hidden = false;
+            revisionPreviewFrame.setAttribute('data-preview-scheme', previewScheme);
             revisionPreviewFrame.src = res.data.url;
             if (revisionPreviewClose) { revisionPreviewClose.focus(); }
         }).catch(function () { toast('Could not preview that revision.', 'error'); });
+    }
+
+    // Revision previews render the same website template in read-only mode,
+    // without page-canvas.js. Re-send the selected scheme as soon as those
+    // frames load (and again whenever the read-only preview reports ready).
+    function sendRevisionPreviewScheme() {
+        if (!revisionPreview || revisionPreview.hidden || !revisionPreviewFrame || !revisionPreviewFrame.contentWindow) { return; }
+        try {
+            revisionPreviewFrame.contentWindow.postMessage(
+                { __czParent: true, type: 'scheme', scheme: previewScheme },
+                window.location.origin
+            );
+        } catch (e) { /* preview frame not ready */ }
+    }
+    var revisionPreviewMessageHandler = function (event) {
+        if (!revisionPreviewFrame || event.origin !== window.location.origin) { return; }
+        if (event.source !== revisionPreviewFrame.contentWindow) { return; }
+        var data = event.data || {};
+        if (data.__czPreview !== true || data.type !== 'ready') { return; }
+        sendRevisionPreviewScheme();
+    };
+    window.addEventListener('message', revisionPreviewMessageHandler);
+    if (revisionPreviewFrame) {
+        revisionPreviewFrame.addEventListener('load', sendRevisionPreviewScheme);
     }
 
     function refreshHistory() {
@@ -2069,7 +2109,11 @@
     function setDevice(device) {
         if (device !== 'desktop' && device !== 'tablet' && device !== 'mobile') { return; }
         currentDevice = device;
-        deviceButtons.forEach(function (b) { b.classList.toggle('is-active', b.getAttribute('data-cz-device') === device); });
+        deviceButtons.forEach(function (b) {
+            var active = b.getAttribute('data-cz-device') === device;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
         if (canvasWrap) { canvasWrap.setAttribute('data-device', device); }
         postToCanvas({ type: 'device', device: device });
     }
@@ -2077,11 +2121,41 @@
         btn.addEventListener('click', function () { setDevice(btn.getAttribute('data-cz-device')); });
     });
 
+    if (previewScheme === 'dark') { root.classList.add('is-dark-preview'); }
+    var schemeButtons = root.querySelectorAll('[data-cz-scheme-toggle] [data-scheme]');
+    function setPreviewScheme(scheme, opts) {
+        if (scheme !== 'light' && scheme !== 'dark') { return; }
+        previewScheme = scheme;
+        if (!(opts && opts.restore)) { persistPreviewScheme(scheme); }
+        schemeButtons.forEach(function (b) {
+            var active = b.getAttribute('data-scheme') === scheme;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        root.classList.toggle('is-dark-preview', scheme === 'dark');
+        if (canvasWrap) { canvasWrap.setAttribute('data-preview-scheme', scheme); }
+        if (revisionPreview) { revisionPreview.setAttribute('data-preview-scheme', scheme); }
+        if (!(opts && opts.restore)) { postToCanvas({ type: 'scheme', scheme: scheme }); }
+        // Revision previews render read-only outside the main canvas and do
+        // not run page-canvas.js; forward the scheme to the open preview too.
+        if (!(opts && opts.restore)) { sendRevisionPreviewScheme(); }
+    }
+    schemeButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () { setPreviewScheme(btn.getAttribute('data-scheme')); });
+    });
+    // Restore only the toolbar/stored preference at boot; postToCanvas is not
+    // ready before the canvas announces ready. Never marks the document dirty.
+    setPreviewScheme(previewScheme, { restore: true });
+
     root.querySelectorAll('[data-cz-preview-toggle] [data-cz-view]').forEach(function (btn) {
         btn.addEventListener('click', function () {
             var view = btn.getAttribute('data-cz-view');
             previewMode = view === 'preview';
-            root.querySelectorAll('[data-cz-preview-toggle] [data-cz-view]').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+            root.querySelectorAll('[data-cz-preview-toggle] [data-cz-view]').forEach(function (b) {
+                var active = b === btn;
+                b.classList.toggle('is-active', active);
+                b.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
             root.classList.toggle('is-preview', previewMode);
             postToCanvas({ type: 'preview', on: previewMode });
         });

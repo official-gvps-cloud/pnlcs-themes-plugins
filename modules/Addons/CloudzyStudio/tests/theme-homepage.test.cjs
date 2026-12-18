@@ -14,7 +14,7 @@ const sectionScriptsSource = fs.readFileSync(path.join(themeRoot, 'views', 'sect
 test('theme welcome restores the homepage hero globe for PNLCS sections', () => {
     assert.match(
         welcomeSource,
-        /@if\(\$czPage === null\)[\s\S]*?cdn\.jsdelivr\.net\/npm\/three@0\.160\.0\/build\/three\.min\.js[\s\S]*?\/js\/hero-globe\.js\?v=1\.2\.7/
+        /@if\(\$czPage === null\)[\s\S]*?cdn\.jsdelivr\.net\/npm\/three@0\.160\.0\/build\/three\.min\.js[\s\S]*?\/js\/hero-globe\.js\?v=1\.2\.8/
     );
 });
 
@@ -32,6 +32,18 @@ test('footer link groups sit in a row instead of collapsing into one column', ()
     assert.match(websiteCssSource, /\.footer__links\s*\{\s*display:\s*grid;/);
     const footerSource = fs.readFileSync(path.join(themeRoot, 'views', 'sections', 'footer.blade.php'), 'utf8');
     assert.equal((footerSource.match(/class="footer__links"/g) || []).length, 3);
+});
+
+test('website CSS uses readable accent tokens and dark-specific fixes for the freeform canvas', () => {
+    assert.match(websiteCssSource, /--czw-primary-deep:\s*var\(--theme-link-color,\s*var\(--theme-primary-dark,\s*#154284\)\);/);
+    assert.match(websiteCssSource, /html\[data-theme="dark"\] \.czw-docker-app__mark/);
+    assert.match(websiteCssSource, /html\[data-theme="dark"\] \.czw-form-feedback--success/);
+    assert.match(websiteCssSource, /html\[data-theme="dark"\] \.czw-form-feedback--error/);
+    assert.match(websiteCssSource, /\.czw-page-domain input::placeholder/);
+    assert.match(websiteCssSource, /\.czw-page-domain__tld option/);
+    assert.match(websiteCssSource, /\.czw-page-form select option/);
+    assert.match(websiteCssSource, /\.czw-page-domain input\s*\{[^}]*background:\s*var\(--theme-input-bg/s);
+    assert.match(websiteCssSource, /\.czw-page-domain__tld\s*\{[^}]*background:\s*var\(--theme-input-bg/s);
 });
 
 test('Cloudzy FAQ keeps its plus/minus toggle and hides the core chevron', () => {

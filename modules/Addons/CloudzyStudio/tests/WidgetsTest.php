@@ -143,7 +143,20 @@ class WidgetsTest extends TestCase
         $this->assertContains('placeholder', array_column($registry['domain-search']['fields'], 'key'));
         $this->assertContains('product_type', array_column($registry['hosting-plans']['fields'], 'key'));
         $this->assertSame(['cards', 'compact'], $registry['promo-cards']['variants']);
-        $this->assertSame('commerce', strtolower($registry['docker-apps']['category']));
+        $this->assertSame('content', strtolower($registry['docker-apps']['category']));
+    }
+
+    public function test_docker_app_catalogue_is_available_as_a_widget_and_section_preset(): void
+    {
+        $widget = Widgets::forBuilder()['docker-apps'];
+        $this->assertSame('Docker app catalogue', $widget['label']);
+        $this->assertSame('Content', $widget['category']);
+
+        $preset = SectionPresets::all()['docker-apps'];
+        $this->assertSame('Docker app catalogue', $preset['label']);
+
+        $section = Page::sanitize(['sections' => [$preset['section']]])['sections'][0];
+        $this->assertSame('docker-apps', $section['columns'][0]['widgets'][0]['type']);
     }
 
     public function test_section_presets_are_valid_documents(): void

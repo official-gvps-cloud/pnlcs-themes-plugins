@@ -10,7 +10,7 @@
     } catch (\Throwable) {
         $czAssets = null;
     }
-    $czAssetVersion = '1.2.7';
+    $czAssetVersion = '1.2.8';
     $products = $czProducts ?? collect();
     $domainPricing = $czDomainPricing ?? collect();
     $apps = $czApps ?? [];
@@ -42,8 +42,12 @@
     @endif
     @endif
     <style>
-        /* The canvas is the page itself: the edit chrome never adds scrollbars. */
-        html, body { margin: 0; overflow-x: clip; background: #fff; }
+        /* The canvas is the page itself: the edit chrome never adds scrollbars.
+           The page paints from the active Cloudzy tokens, not a fixed white
+           sheet, so the light/dark preview schemes take effect immediately. */
+        html, body { margin: 0; overflow-x: clip; background: var(--czw-surface); color: var(--czw-ink); }
+        html { color-scheme: light; }
+        html[data-theme="dark"] { color-scheme: dark; }
         body { font-family: Inter, system-ui, sans-serif; }
         .czw-canvas-topbar {
             display: flex; align-items: center; gap: 10px;
@@ -58,6 +62,7 @@
             background: rgba(255,255,255,.1); color: #e2e8f0;
         }
         .czw-canvas-topbar button.is-active { background: #2563eb; color: #fff; }
+        .czw-edit-empty-page { background: transparent; color: var(--czw-muted); }
     </style>
 </head>
 <body class="czw-canvas">
@@ -70,7 +75,7 @@
         @if(! empty($czPage['sections']))
             @include('page.document', ['czPage' => $czPage, 'czEdit' => $czEdit])
         @else
-            <div class="czw-edit-empty-page" style="padding:48px;text-align:center;color:#64748b;font:600 13px/1.5 Inter,system-ui,sans-serif;">
+            <div class="czw-edit-empty-page" style="padding:48px;text-align:center;font:600 13px/1.5 Inter,system-ui,sans-serif;">
                 {{ $czEdit ? 'This page has no sections yet. Use “Add section” in the editor, or drop a widget here.' : 'This saved revision has no sections.' }}
             </div>
         @endif
@@ -81,6 +86,27 @@
     @if($czEdit)
     <script src="{{ route('cloudzy.asset', ['asset' => 'page-canvas-style.js']) }}?v={{ \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION }}" defer></script>
     <script src="{{ route('cloudzy.asset', ['asset' => 'page-canvas.js']) }}?v={{ \Modules\Addons\CloudzyStudio\CloudzyStudioModule::VERSION }}" defer></script>
+    @else
+    {{-- Read-only revision previews share this template but do not load the
+         editable canvas script. This tiny bridge accepts the builder's
+         already-validated scheme message while preserving origin/source checks. --}}
+    <script>
+    (function () {
+        function applyScheme(scheme) {
+            if (scheme !== 'light' && scheme !== 'dark') { return; }
+            document.documentElement.setAttribute('data-theme', scheme);
+        }
+        window.addEventListener('message', function (event) {
+            if (event.origin !== window.location.origin || event.source !== window.parent) { return; }
+            var data = event.data || {};
+            if (data.__czParent !== true || data.type !== 'scheme') { return; }
+            applyScheme(data.scheme);
+        });
+        try {
+            window.parent.postMessage({ __czPreview: true, type: 'ready' }, window.location.origin);
+        } catch (e) { /* parent unavailable */ }
+    })();
+    </script>
     @endif
     @endif
 </body>

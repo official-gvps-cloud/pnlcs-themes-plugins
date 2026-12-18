@@ -228,9 +228,9 @@ final class Widgets
                 'variants' => ['default', 'compact'],
             ],
             'docker-apps' => [
-                'label' => 'Docker apps',
+                'label' => 'Docker app catalogue',
                 'icon' => 'ri-apps-2-line',
-                'category' => 'Commerce',
+                'category' => 'Content',
                 'fields' => [
                     ['key' => 'eyebrow', 'type' => 'text', 'label' => 'Eyebrow', 'max' => 100],
                     ['key' => 'title', 'type' => 'text', 'label' => 'Title', 'default' => 'Docker app catalogue', 'max' => 160],

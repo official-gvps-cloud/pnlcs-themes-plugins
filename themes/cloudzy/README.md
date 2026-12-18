@@ -2,7 +2,7 @@
 
 A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. Sidebar or topbar navigation, an optional dual context column, one design-token system, and light/dark schemes — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.1.6 · Requires PNLCS `>=1.37 <2`.
+Version 1.1.7 · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
@@ -83,6 +83,12 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 - **Dark mode looks off** — with the Studio active, dark tokens come from the Style Builder's dark scheme; without it, the theme ships a fallback dark palette.
 
 ## Changelog
+
+### 1.1.7 — 2026-12-18
+
+- Make the Cloudzy Studio website preview color-scheme aware: the canvas background follows the active Cloudzy surface token instead of fixed white, with dark-aware editor placeholders, selection outlines, form fields and feedback states.
+- Use the readable link token for accent-colored text on cards so dark mode does not place dark blue text on dark card surfaces.
+- Refresh theme asset cache-busting to 1.2.8.
 
 ### 1.1.6 — 2026-12-18
 

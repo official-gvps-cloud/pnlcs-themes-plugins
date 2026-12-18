@@ -2,7 +2,7 @@
 
 The admin half of the **Cloudzy** theme for [PNLCS](https://pnlcs.com): a Style Builder that generates the whole design from brand inputs, a homepage builder, brand identity fields and a style library — modeled on the workflow of [Lagom's Style Builder](https://lagom.rsstudio.net/style-builder/).
 
-Version 1.4.3 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for live previews (the Website screen explains when its canvas is unavailable).
+Version 1.4.4 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for live previews (the Website screen explains when its canvas is unavailable).
 
 ## Requirements
 
@@ -81,6 +81,12 @@ hooks.php                client/admin head/footer assets and Appearance navigati
 - Studio only intercepts Appearance while the Cloudzy theme is active and an admin with `manage_settings` is signed in. Switching themes or deactivating the addon restores PNLCS's core Appearance editor and routes.
 
 ## Changelog
+
+### 1.4.4 — 2026-12-18
+
+- Add **Light** and **Dark** preview controls to the Website Builder toolbar. The scheme switches live inside the canvas, applies to both edit and preview views at every device width, survives iframe reloads and revision previews, and is remembered in `localStorage` as `cloudzy.studio.website.previewScheme`.
+- Preview scheme is editor-only state: switching it does not mark the homepage dirty, add undo history, autosave a draft, modify published settings, or alter a visitor's theme.
+- The website preview template no longer hardcodes a white background; it follows the active Cloudzy theme tokens with dedicated dark-mode styling for forms, cards, Docker app marks, and editor placeholders.
 
 ### 1.4.3 — 2026-12-18
 

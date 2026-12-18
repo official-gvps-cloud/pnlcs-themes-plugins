@@ -50,13 +50,17 @@
             <span class="cza-status" data-cz-status-pill data-cz-page-status>All changes saved</span>
         </div>
         <div class="cza-seg" data-cz-device-toggle role="group" aria-label="Canvas width">
-            <button type="button" data-cz-device="desktop" class="is-active">Desktop</button>
-            <button type="button" data-cz-device="tablet">Tablet</button>
-            <button type="button" data-cz-device="mobile">Mobile</button>
+            <button type="button" data-cz-device="desktop" class="is-active" aria-pressed="true">Desktop</button>
+            <button type="button" data-cz-device="tablet" aria-pressed="false">Tablet</button>
+            <button type="button" data-cz-device="mobile" aria-pressed="false">Mobile</button>
+        </div>
+        <div class="cza-seg cza-builder-bar__scheme" data-cz-scheme-toggle role="group" aria-label="Preview color scheme">
+            <button type="button" data-scheme="light" class="is-active" aria-pressed="true" title="Preview in light color scheme"><i class="ri-sun-line" aria-hidden="true"></i> Light</button>
+            <button type="button" data-scheme="dark" aria-pressed="false" title="Preview in dark color scheme"><i class="ri-moon-line" aria-hidden="true"></i> Dark</button>
         </div>
         <div class="cza-seg" data-cz-preview-toggle role="group" aria-label="Builder view">
-            <button type="button" data-cz-view="edit" class="is-active">Edit</button>
-            <button type="button" data-cz-view="preview">Preview</button>
+            <button type="button" data-cz-view="edit" class="is-active" aria-pressed="true">Edit</button>
+            <button type="button" data-cz-view="preview" aria-pressed="false">Preview</button>
         </div>
         <span class="cza-toolbar__spacer"></span>
         <button type="button" class="cza-btn cza-btn--ghost cza-btn--sm" data-cz-undo title="Undo (Ctrl+Z)">↶</button>
@@ -104,7 +108,7 @@
         </div>
     </div>
 
-    <div class="cza-modal cza-revision-preview" data-cz-revision-preview hidden>
+    <div class="cza-modal cza-revision-preview" data-cz-revision-preview data-preview-scheme="light" hidden>
         <div class="cza-modal__dialog cza-revision-preview__dialog" role="dialog" aria-modal="true" aria-labelledby="cza-revision-preview-title">
             <div class="cza-modal__head">
                 <strong id="cza-revision-preview-title">Revision preview</strong>

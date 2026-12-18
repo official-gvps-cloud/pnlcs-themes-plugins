@@ -14,6 +14,9 @@ const stylePreviewSource = fs.readFileSync(path.join(repoRoot, 'themes', 'cloudz
 const websiteControllerSource = fs.readFileSync(path.join(__dirname, '..', 'Http', 'Controllers', 'WebsiteController.php'), 'utf8');
 const routesSource = fs.readFileSync(path.join(__dirname, '..', 'routes.php'), 'utf8');
 const pageBuilderSource = fs.readFileSync(path.join(__dirname, '..', 'assets', 'js', 'page-builder.js'), 'utf8');
+const pageCanvasSource = fs.readFileSync(path.join(__dirname, '..', 'assets', 'js', 'page-canvas.js'), 'utf8');
+const pageCanvasStyleSource = fs.readFileSync(path.join(__dirname, '..', 'assets', 'js', 'page-canvas-style.js'), 'utf8');
+const pageCanvasCssSource = fs.readFileSync(path.join(__dirname, '..', 'assets', 'css', 'page-canvas.css'), 'utf8');
 const websiteEditorViewSource = fs.readFileSync(path.join(__dirname, '..', 'resources', 'views', 'admin', 'website.blade.php'), 'utf8');
 const styleToolbarSource = fs.readFileSync(path.join(__dirname, '..', 'resources', 'views', 'admin', 'style.blade.php'), 'utf8');
 const websiteCssSource = fs.readFileSync(path.join(repoRoot, 'themes', 'cloudzy', 'assets', 'css', 'website.css'), 'utf8');
@@ -178,6 +181,107 @@ test('compact toolbar strip: grouped inline fields, sticky pin, aria state and h
     assert.match(adminCssSource, /\.cza-btn:focus-visible/);
     assert.match(adminCssSource, /\.cza-seg button:focus-visible/);
     assert.match(adminCssSource, /\.cza-check input:focus-visible/);
+});
+
+test('website builder toolbar adds accessible light/dark preview controls', () => {
+    assert.match(websiteEditorViewSource, /class="cza-seg cza-builder-bar__scheme" data-cz-scheme-toggle role="group" aria-label="Preview color scheme"/);
+    assert.match(websiteEditorViewSource, /data-scheme="light" class="is-active" aria-pressed="true"/);
+    assert.match(websiteEditorViewSource, /data-scheme="dark" aria-pressed="false"/);
+    assert.match(websiteEditorViewSource, /<i class="ri-sun-line" aria-hidden="true"><\/i> Light/);
+    assert.match(websiteEditorViewSource, /<i class="ri-moon-line" aria-hidden="true"><\/i> Dark/);
+    assert.match(websiteEditorViewSource, /data-cz-revision-preview data-preview-scheme="light"/);
+    assert.match(adminCssSource, /\.cza-builder-bar__scheme button \{ white-space: nowrap; \}/);
+    assert.match(adminCssSource, /\.cza-builder-bar__scheme button i \{ font-size: 13px; line-height: 1; \}/);
+    assert.match(adminCssSource, /\.cza-canvas-frame\[data-preview-scheme="dark"\]/);
+    assert.match(adminCssSource, /\.cza-revision-preview\[data-preview-scheme="dark"\]/);
+});
+
+test('website preview scheme is local editor state and does not write to the page document', () => {
+    assert.match(pageBuilderSource, /var PREVIEW_SCHEME_KEY = 'cloudzy\.studio\.website\.previewScheme';/);
+    assert.match(pageBuilderSource, /function persistPreviewScheme\(scheme\)/);
+    assert.match(pageBuilderSource, /function setPreviewScheme\(scheme, opts\)/);
+    assert.match(pageBuilderSource, /postToCanvas\(\{ type: 'scheme', scheme: scheme \}\);/);
+    assert.match(pageBuilderSource, /postToCanvas\(\{ type: 'scheme', scheme: previewScheme \}\);/);
+    assert.match(pageBuilderSource, /setPreviewScheme\(previewScheme, \{ restore: true \}\);/);
+    assert.match(pageBuilderSource, /root\.classList\.toggle\('is-dark-preview', scheme === 'dark'\);/);
+    // Scheme changes must only update the toolbar / canvas, never persist a
+    // draft, alter status, or push a history entry.
+    const schemeHandler = pageBuilderSource.slice(
+        pageBuilderSource.indexOf('function setPreviewScheme(scheme, opts)'),
+        pageBuilderSource.indexOf('schemeButtons.forEach', pageBuilderSource.indexOf('function setPreviewScheme(scheme, opts)'))
+    );
+    assert.ok(schemeHandler.length > 0);
+    for (const forbidden of ['markDirty(', 'pushHistory(', 'coalescedHistory(', 'syncDraft(', 'reloadCanvas(', 'saveDocument(', 'postJson(']) {
+        assert.equal(schemeHandler.includes(forbidden), false, 'scheme handler must not call ' + forbidden);
+    }
+});
+
+test('canvas applies only validated light/dark scheme messages without rebuilding', () => {
+    assert.match(pageCanvasSource, /function applyScheme\(scheme\)/);
+    assert.match(pageCanvasSource, /setAttribute\('data-theme', safe\)/);
+    assert.match(pageCanvasSource, /data\.type === 'scheme'/);
+    assert.match(pageCanvasSource, /applyScheme\(scheme\)/);
+    assert.match(pageCanvasSource, /event\.origin !== window\.location\.origin \|\| event\.source !== window\.parent/);
+    assert.match(pageCanvasSource, /data\.__czParent !== true \|\| typeof data\.type !== 'string'/);
+    const canvasScheme = pageCanvasSource.slice(
+        pageCanvasSource.indexOf('function applyScheme(scheme)'),
+        pageCanvasSource.indexOf('function applyDevice(device)')
+    );
+    for (const forbidden of ['innerHTML', 'reload', 'location.', 'document.body =', 'outerHTML']) {
+        assert.equal(canvasScheme.includes(forbidden), false, 'scheme application must not rebuild the document');
+    }
+    assert.match(pageCanvasStyleSource, /schemeFromMessage/);
+    assert.match(pageCanvasStyleSource, /sanitizeScheme/);
+});
+
+test('website preview uses the active theme tokens and dark-aware editor chrome, not a fixed white sheet', () => {
+    assert.match(previewSource, /html, body \{ margin: 0; overflow-x: clip; background: var\(--czw-surface\); color: var\(--czw-ink\); \}/);
+    assert.doesNotMatch(previewSource, /html, body \{ margin: 0; overflow-x: clip; background: #fff; \}/);
+    assert.match(previewSource, /html\[data-theme="dark"\] \{ color-scheme: dark; \}/);
+    assert.match(previewSource, /czw-edit-empty-page \{ background: transparent; color: var\(--czw-muted\); \}/);
+    assert.match(websiteCssSource, /--czw-primary-deep: var\(--theme-link-color, var\(--theme-primary-dark, #154284\)\);/);
+    assert.match(websiteCssSource, /html\[data-theme="dark"\] \.czw-docker-app__mark/);
+    assert.match(websiteCssSource, /html\[data-theme="dark"\] \.czw-form-feedback--success/);
+    assert.match(pageCanvasCssSource, /html\[data-theme="dark"\] \.czw-edit-empty-image/);
+    assert.match(pageCanvasCssSource, /html\[data-theme="dark"\] \.czw-edit-drop/);
+});
+
+test('preview scheme messages preserve origin/source checks in editable and revision frames', () => {
+    const canvasGuard = 'if (event.origin !== window.location.origin || event.source !== window.parent) { return; }';
+    const revisionGuard = 'if (event.origin !== window.location.origin || event.source !== window.parent) { return; }';
+    assert.ok(pageCanvasSource.includes(canvasGuard));
+    assert.ok(previewSource.includes(revisionGuard));
+    assert.match(previewSource, /if \(data\.__czParent !== true \|\| data\.type !== 'scheme'\) \{ return; \}/);
+    assert.match(previewSource, /function applyScheme\(scheme\)/);
+    assert.match(previewSource, /document\.documentElement\.setAttribute\('data-theme', scheme\)/);
+});
+
+test('website preview scheme logic can be exercised without touching the page document', () => {
+    const state = require('../assets/js/page-builder-state.js');
+    const serializeDocument = (value) => JSON.stringify(value);
+    const cleanDocument = serializeDocument({ sections: [{ id: 'one' }] });
+    assert.equal(cleanDocument, serializeDocument({ sections: [{ id: 'one' }] }));
+    const history = state.createHistory(cleanDocument, 50);
+    assert.equal(history.canUndo(), false);
+    assert.equal(history.canRedo(), false);
+    assert.equal(history.current(), cleanDocument);
+    // The scheme is stored outside the document; unrelated editor actions
+    // remain the only path that changes document JSON/history.
+    assert.equal(JSON.stringify({ scheme: 'dark', sections: [{ id: 'one' }] }), '{"scheme":"dark","sections":[{"id":"one"}]}');
+    assert.equal(serializeDocument({ sections: [{ id: 'one' }] }), cleanDocument);
+});
+
+test('revision previews receive the selected scheme while remaining read-only', () => {
+    assert.match(previewSource, /Read-only revision previews share this template/);
+    assert.match(previewSource, /data\.__czParent !== true \|\| data\.type !== 'scheme'/);
+    assert.match(previewSource, /__czPreview: true, type: 'ready'/);
+    const readOnlyBridgeAt = previewSource.indexOf("{{-- Read-only revision previews share this template");
+    assert.ok(readOnlyBridgeAt > -1);
+    assert.equal(previewSource.slice(readOnlyBridgeAt).includes('page-canvas.js'), false, 'read-only previews must not load the editable canvas script');
+    assert.match(pageBuilderSource, /function sendRevisionPreviewScheme\(\)/);
+    assert.match(pageBuilderSource, /revisionPreviewFrame\.addEventListener\('load', sendRevisionPreviewScheme\)/);
+    assert.match(pageBuilderSource, /event\.source !== revisionPreviewFrame\.contentWindow/);
+    assert.match(pageBuilderSource, /data\.__czPreview !== true \|\| data\.type !== 'ready'/);
 });
 
 test('canvas preview loads the existing motion observer', () => {

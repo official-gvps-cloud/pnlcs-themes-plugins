@@ -2,9 +2,12 @@
  * Loaded only inside the builder's preview iframe; the published page never
  * requests this file. Everything here is editor UI, never page content. */
 
+/* The scheme follows the real html[data-theme] the canvas script flips on
+   preview toggle. Selection outlines stay saturated blue in both schemes;
+   drop zones and empty placeholders switch to readable neutral tones. */
 [data-cz-section-id] { position: relative; outline: 1px dashed transparent; transition: outline-color .12s; }
-[data-cz-section-id]:hover { outline-color: rgba(37, 99, 235, .45); }
-[data-cz-section-id].czw-is-selected { outline: 2px solid #2563eb; outline-offset: -2px; }
+[data-cz-section-id]:hover { outline-color: rgba(59, 130, 246, .7); }
+[data-cz-section-id].czw-is-selected { outline: 2px solid #3b82f6; outline-offset: -2px; }
 [data-cz-section-id].czw-is-dragging { opacity: .45; }
 
 .czw-edit-section-bar {
@@ -26,15 +29,16 @@
 
 .czw-page-col { position: relative; min-height: 28px; }
 [data-cz-col-id] { outline: 1px dashed transparent; transition: outline-color .12s; border-radius: 6px; }
-[data-cz-col-id]:hover { outline-color: rgba(37, 99, 235, .35); }
-[data-cz-col-id].czw-is-selected { outline: 2px solid #2563eb; outline-offset: 2px; }
+[data-cz-col-id]:hover { outline-color: rgba(59, 130, 246, .65); }
+[data-cz-col-id].czw-is-selected { outline: 2px solid #3b82f6; outline-offset: 2px; }
 
 .czw-edit-widget { position: relative; border-radius: 6px; outline: 1px dashed transparent; transition: outline-color .12s; }
-.czw-edit-widget:hover { outline-color: rgba(37, 99, 235, .45); }
-.czw-edit-widget.czw-is-selected { outline: 2px solid #2563eb; outline-offset: 2px; }
+.czw-edit-widget:hover { outline-color: rgba(59, 130, 246, .7); }
+.czw-edit-widget.czw-is-selected { outline: 2px solid #3b82f6; outline-offset: 2px; }
 .czw-edit-widget.czw-is-dragging { opacity: .45; }
 .czw-edit-widget [contenteditable="true"] { cursor: text; }
 .czw-edit-widget [contenteditable="true"]:focus { outline: 2px solid #93c5fd; outline-offset: 2px; border-radius: 4px; }
+html[data-theme="dark"] .czw-edit-widget [contenteditable="true"]:focus { outline-color: #60a5fa; }
 
 /* Widget hover toolbar (label + duplicate/delete) */
 .czw-edit-widget-bar {
@@ -56,12 +60,14 @@
 
 .czw-edit-drop {
     display: none; margin: 8px 0; padding: 14px;
-    border: 2px dashed rgba(37, 99, 235, .5); border-radius: 8px;
-    background: rgba(37, 99, 235, .06); color: #2563eb;
+    border: 2px dashed rgba(59, 130, 246, .65); border-radius: 8px;
+    background: rgba(59, 130, 246, .08); color: #1d4ed8;
     font: 600 12px/1 Inter, system-ui, sans-serif; text-align: center;
 }
+html[data-theme="dark"] .czw-edit-drop { color: #93c5fd; background: rgba(59, 130, 246, .13); }
 .czw-page-col.czw-is-drop-target > .czw-edit-drop { display: block; }
-.czw-page-col.czw-is-drop-target { outline: 2px dashed rgba(37, 99, 235, .55); outline-offset: 4px; background: rgba(37, 99, 235, .04); border-radius: 8px; }
+.czw-page-col.czw-is-drop-target { outline: 2px dashed rgba(59, 130, 246, .7); outline-offset: 4px; background: rgba(59, 130, 246, .06); border-radius: 8px; }
+html[data-theme="dark"] .czw-page-col.czw-is-drop-target { background: rgba(59, 130, 246, .12); }
 .czw-edit-widget + .czw-edit-drop { display: none; }
 .czw-page-col:empty > .czw-edit-drop,
 .czw-page-col.czw-is-drop-target > .czw-edit-drop { display: block; }
@@ -72,23 +78,30 @@
 }
 .czw-edit-resizer::after {
     content: ''; position: absolute; top: 50%; left: 5px; width: 4px; height: 34px;
-    transform: translateY(-50%); border-radius: 999px; background: rgba(37, 99, 235, .55);
+    transform: translateY(-50%); border-radius: 999px; background: rgba(59, 130, 246, .7);
 }
-.czw-edit-resizer:hover::after { background: #2563eb; }
+.czw-edit-resizer:hover::after { background: #3b82f6; }
 
 .czw-edit-add-section { padding: 18px; text-align: center; }
 .czw-edit-add-section button {
     all: unset; cursor: pointer; padding: 10px 18px; border-radius: 8px;
-    border: 2px dashed rgba(37, 99, 235, .5); color: #2563eb;
+    border: 2px dashed rgba(59, 130, 246, .65); color: #1d4ed8;
     font: 600 13px/1 Inter, system-ui, sans-serif;
 }
-.czw-edit-add-section button:hover { background: rgba(37, 99, 235, .08); }
+.czw-edit-add-section button:hover { background: rgba(59, 130, 246, .09); }
+html[data-theme="dark"] .czw-edit-add-section button { color: #93c5fd; }
+html[data-theme="dark"] .czw-edit-add-section button:hover { background: rgba(59, 130, 246, .15); }
 
 .czw-edit-empty-image {
     min-height: 120px; display: grid; place-items: center;
-    border: 2px dashed rgba(100, 116, 139, .45); border-radius: 10px;
-    color: #64748b; font: 600 12px/1 Inter, system-ui, sans-serif;
-    background: rgba(100, 116, 139, .06);
+    border: 2px dashed rgba(100, 116, 139, .55); border-radius: 10px;
+    color: #475569; font: 600 12px/1 Inter, system-ui, sans-serif;
+    background: rgba(100, 116, 139, .07);
+}
+html[data-theme="dark"] .czw-edit-empty-image {
+    color: #cbd5e1;
+    border-color: rgba(148, 163, 184, .4);
+    background: rgba(148, 163, 184, .1);
 }
 
 /* While a drag is in progress the whole canvas shows a grabbing cursor. */
@@ -106,3 +119,12 @@ body.czw-preview-mode .czw-edit-widget-bar,
 body.czw-preview-mode .czw-edit-drop,
 body.czw-preview-mode .czw-edit-resizer,
 body.czw-preview-mode .czw-edit-add-section { display: none !important; }
+
+/* In dark preview, keep the editor chrome neutral and readable against the
+   dark page; the canvas top bar is always dark by design. */
+html[data-theme="dark"] [data-cz-section-id]:hover { outline-color: rgba(96, 165, 250, .75); }
+html[data-theme="dark"] [data-cz-col-id]:hover,
+html[data-theme="dark"] .czw-edit-widget:hover { outline-color: rgba(96, 165, 250, .75); }
+html[data-theme="dark"] [data-cz-section-id].czw-is-selected,
+html[data-theme="dark"] [data-cz-col-id].czw-is-selected,
+html[data-theme="dark"] .czw-edit-widget.czw-is-selected { outline-color: #60a5fa; }

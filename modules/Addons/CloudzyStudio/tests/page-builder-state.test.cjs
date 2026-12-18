@@ -54,6 +54,14 @@ test('revision restore keeps the previous published document available to Undo',
     });
 });
 
+test('preview scheme storage key is isolated from saved page documents', () => {
+    const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'assets', 'js', 'page-builder.js'), 'utf8');
+    const match = source.match(/var PREVIEW_SCHEME_KEY = '([^']+)';/);
+    assert.ok(match);
+    assert.equal(match[1], 'cloudzy.studio.website.previewScheme');
+    assert.doesNotMatch(source, /doc\.previewScheme|document\.previewScheme/);
+});
+
 test('save response adopts the server document only when the editor stayed unchanged', () => {
     const sent = { sections: [{ title: 'saved' }] };
     const server = { sections: [{ title: 'saved', normalized: true }] };

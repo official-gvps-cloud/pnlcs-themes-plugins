@@ -23,7 +23,7 @@ use Modules\Addons\CloudzyStudio\Support\Style;
 class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 {
     /** Cache-busting version for the asset route. Keep in step with getVersion(). */
-    public const VERSION = '1.4.3';
+    public const VERSION = '1.4.4';
 
     public function getName(): string
     {
@@ -42,7 +42,7 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function getVersion(): string
     {
-        return '1.4.3';
+        return '1.4.4';
     }
 
     public function getAuthor(): string
@@ -56,6 +56,16 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
     public function changelog(): array
     {
         return [
+            [
+                'version' => '1.4.4',
+                'date' => '2026-12-18',
+                'changes' => [
+                    'Add a Light/Dark preview color scheme selector to the Website Builder toolbar, matching the Style Builder segmented control with accessible pressed states and sun/moon icons.',
+                    'Keep the website preview scheme as isolated localStorage editor state: it updates the editable canvas live, survives device/view/draft/iframe changes, and never marks the page dirty, creates history, saves a draft, or changes the public visitor preference.',
+                    'Apply the scheme to same-origin editable and read-only revision previews; position the fixed website preview background on the active Cloudzy tokens and improve dark mode contrast for cards, forms, and editor chrome.',
+                    'Make the Docker app catalogue easy to find in the Content widget palette while retaining its ready-made section preset.',
+                ],
+            ],
             [
                 'version' => '1.4.3',
                 'date' => '2026-12-18',

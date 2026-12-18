@@ -425,7 +425,16 @@
         });
     }
 
-    /* ── Device width + preview mode ──────────────────────────────────── */
+    /* ── Device width + preview mode + color scheme ──────────────────── */
+    function applyScheme(scheme) {
+        var policy = window.CZCanvasStylePolicy;
+        var safe = policy && typeof policy.sanitizeScheme === 'function'
+            ? policy.sanitizeScheme(scheme)
+            : (scheme === 'light' || scheme === 'dark' ? scheme : null);
+        if (!safe) { return; }
+        document.documentElement.setAttribute('data-theme', safe);
+    }
+
     function applyDevice(device) {
         var page = document.querySelector('[data-cz-canvas-page]');
         if (!page) { return; }
@@ -461,6 +470,12 @@
             if (['desktop', 'tablet', 'mobile'].indexOf(data.device) !== -1) { applyDevice(data.device); }
         } else if (data.type === 'preview') {
             if (typeof data.on === 'boolean') { applyPreview(data.on); }
+        } else if (data.type === 'scheme') {
+            var policy = window.CZCanvasStylePolicy;
+            var scheme = policy && typeof policy.schemeFromMessage === 'function'
+                ? policy.schemeFromMessage(data)
+                : (typeof data.scheme === 'string' ? data.scheme : null);
+            applyScheme(scheme);
         } else if (data.type === 'palette-drag') {
             paletteDragType = typeof data.widgetType === 'string' ? data.widgetType : '';
         } else if (data.type === 'palette-drag-end') {

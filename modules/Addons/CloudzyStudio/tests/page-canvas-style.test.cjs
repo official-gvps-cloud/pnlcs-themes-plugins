@@ -51,6 +51,21 @@ test('drops injected properties, unsafe values, and unapproved classes', () => {
     });
 });
 
+test('accepts only light and dark preview schemes from parent messages', () => {
+    assert.equal(policy.sanitizeScheme('light'), 'light');
+    assert.equal(policy.sanitizeScheme('dark'), 'dark');
+    assert.equal(policy.sanitizeScheme('DARK'), null);
+    assert.equal(policy.sanitizeScheme('dark; body{display:none}'), null);
+    assert.equal(policy.sanitizeScheme(''), null);
+    assert.equal(policy.sanitizeScheme(null), null);
+
+    assert.equal(policy.schemeFromMessage({ __czParent: true, type: 'scheme', scheme: 'dark' }), 'dark');
+    assert.equal(policy.schemeFromMessage({ __czParent: true, type: 'scheme', scheme: 'light' }), 'light');
+    assert.equal(policy.schemeFromMessage({ type: 'scheme', scheme: 'dark' }), null);
+    assert.equal(policy.schemeFromMessage({ __czParent: true, type: 'scheme', scheme: 'neon' }), null);
+    assert.equal(policy.schemeFromMessage({ __czParent: true, type: 'style', scheme: 'dark' }), null);
+});
+
 test('rejects legacy delimiter strings, invalid identities, and malformed message shapes', () => {
     assert.equal(policy.sanitizeStyleMessage({
         type: 'style', kind: 'widget', id: 'w1', vars: '--czw-el-color:#fff', classes: []
