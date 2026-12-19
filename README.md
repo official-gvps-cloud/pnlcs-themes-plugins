@@ -6,7 +6,7 @@
 
 [![PNLCS](https://img.shields.io/badge/PNLCS-1.36%2B-1f6feb?style=for-the-badge)](https://pnlcs.com)
 [![PHP](https://img.shields.io/badge/PHP-8.4-777bb4?style=for-the-badge&logo=php&logoColor=white)](https://www.php.net/)
-[![Packages](https://img.shields.io/badge/packages-4-0ea5e9?style=for-the-badge)](#what-is-in-this-repo)
+[![Packages](https://img.shields.io/badge/packages-5-0ea5e9?style=for-the-badge)](#what-is-in-this-repo)
 [![Core files](https://img.shields.io/badge/core_files-untouched-16a34a?style=for-the-badge)](#what-is-in-this-repo)
 
 Designed by **Storm Moran**
@@ -15,7 +15,7 @@ Designed by **Storm Moran**
 
 ---
 
-Two packages for the PNLCS back office and two for its front end, all drop-in: extract, activate, configure. Nothing edits a PNLCS core file, and versioned ZIPs for every package ship in [`dist/`](dist).
+Five drop-in packages for the PNLCS back office, front end and checkout flow: one server module, three addons and a theme. Extract, activate, configure. Nothing edits a PNLCS core file, and versioned ZIPs for every package ship in [`dist/`](dist).
 
 ## Contents
 
@@ -25,6 +25,7 @@ Two packages for the PNLCS back office and two for its front end, all drop-in: e
 - [The Linode server module](#the-linode-server-module)
 - [The SSL Nav Visibility addon](#the-ssl-nav-visibility-addon)
 - [The Cloudzy theme and Cloudzy Studio](#the-cloudzy-theme-and-cloudzy-studio)
+- [The Checkout Credit addon](#the-checkout-credit-addon)
 - [Repository layout](#repository-layout)
 - [Building the ZIPs](#building-the-zips)
 - [Verification and tests](#verification-and-tests)
@@ -37,6 +38,7 @@ Two packages for the PNLCS back office and two for its front end, all drop-in: e
 | **SSL Nav Visibility addon** | `modules/Addons/SslNavVisibility/` | `modules/Addons/SslNavVisibility` | 1.0.0 |
 | **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.0.1 |
 | **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.0.1 |
+| **Checkout Credit addon** | `modules/Addons/CheckoutCredit/` | `modules/Addons/CheckoutCredit` | 1.0.0 |
 | **Packaged installs** | `dist/*.zip` | - | per release |
 
 ## Requirements
@@ -45,10 +47,13 @@ Two packages for the PNLCS back office and two for its front end, all drop-in: e
 |---|---|
 | PNLCS **1.36 - 1.x** | Linode server module |
 | PNLCS **1.37 - 1.x** | Cloudzy theme and Cloudzy Studio |
+| PNLCS **1.37.0** (tested with MariaDB) | Checkout Credit addon |
 | **PHP 8.4**, the version PNLCS runs | everything |
 | A **Linode account** and a Personal Access Token | Linode module |
 
 Nothing else. The Linode module uses platform features PNLCS already ships (settings storage, panels, API retries), and the addons have no manifest of their own - they run inside the same install.
+
+Checkout Credit has no theme dependency, schema changes, cron task or core edits; restart long-running workers after activating or deactivating it.
 
 ## Install
 
@@ -83,6 +88,8 @@ dist/cloudzy-theme-v1.0.1.zip  ->  themes/
 
 The archive contains the top-level `cloudzy/` folder. **Replacing an older Cloudzy build: delete the old `themes/cloudzy` folder first** (after a backup) — the rebuild removes many files, and stale leftovers break nothing but bloat. Then extract, or upload the ZIP on **Setup → Appearance → Themes**, and activate **Cloudzy**. The theme works on its own with its shipped Clearwater palette.
 
+After replacing an older build, run `php artisan view:clear && php artisan optimize` as the web user.
+
 Full guide: [`themes/cloudzy/README.md`](themes/cloudzy/README.md)
 
 ### Cloudzy Studio addon
@@ -91,9 +98,19 @@ Full guide: [`themes/cloudzy/README.md`](themes/cloudzy/README.md)
 dist/cloudzy-studio-v1.0.1.zip  ->  modules/Addons/
 ```
 
-The archive contains the top-level `CloudzyStudio/` folder. Activate **Cloudzy Studio** under Extensions; it adds the Style Builder, live drag-and-drop Website builder, Brand/white-label, Theme manager and style library at `/admin/cloudzy`. While Cloudzy is the active theme, Studio fully owns Setup → Appearance: the core Appearance routes and admin links are redirected into Studio; switching themes or deactivating Studio restores the core editor.
+The archive contains the top-level `CloudzyStudio/` folder. If an earlier Cloudzy Studio build was installed, extract the new folder and run `php artisan migrate --force` once as the web user before activation; this flattens the old tables and carries saved Looks and brand over. Activate **Cloudzy Studio** under Extensions; it adds the Style Builder, live drag-and-drop Website builder, Brand/white-label, Theme manager and style library at `/admin/cloudzy`. While Cloudzy is the active theme, Studio fully owns Setup → Appearance: the core Appearance routes and admin links are redirected into Studio; switching themes or deactivating Studio restores the core editor.
 
 Full guide: [`modules/Addons/CloudzyStudio/README.md`](modules/Addons/CloudzyStudio/README.md)
+
+### Checkout Credit addon
+
+```text
+dist/checkout-credit-addon-1.0.0.zip  ->  modules/Addons/
+```
+
+The archive contains the top-level `CheckoutCredit/` folder. Extract it into `modules/Addons/` so `CheckoutCredit/CheckoutCreditModule.php` exists, then activate **Checkout Credit** under Extensions. Restart long-running workers and check the addon's status page; deactivation also requires restarting workers. Keep the folder across PNLCS updates and retest a credit checkout in staging after upgrades.
+
+Full guide: [`modules/Addons/CheckoutCredit/README.md`](modules/Addons/CheckoutCredit/README.md)
 
 ## The Linode server module
 
@@ -130,6 +147,14 @@ Full documentation: [`modules/Addons/SslNavVisibility/README.md`](modules/Addons
 - While Cloudzy and Cloudzy Studio are both active, Studio fully replaces PNLCS Appearance server-side (middleware intercepts the 17 core Appearance routes and the admin links are retargeted); no core file is edited, and the core editor returns untouched when Cloudzy is not the active theme or the addon is deactivated.
 - Everything is stored in PNLCS's `addon_settings` table; the addon owns no database tables, and the theme keeps working if the addon is deactivated.
 
+## The Checkout Credit addon
+
+A standalone addon for the early `InvoicePaid` event on new orders paid with account credit. It records the credit amount requested by core, lets the normal PNLCS order flow finish linking the invoice, applying promotions and screening the order, then hands a pending order with an unpaid invoice to PNLCS's locked `applyCredit`. PNLCS handles payment, manual approval rules, provisioning and retries as usual.
+
+The addon does not reconcile old orders or start queue workers. It skips registration with a warning if another provider already binds `OrderService` or `InvoiceService`. It has no theme dependency, schema changes, cron task or core edits.
+
+Full guide: [`modules/Addons/CheckoutCredit/README.md`](modules/Addons/CheckoutCredit/README.md)
+
 ## Repository layout
 
 ```text
@@ -138,6 +163,7 @@ Full documentation: [`modules/Addons/SslNavVisibility/README.md`](modules/Addons
 │   ├── Servers/
 │   │   └── Linode/               Linode (Akamai) server module
 │   └── Addons/
+│       ├── CheckoutCredit/      Checkout Credit addon
 │       ├── CloudzyStudio/       Cloudzy Studio admin addon
 │       └── SslNavVisibility/    SSL nav addon
 ├── themes/
@@ -148,32 +174,52 @@ Full documentation: [`modules/Addons/SslNavVisibility/README.md`](modules/Addons
 
 ## Building the ZIPs
 
-Each release gets a NEW versioned archive - existing ones are never overwritten. Entries use forward slashes and `.mimosa` is excluded so the archives extract correctly on Linux.
+Each release gets a NEW versioned archive - existing ones are never overwritten. ZIP entries use forward slashes. The Cloudzy packaging scripts exclude local state and dependencies (`.mimosa`, `.git`, `node_modules` and `.phpunit.cache`); the Linode build excludes `.mimosa`.
 
 | Package | Archive | Built by |
 |---|---|---|
-| Linode module | `dist/linode-server-module-<version>.zip` | the module build script, `Linode/` prefix |
-| SSL Nav Visibility | `dist/ssl-nav-visibility-addon-<version>.zip` | packaged manually, `SslNavVisibility/` folder |
-| Cloudzy theme | `dist/cloudzy-theme-<version>.zip` | `tools/package-cloudzy.sh` (bash) / `.ps1`, `cloudzy/` folder |
-| Cloudzy Studio | `dist/cloudzy-studio-<version>.zip` | `tools/package-cloudzy.sh` (bash) / `.ps1`, `CloudzyStudio/` folder |
+| Linode module | `dist/linode-server-module-v1.0.1.zip` | per [`modules/Servers/Linode/test-suite.md`](modules/Servers/Linode/test-suite.md), `Linode/` prefix |
+| SSL Nav Visibility | `dist/ssl-nav-visibility-addon-1.0.0.zip` | manual, `SslNavVisibility/` folder |
+| Cloudzy theme | `dist/cloudzy-theme-v1.0.1.zip` | `tools/package-cloudzy.sh` / `.ps1`, `cloudzy/` folder |
+| Cloudzy Studio | `dist/cloudzy-studio-v1.0.1.zip` | `tools/package-cloudzy.sh` / `.ps1`, `CloudzyStudio/` folder |
+| Checkout Credit | `dist/checkout-credit-addon-1.0.0.zip` | manual, `CheckoutCredit/` folder |
+
+The Cloudzy scripts read versions from `themes/cloudzy/theme.json` and `CloudzyStudioModule::getVersion()` (both overridable) and currently emit `cloudzy-theme-<version>.zip` / `cloudzy-studio-<version>.zip` without the `v` used in the checked-in archive names above; existing archives are never overwritten.
 
 ## Verification and tests
 
-- `php -l` is clean on all module and addon PHP files.
-- `pnlcs.json` parses as valid JSON.
-- ZIP entry names use forward slashes, so the archives extract correctly on Linux.
-- The PHPUnit suites run inside a PNLCS install, because they need the install autoloader:
+- Run `php -l` on changed module/addon PHP files; validate Linode `pnlcs.json` and the Cloudzy theme `theme.json` as JSON.
+- Check ZIP entry names use forward slashes.
+- From the repo root, run the Cloudzy Studio JavaScript tests:
 
 ```bash
-cd modules/Servers/Linode
-../../../vendor/bin/phpunit -c phpunit.xml
+node --test modules/Addons/CloudzyStudio/tests/*.test.cjs
+```
 
+The PHPUnit suites must run inside a PNLCS install because they bootstrap its `vendor/autoload.php`. From the package directories:
+
+```bash
 cd modules/Addons/CloudzyStudio
 ../../../vendor/bin/phpunit -c phpunit.xml
 
 cd modules/Addons/SslNavVisibility
 ../../../vendor/bin/phpunit -c phpunit.xml
 ```
+
+The Linode suite uses `RefreshDatabase`; run it only with an uncached Laravel config and an isolated MariaDB test database. Its default in-memory SQLite config fails on PNLCS 1.38 core migrations that use MySQL-only SQL. Never point the tests at a live or development database. Follow [`modules/Servers/Linode/test-suite.md`](modules/Servers/Linode/test-suite.md) and the local `AGENTS.md` guidance, including its test-database setup, before running:
+
+```bash
+cd modules/Servers/Linode
+../../../vendor/bin/phpunit -c phpunit.xml
+```
+
+For the Checkout Credit regression check, from the PNLCS root use a disposable MariaDB database named `checkout_<10 lowercase hex>` and a dedicated user of the same name, with its credentials set in the environment. Prepare the required fixture data and leave servers, jobs and orders empty, then run:
+
+```bash
+php modules/Addons/CheckoutCredit/tests/checkout.php
+```
+
+The test changes fixture data; discard the database afterwards.
 
 ---
 
