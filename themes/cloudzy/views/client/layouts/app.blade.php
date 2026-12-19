@@ -77,11 +77,18 @@
          at assets/css/pnlcs-base.css and loaded FIRST. theme.css's
          .cz-client rules have higher specificity and re-skin it with the
          Cloudzy tokens; the base only supplies structure + fallbacks. --}}
-    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/pnlcs-base.css?v=1.2.9">
-    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.2.9">
-    <script src="{{ $activeThemeAssets }}/js/theme.js?v=1.2.9" defer></script>
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/pnlcs-base.css?v=1.3.3">
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.3.3">
+    <script src="{{ $activeThemeAssets }}/js/theme.js?v=1.3.3" defer></script>
     @endif
     @yield("styles")
+    <style>
+        @media (max-width: 400px) {
+            .cz-client .cz-topbar {gap:4px;padding-inline:8px}
+            .cz-client .cz-topbar__actions {gap:4px;flex-wrap:wrap;justify-content:flex-end}
+            .cz-client .cz-topbar__action {padding-inline:7px}
+        }
+    </style>
     @if(($textDirection ?? 'ltr') === 'rtl')
     <link rel="stylesheet" href="{{ asset('css/rtl.css') }}">
     @endif

@@ -2,7 +2,7 @@
 
 Sell and provision Linode compute instances from PNLCS: create, suspend, unsuspend, terminate, resize, reset the root password, power control and backup snapshots from the service pages, plus usage metrics and a client-area instance card. The module is built on the PNLCS module platform: the server form, credentials, product card, panels and usage tiles are declared by the module itself, so nothing in the PNLCS core is edited.
 
-Version 1.0.1 · Author GVPS · Requires PNLCS 1.36-1.x · PHP 8.4
+Version 1.1.12 · Author GVPS · Requires PNLCS 1.36-1.x · PHP 8.4
 
 ## Contents
 
@@ -31,8 +31,8 @@ Version 1.0.1 · Author GVPS · Requires PNLCS 1.36-1.x · PHP 8.4
 
 ### ZIP
 
-1. Take `dist/linode-server-module-1.0.1.zip` from the repository.
-2. Extract it into the PNLCS root. The entries are prefixed `Linode/`, so the files land in `modules/Servers/Linode`.
+1. Take `dist/linode-server-module-1.1.12.zip` from the repository.
+2. Extract it into `modules/Servers/`. The entries are prefixed `Linode/`, so the files land in `modules/Servers/Linode`.
 3. Open **Setup → Modules**: *Linode (Akamai)* appears under Servers, marked **Third-party**. Switch it on.
 
 ### Manual
@@ -113,11 +113,15 @@ The Linode card on the product page has a **Customer order form** section. Ticki
 
 Backups and private IPv4 have one control each above that section - **Off**, **On by default**, or **Customer chooses at checkout** (with the backups price). "Chooses" creates the checkout option; the other two hide it and the product default decides. There is no second checkbox for the same feature.
 
-The region list is the restriction: the multi-select on the product page sets exactly which regions the customer may choose from (none selected = every region Linode says can run the product's plan). Each product sells one plan, so this is the per-plan region restriction. Regions that cannot host the plan are marked in the list using Linode's own availability data, and a removed region is hidden from the order form while services that already bought it keep their record.
+The region list is the restriction: the checklist on the product page sets exactly which regions the customer may choose from (none selected = every region Linode says can run the product's plan). **Select all available** ticks every plan-available region without picking ones Linode marks as unavailable. Each product sells one plan, so this is the per-plan region restriction. Regions that cannot host the plan are marked and disabled in the list using Linode's own availability data, and a removed region is hidden from the order form while services that already bought it keep their record.
+
+On the configure page the Region dropdown is replaced by an interactive world map (Natural Earth coastlines, inlined with no external requests), placed first in the configure step. Click a marker to select the region; grouped metros open a short list to disambiguate, and the search box, keyboard arrows and zoom controls are secondary aids. The map drives the native PNLCS select, so the order summary, validation, billing-cycle prices and cart submission are unchanged. Backups and Private IPv4 sit side by side as option tiles below the map. Store links like `?vps_region=<sub-option id>` still preselect the region, and without JavaScript the native dropdown remains.
 
 The operating-system list works the same way: the multi-select sets which images the customer may order or reinstall (none selected = every deployable image). Deprecated images, Linode's public Kubernetes/LKE images and the account's own private images are never offered - a private image can hold another customer's or the operator's data - and a deprecated image saved earlier is dropped the next time the product is saved.
 
-The checkout configure page upgrades PNLCS's plain **Operating system** select to the same OS cards as the service panel - a logo card per family and a version dropdown, with one enabled select - and prints each order question's stored description under its field. It is a client-side upgrade from a client-area hook; the original select stays in the form, so the posted value and the order price are unchanged.
+Turn off **Show domain options** on VPS products so the native form also works without JavaScript. Enable the **Hostname** order question for server naming. Details uses the product's configured questions and the original PNLCS inputs.
+
+The OS cards keep the original **Operating system** select for pricing and submission. Link only one OS option group per product. Check **Setup → Configurable Options** for duplicates. **+ Sub** sets per-cycle prices for new choices. Module-generated OS choices start at zero.
 
 The **Store URL** field on the Linode card edits the product's slug - the segment after `/client/store/configure/`. PNLCS derives it from the product name and has no admin field for it, so a renamed product can keep an old URL. The value is sanitized and made unique (`-2`, `-3`, ...) when another product already uses it, and old links stop working when it changes.
 
@@ -204,8 +208,10 @@ A Linode instance card (status, region, plan, image, public and private IPs, cre
 
 PNLCS's own panel design (`sv-*` classes, like the Panelica hosting page):
 
-- **Overview**: **Manage** leads as a full-width action bar (its buttons open each section), then the **Server** card full height beside **Usage & billing** (transfer used/left, allowance bar with an 80/90/100% warning, the plan's allowances). PNLCS's own Monthly transfer metric and stat tiles are folded into a summary row below them by a guarded script; if the core ids change it no-ops and they stay in place.
-- **Sub-pages**: each section is its own page via `?vps_section=...` on the same service page, with a back link: **Access & DNS** (one address table with a copy button, prefix/mask and gateway per address, and grouped per-IP reverse DNS), **Controls** (power, hostname, root password), **Snapshots** (every backup on file - automatic and manual - with a picker to restore any available one; a snapshot in progress freezes the card's actions), **Reinstall** (one card per OS family with its real distro logo and an inline version dropdown, newest version first; only the chosen card's select is enabled, and without JavaScript the installed image's family stays selectable - logo paths come from Simple Icons (CC0) and identify their OS) and **Recent activity** (with an empty state; refreshed hourly by the poll and right after a power, snapshot, restore or resize action).
+- **Overview**: the **Server** card (hostname, instance id, username, region, image, specs, transfer allowance, created date, and power/refresh actions plus a direct **Reset root password** shortcut) sits beside **Usage & billing** (transfer used/left, allowance bar with an 80/90/100% warning, the plan's allowances), followed by **Plan & add-ons** and the 24-hour **Resource activity** graphs. PNLCS's own Monthly transfer metric and stat tiles are folded into a summary row below and rewritten from the same live byte reading; transfer is formatted once across KB, MB, GB and TB.
+- **Sub-pages**: each section is its own page via `?vps_section=...` on the same service page, with a back link: **Overview**, **Web console** (root SSH through phpseclib3, commands run one at a time with working-directory persistence, no interactive full-screen programs), **Access & DNS** (one address table with a copy button, prefix/mask and gateway per address, and grouped per-IP reverse DNS), **Snapshots & Backups** (every backup on file - automatic and manual - with a picker to restore any available one; a snapshot in progress freezes the card's actions), **Recent activity** (with an empty state; refreshed hourly by the poll and right after a power, snapshot, restore or resize action) and **Settings** (hostname, root password, rescue mode and reinstall with one card per OS family, its real distro logo and an inline version dropdown, newest version first; only the chosen card's select is enabled, and without JavaScript the installed image's family stays selectable).
+- A root password reset on a running server shuts it down, waits until the provider reports it offline, changes the password, then restarts it unless the customer unticked the restart box. A server that was already off stays off.
+- The Upgrade / Downgrade page keeps **Backups** and **Private IPv4** but hides **Region** and **Operating system** in both the current-plan and destination-plan forms; the hidden fields still submit their existing values so the platform does not treat them as removed. OS changes stay under Reinstall.
 - The cards use themed icon chips, with 22px spacing between stacked cards.
 - The server record's hostname and address are hidden via `servicePageHides()` - they are the Linode API endpoint, `api.linode.com`, not the customer's machine. The instance's own details are shown instead.
 - There is no "Open in Linode" link for customers: Cloud Manager belongs to the operator's Linode account, not theirs.
@@ -221,9 +227,69 @@ cd modules/Servers/Linode
 ../../../vendor/bin/phpunit -c phpunit.xml
 ```
 
-The suite has about 106 test methods. `phpunit.xml` bootstraps the PNLCS install's `vendor/autoload.php`, sets `APP_ENV=testing` and an in-memory SQLite database, and every HTTP call is faked, so no API token is needed.
+The suite has about 157 test methods. `phpunit.xml` bootstraps the PNLCS install's `vendor/autoload.php`, sets `APP_ENV=testing` and an in-memory SQLite database, and every HTTP call is faked, so no API token is needed.
 
 ## Version and changelog
+
+**1.1.12**
+
+- Tell customers how to keep working in rescue mode: the console explanation, the Settings rescue block and the rescue email now point to connecting from their own computer with an SSH client such as Termius (https://termius.com/, recommended) or PuTTY, as root with their root password.
+
+**1.1.11**
+
+- Recognise rescue mode on servers booted into rescue before the stored flag existed: when `linode_rescue_mode` is missing, the module log's latest boot-changing action decides, and the flag is saved on first read. This brings back the rescue banner, console explanation and **Reboot to normal system** action for those services. Suspending or unsuspending also clears the rescue flag.
+
+**1.1.10**
+
+- Show a rescue-mode banner across every customer tab with a **Reboot to normal system** action, replace the unavailable web console with an explanation while rescue mode is active, and email the customer instructions for leaving rescue mode. A normal reboot, shutdown, rebuild or restore clears rescue mode.
+- Move **Next Due Date / Renew now** and **Auto Renew** from the core service details list into the service hero, styled for the active theme.
+- Widen PNLCS's `upgrades.original_value` and `new_value` columns to text through a module migration, so option upgrades with several Linode options (Backups, Private IPv4, Region and OS) save without a SQL truncation error.
+
+**1.1.8**
+
+- Make every service-panel button compact and consistent across all tabs: 34px controls (12.5px text, 6px 12px padding) and 28px inline Copy buttons, including Save, Reset root password, Change plan / add-ons, quick actions and console Connect.
+
+**1.1.7**
+
+- Redesign the customer overview as a cloud-console dashboard: instance header with a facts grid and uniform two-column quick actions, a compact live Monthly transfer strip, a full-width Resource activity card, then Usage & billing and Plan & add-ons side by side.
+- Hide the duplicate core resource counter tiles; the core Monthly transfer reading remains live and matches the panel's Transfer used figure.
+- Replace large pill navigation with compact underline tabs, and shrink the Back to server and console Connect controls.
+
+**1.1.6**
+
+- Customer service page with tabbed sections (Overview, Web console, Access & DNS, Snapshots & Backups, Recent activity, Settings): matching live transfer readings in KB/MB/GB/TB, a shortcut to the root-password reset from Overview, rescue mode and Backups/Private IPv4 status.
+- Root-password reset on a running server shuts it down, waits for the provider to report it offline, resets it and restarts it unless the customer opts out.
+- Upgrade / Downgrade keeps Backups and Private IPv4 but hides Region and Operating system in both forms while still posting the current values; OS changes stay under Reinstall.
+- Apply Backups and Private IPv4 selection changes to the instance when a package or option changes.
+
+**1.1.5**
+
+- Cluster markers on the configure map show only the number of locations (for example "2 locations") instead of a continent or city name.
+
+**1.1.4**
+
+- Hide Linode region codes (for example `jp-tyo-3`) from the client map list, cluster menu, screen-reader labels and order summary; the codes remain internal for marker placement and search.
+
+**1.1.3**
+
+- Replace the Linode configure page Region dropdown with an interactive world map picker: clickable markers for every region Linode offers for the plan, clustered markers with a disambiguation menu for nearby metros, accent-insensitive search, keyboard navigation and zoom/pan. It drives the existing native select, so summary, validation, pricing, store preselection and cart are unchanged; the native dropdown remains without JavaScript. The map is placed first, with Backups and Private IPv4 as side-by-side option tiles below it.
+- Add **Select all available** to the product's region restriction list and disable regions Linode reports as unavailable for the plan.
+- Remove the location dropdown from store cards now that the configure page offers the map; card links keep the default region.
+
+**1.1.2**
+
+- Enter inbound speed in Gbps on the product page. Leave it blank for the catalogue speed or the 40 Gbps default. A legacy entry of `40` is interpreted as 40 Gbps; other legacy values convert from Mbps. To advertise a literal 40 Mbps, enter `0.04` Gbps.
+- Reflow product settings on narrow screens and wrap the Store URL preview inside its own field.
+
+**1.1.1**
+
+- On `/client/store`, display the configured package's RAM, CPU, SSD, monthly transfer and network speeds. The public plan catalogue is cached for ten minutes with a seven-day fallback. Set inbound Mbps on the product to override the catalogue or 40 Gbps default. Location, backups and private IPv4 selectors use visible product choices and pass selections to Configure.
+- Open any OS version dropdown to activate its card. Changing versions updates the summary and original OS option, including when returning to a previously selected version.
+- Show VPS details instead of domain purchasing. Mask the root password, check its format and show the hostname on Review. SSH keys, passwords and cloud-init content stay out of the summary.
+
+**1.1.0**
+
+- Linode store orders now use Configure (billing, options and add-ons), Details (domain, order questions and notes when present), and Review. Back and completed steps preserve choices. The final Add to Cart uses the original form and pricing. With JavaScript disabled or an unsupported layout, the standard form remains available.
 
 **1.0.1**
 

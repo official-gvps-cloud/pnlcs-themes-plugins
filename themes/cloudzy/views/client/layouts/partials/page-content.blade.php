@@ -69,6 +69,35 @@
     @endauth
 
     @yield("content")
+    @if(request()->routeIs('client.store') && isset($groups))
+        {{-- PNLCS 1.38 prints just the name. Reuse the groups already loaded
+             by the controller, preserving the core cards and checkout links. --}}
+        <template id="cz-store-headings">
+            @foreach($groups as $group)
+                <div data-group-name="{{ $group->name }}">
+                    @if(filled($group->headline))
+                        <p style="font-size:15px;font-weight:600;color:var(--cz-heading);margin:0 0 6px;overflow-wrap:anywhere">{{ $group->headline }}</p>
+                    @endif
+                    @if(filled($group->tagline))
+                        <p style="font-size:14px;color:var(--cz-muted);margin:0 0 6px;overflow-wrap:anywhere">{{ $group->tagline }}</p>
+                    @endif
+                </div>
+            @endforeach
+        </template>
+        <script>
+        (() => {
+            const template = document.getElementById('cz-store-headings');
+            const headings = template.content.children;
+            template.parentElement.querySelectorAll(':scope > .mb-24 > h2').forEach((title, index) => {
+                const copy = headings[index];
+                if (!copy?.childElementCount || title.textContent.trim() !== copy.dataset.groupName.trim()) return;
+                const block = copy.cloneNode(true);
+                block.style.marginBottom = '16px';
+                title.after(block);
+            });
+        })();
+        </script>
+    @endif
 </div>
 
 <footer class="pn-footer">

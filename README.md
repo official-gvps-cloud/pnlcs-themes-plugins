@@ -33,10 +33,10 @@ Two packages for the PNLCS back office and two for its front end, all drop-in: e
 
 | Package | Source | Installs to | Version |
 |---|---|:---:|---|
-| **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.0.1 |
+| **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.1.5 |
 | **SSL Nav Visibility addon** | `modules/Addons/SslNavVisibility/` | `modules/Addons/SslNavVisibility` | 1.0.0 |
 | **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.4.5 |
-| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.1.8 |
+| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.1.9 |
 | **Packaged installs** | `dist/*.zip` | - | per release |
 
 ## Requirements
@@ -55,10 +55,10 @@ Nothing else. The Linode module uses platform features PNLCS already ships (sett
 ### Linode server module
 
 ```text
-dist/linode-server-module-1.0.1.zip  ->  modules/Servers/
+dist/linode-server-module-1.1.5.zip  ->  modules/Servers/
 ```
 
-1. Extract the ZIP into the PNLCS root.
+1. Extract the ZIP into `modules/Servers/` under the PNLCS root.
 2. Enable **Linode (Akamai)** under **Setup → Modules**.
 3. Add a server under **Setup → Servers** and paste your Linode API token.
 4. Create a product and pick the Linode plan.
@@ -78,7 +78,7 @@ Details: [`modules/Addons/SslNavVisibility/README.md`](modules/Addons/SslNavVisi
 ### Cloudzy theme
 
 ```text
-dist/cloudzy-theme-1.1.8.zip  ->  themes/
+dist/cloudzy-theme-1.1.9.zip  ->  themes/
 ```
 
 The archive contains the top-level `cloudzy/` folder. **Replacing an older Cloudzy build: delete the old `themes/cloudzy` folder first** (after a backup) — the rebuild removes many files, and stale leftovers break nothing but bloat. Then extract, or upload the ZIP on **Setup → Appearance → Themes**, and activate **Cloudzy**. The theme works on its own with its shipped Clearwater palette.

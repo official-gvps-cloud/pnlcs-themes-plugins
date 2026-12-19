@@ -2,7 +2,7 @@
 
 A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. Sidebar or topbar navigation, an optional dual context column, one design-token system, and light/dark schemes — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.1.8 · Requires PNLCS `>=1.37 <2`.
+Version 1.2.1 · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
@@ -83,6 +83,27 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 - **Dark mode looks off** — with the Studio active, dark tokens come from the Style Builder's dark scheme; without it, the theme ships a fallback dark palette.
 
 ## Changelog
+
+### 1.2.2 - 2026-12-19
+
+- Use the active Cloudzy Studio `--cz-primary` and `--cz-primary-deep` palette for the client service hero, so its gradient matches the chosen theme coloring in light and dark schemes.
+- Refresh theme asset cache-busting to 1.3.3.
+
+### 1.2.1 - 2026-12-19
+
+- Remove the core glow box-shadow and decorative circles from the client service hero.
+- Refresh theme asset cache-busting to 1.3.2.
+
+### 1.2.0 - 2026-12-19
+
+- Restore readable hero and navigation anchors on the client service page (`.sv-hact` actions, `.sv-back`, `.sv-app` tiles): the generic `.cz-client a` link colour was overriding core `.sv-b-glass`, `.sv-b-solid`, `.sv-back` and `.sv-app` styles, putting light link blue on the hero gradient; scoped compound selectors keep glass actions white and the rest on their core token colours in both light and dark schemes.
+- Match the service-page controls to the theme button family: panel power/refresh/password controls, Back to server, Connect, Change plan / add-ons, Renew now and the auto-renew toggle share consistent sizing, radius and readable light/dark states, with `!important` overrides where PNLCS core pins `.btn`, `.btn-default`, `.btn-danger`, `.btn-sm` and `.btn-xs` styles.
+- Refresh theme asset cache-busting to 1.3.1.
+
+### 1.1.9 - 2026-12-18
+
+- Display saved product group headlines and taglines beneath their group names on the client store, leaving the native plan cards and order links intact.
+- Keep the client header actions within narrow phone screens.
 
 ### 1.1.8 - 2026-12-18
 

@@ -14,7 +14,7 @@
     @endif
     {!! hook_output('ClientAreaHeadOutput', ['user' => auth()->user()]) !!}
     @if(!empty($activeThemeAssets))
-        <link rel="stylesheet" href="{{ rtrim($activeThemeAssets, '/') }}/css/auth.css?v=1.2.9">
+        <link rel="stylesheet" href="{{ rtrim($activeThemeAssets, '/') }}/css/auth.css?v=1.3.3">
     @endif
     @include('partials.locale-alternates')
 </head>

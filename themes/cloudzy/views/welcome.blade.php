@@ -41,7 +41,7 @@
     @endif
     @include('sections.styles')
     @if(!empty($activeThemeAssets))
-    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.2.9">
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.3.3">
     @endif
     {!! hook_output('ClientAreaHeadOutput', ['user' => auth()->user()]) !!}
     @include('partials.locale-alternates')
@@ -78,7 +78,7 @@
     {{-- Three.js Globe Animation (mirrors core welcome; omitted by the theme override) --}}
     <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
     @if(!empty($activeThemeAssets))
-    <script src="{{ $activeThemeAssets }}/js/hero-globe.js?v=1.2.9"></script>
+    <script src="{{ $activeThemeAssets }}/js/hero-globe.js?v=1.3.3"></script>
     @endif
     @endif
 

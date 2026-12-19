@@ -86,7 +86,6 @@
                 var on = other === key;
                 cards[other].setAttribute('data-active', on ? 'true' : 'false');
                 cards[other].querySelector('.linode-os').setAttribute('aria-pressed', on ? 'true' : 'false');
-                cards[other].querySelector('.linode-os-versions').disabled = ! on;
             });
         }
 
@@ -128,6 +127,7 @@
                 var option = document.createElement('option');
                 option.value = version.value;
                 option.textContent = version.label;
+                option.selected = version.value === select.value;
                 versions.appendChild(option);
             });
 
@@ -135,11 +135,18 @@
             // its card. Either way the hidden core select is updated and its
             // change event fired, so the order price follows.
             function choose() {
+                if (select.value === versions.value && card.dataset.active === 'true') return;
                 activate(key);
                 select.value = versions.value;
                 select.dispatchEvent(new Event('change', { bubbles: true }));
             }
             button.addEventListener('click', choose);
+            // Opening a dropdown also selects its card, even for a single
+            // version or when choosing the already displayed version.
+            versions.addEventListener('pointerdown', function (event) {
+                if (event.button === 0) choose();
+            });
+            versions.addEventListener('click', choose);
             versions.addEventListener('change', choose);
 
             card.appendChild(button);
