@@ -31,7 +31,7 @@ Version 1.1.12 · Author GVPS · Requires PNLCS 1.36-1.x · PHP 8.4
 
 ### ZIP
 
-1. Take `dist/linode-server-module-1.1.12.zip` from the repository.
+1. Take `dist/linode-server-module-v1.0.1.zip` from the repository.
 2. Extract it into `modules/Servers/`. The entries are prefixed `Linode/`, so the files land in `modules/Servers/Linode`.
 3. Open **Setup → Modules**: *Linode (Akamai)* appears under Servers, marked **Third-party**. Switch it on.
 

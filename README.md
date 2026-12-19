@@ -55,7 +55,7 @@ Nothing else. The Linode module uses platform features PNLCS already ships (sett
 ### Linode server module
 
 ```text
-dist/linode-server-module-1.1.5.zip  ->  modules/Servers/
+dist/linode-server-module-v1.0.1.zip  ->  modules/Servers/
 ```
 
 1. Extract the ZIP into `modules/Servers/` under the PNLCS root.
@@ -78,7 +78,7 @@ Details: [`modules/Addons/SslNavVisibility/README.md`](modules/Addons/SslNavVisi
 ### Cloudzy theme
 
 ```text
-dist/cloudzy-theme-1.1.9.zip  ->  themes/
+dist/cloudzy-theme-v1.0.1.zip  ->  themes/
 ```
 
 The archive contains the top-level `cloudzy/` folder. **Replacing an older Cloudzy build: delete the old `themes/cloudzy` folder first** (after a backup) — the rebuild removes many files, and stale leftovers break nothing but bloat. Then extract, or upload the ZIP on **Setup → Appearance → Themes**, and activate **Cloudzy**. The theme works on its own with its shipped Clearwater palette.
@@ -88,7 +88,7 @@ Full guide: [`themes/cloudzy/README.md`](themes/cloudzy/README.md)
 ### Cloudzy Studio addon
 
 ```text
-dist/cloudzy-studio-1.4.5.zip  ->  modules/Addons/
+dist/cloudzy-studio-v1.0.1.zip  ->  modules/Addons/
 ```
 
 The archive contains the top-level `CloudzyStudio/` folder. Activate **Cloudzy Studio** under Extensions; it adds the Style Builder, live drag-and-drop Website builder, Brand/white-label, Theme manager and style library at `/admin/cloudzy`. While Cloudzy is the active theme, Studio fully owns Setup → Appearance: the core Appearance routes and admin links are redirected into Studio; switching themes or deactivating Studio restores the core editor.
