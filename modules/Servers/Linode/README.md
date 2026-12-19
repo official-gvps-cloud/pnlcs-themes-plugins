@@ -2,7 +2,7 @@
 
 Sell and provision Linode compute instances from PNLCS: create, suspend, unsuspend, terminate, resize, reset the root password, power control and backup snapshots from the service pages, plus usage metrics and a client-area instance card. The module is built on the PNLCS module platform: the server form, credentials, product card, panels and usage tiles are declared by the module itself, so nothing in the PNLCS core is edited.
 
-Version 1.1.12 · Author GVPS · Requires PNLCS 1.36-1.x · PHP 8.4
+Version 1.0.1 · Author GVPS · Requires PNLCS 1.36-1.x · PHP 8.4
 
 ## Contents
 
@@ -231,69 +231,14 @@ The suite has about 157 test methods. `phpunit.xml` bootstraps the PNLCS install
 
 ## Version and changelog
 
-**1.1.12**
-
-- Tell customers how to keep working in rescue mode: the console explanation, the Settings rescue block and the rescue email now point to connecting from their own computer with an SSH client such as Termius (https://termius.com/, recommended) or PuTTY, as root with their root password.
-
-**1.1.11**
-
-- Recognise rescue mode on servers booted into rescue before the stored flag existed: when `linode_rescue_mode` is missing, the module log's latest boot-changing action decides, and the flag is saved on first read. This brings back the rescue banner, console explanation and **Reboot to normal system** action for those services. Suspending or unsuspending also clears the rescue flag.
-
-**1.1.10**
-
-- Show a rescue-mode banner across every customer tab with a **Reboot to normal system** action, replace the unavailable web console with an explanation while rescue mode is active, and email the customer instructions for leaving rescue mode. A normal reboot, shutdown, rebuild or restore clears rescue mode.
-- Move **Next Due Date / Renew now** and **Auto Renew** from the core service details list into the service hero, styled for the active theme.
-- Widen PNLCS's `upgrades.original_value` and `new_value` columns to text through a module migration, so option upgrades with several Linode options (Backups, Private IPv4, Region and OS) save without a SQL truncation error.
-
-**1.1.8**
-
-- Make every service-panel button compact and consistent across all tabs: 34px controls (12.5px text, 6px 12px padding) and 28px inline Copy buttons, including Save, Reset root password, Change plan / add-ons, quick actions and console Connect.
-
-**1.1.7**
-
-- Redesign the customer overview as a cloud-console dashboard: instance header with a facts grid and uniform two-column quick actions, a compact live Monthly transfer strip, a full-width Resource activity card, then Usage & billing and Plan & add-ons side by side.
-- Hide the duplicate core resource counter tiles; the core Monthly transfer reading remains live and matches the panel's Transfer used figure.
-- Replace large pill navigation with compact underline tabs, and shrink the Back to server and console Connect controls.
-
-**1.1.6**
-
-- Customer service page with tabbed sections (Overview, Web console, Access & DNS, Snapshots & Backups, Recent activity, Settings): matching live transfer readings in KB/MB/GB/TB, a shortcut to the root-password reset from Overview, rescue mode and Backups/Private IPv4 status.
-- Root-password reset on a running server shuts it down, waits for the provider to report it offline, resets it and restarts it unless the customer opts out.
-- Upgrade / Downgrade keeps Backups and Private IPv4 but hides Region and Operating system in both forms while still posting the current values; OS changes stay under Reinstall.
-- Apply Backups and Private IPv4 selection changes to the instance when a package or option changes.
-
-**1.1.5**
-
-- Cluster markers on the configure map show only the number of locations (for example "2 locations") instead of a continent or city name.
-
-**1.1.4**
-
-- Hide Linode region codes (for example `jp-tyo-3`) from the client map list, cluster menu, screen-reader labels and order summary; the codes remain internal for marker placement and search.
-
-**1.1.3**
-
-- Replace the Linode configure page Region dropdown with an interactive world map picker: clickable markers for every region Linode offers for the plan, clustered markers with a disambiguation menu for nearby metros, accent-insensitive search, keyboard navigation and zoom/pan. It drives the existing native select, so summary, validation, pricing, store preselection and cart are unchanged; the native dropdown remains without JavaScript. The map is placed first, with Backups and Private IPv4 as side-by-side option tiles below it.
-- Add **Select all available** to the product's region restriction list and disable regions Linode reports as unavailable for the plan.
-- Remove the location dropdown from store cards now that the configure page offers the map; card links keep the default region.
-
-**1.1.2**
-
-- Enter inbound speed in Gbps on the product page. Leave it blank for the catalogue speed or the 40 Gbps default. A legacy entry of `40` is interpreted as 40 Gbps; other legacy values convert from Mbps. To advertise a literal 40 Mbps, enter `0.04` Gbps.
-- Reflow product settings on narrow screens and wrap the Store URL preview inside its own field.
-
-**1.1.1**
-
-- On `/client/store`, display the configured package's RAM, CPU, SSD, monthly transfer and network speeds. The public plan catalogue is cached for ten minutes with a seven-day fallback. Set inbound Mbps on the product to override the catalogue or 40 Gbps default. Location, backups and private IPv4 selectors use visible product choices and pass selections to Configure.
-- Open any OS version dropdown to activate its card. Changing versions updates the summary and original OS option, including when returning to a previously selected version.
-- Show VPS details instead of domain purchasing. Mask the root password, check its format and show the hostname on Review. SSH keys, passwords and cloud-init content stay out of the summary.
-
-**1.1.0**
-
-- Linode store orders now use Configure (billing, options and add-ons), Details (domain, order questions and notes when present), and Review. Back and completed steps preserve choices. The final Add to Cart uses the original form and pricing. With JavaScript disabled or an unsupported layout, the standard form remains available.
-
 **1.0.1**
 
-- Harden the visually hidden `.linode-os-original` checkout select with `!important` dimensions, clipping and `clip-path` so theme and core form-control rules (such as the Cloudzy client styles) cannot expand it to the full form width and cause horizontal overflow on `/client/store/configure/:id`.
+- Rescue mode: a banner across every customer tab with **Reboot to normal system**, an explanation in place of the web console, and rescue emails that point customers to connect from their own computer with an SSH client such as Termius (https://termius.com/, recommended) or PuTTY as root with their root password. Legacy rescue boots are recognised from the module log and the flag is saved on first read; a normal reboot, shutdown, rebuild, restore, suspend or unsuspend clears it.
+- Customer service page: tabbed sections (Overview, Web console, Access & DNS, Snapshots & Backups, Recent activity, Settings) with a cloud-console overview dashboard, instance facts grid and quick actions, compact underline tabs and buttons, a live Monthly transfer strip, and Next Due Date / Renew now and Auto Renew in the service hero; duplicate core resource counter tiles are hidden.
+- Settings and upgrades: root-password reset on a running server shuts down, waits until offline, resets and restarts unless the customer opts out; Upgrade / Downgrade keeps Backups and Private IPv4 while hiding Region and Operating system; Backups/Private IPv4 changes apply when a package or option changes; a module migration widens `upgrades.original_value` and `new_value` to TEXT so multi-option upgrades do not hit a truncation error.
+- Checkout: three-step VPS order flow (Configure, Details, Review) that preserves choices and falls back to the standard form without JavaScript. The configure page replaces the Region dropdown with an interactive world map picker (clickable markers, clustered metros, accent-insensitive search, keyboard navigation, zoom/pan) driving the native select, with Backups and Private IPv4 as option tiles below it; OS cards carry per-family logos and version dropdowns; the store displays configured package specs; VPS products skip domain purchasing and mask root password input.
+- Product and order form: per-plan region restrictions (with **Select all available** and unavailable regions disabled), OS allowlists, Hosting/whitelabel toggles, inbound speed in Gbps, Store URL editing, and customer-facing region/OS/backups/private IPv4 controls plus hostname, root password, SSH keys and cloud-init questions applied at build time.
+- Hardening and polish: hide Linode region codes from customer UI, show cluster marker counts as location counts, keep the visually hidden `.linode-os-original` select clipped with `!important` dimensions so theme styles cannot cause horizontal overflow, and reflow product settings on narrow screens.
 
 **1.0.0**
 

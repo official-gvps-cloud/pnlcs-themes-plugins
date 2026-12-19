@@ -33,10 +33,10 @@ Two packages for the PNLCS back office and two for its front end, all drop-in: e
 
 | Package | Source | Installs to | Version |
 |---|---|:---:|---|
-| **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.1.5 |
+| **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.0.1 |
 | **SSL Nav Visibility addon** | `modules/Addons/SslNavVisibility/` | `modules/Addons/SslNavVisibility` | 1.0.0 |
-| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.4.5 |
-| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.1.9 |
+| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.0.1 |
+| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.0.1 |
 | **Packaged installs** | `dist/*.zip` | - | per release |
 
 ## Requirements
