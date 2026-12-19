@@ -1383,6 +1383,19 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('The name given to the instance.', $html);
     }
 
+    public function test_the_checkout_os_source_select_stays_visually_hidden_against_form_and_theme_overrides(): void
+    {
+        $html = view()->file(
+            dirname(__DIR__).'/resources/views/checkout-os-cards.blade.php',
+            ['logos' => [], 'fieldHints' => []]
+        )->render();
+
+        $this->assertStringContainsString(
+            '.linode-os-original{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important}',
+            $html
+        );
+    }
+
     public function test_without_a_catalog_the_reinstall_offers_only_the_recorded_image(): void
     {
         $this->withInstance(status: 'running', data: ['linode_image' => 'linode/ubuntu24.04']);

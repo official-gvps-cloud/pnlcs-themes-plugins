@@ -2,7 +2,7 @@
 
 A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. Sidebar or topbar navigation, an optional dual context column, one design-token system, and light/dark schemes — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.1.7 · Requires PNLCS `>=1.37 <2`.
+Version 1.1.8 · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
@@ -84,7 +84,12 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 
 ## Changelog
 
-### 1.1.7 — 2026-12-18
+### 1.1.8 - 2026-12-18
+
+- Keep visually hidden native controls upgraded by a component at their 1px footprint even when they carry `.form-control`. This stops the Linode OS source select on `/client/store/configure/:id` from expanding to the form width and horizontally overflowing the page, including with older Linode module builds.
+- Restore dark-mode contrast on client pages where PNLCS core's legacy `!important` aliases pinned headings, form labels and primary buttons to light hex values, and tokenize the configure summary total and active context links. Refresh theme asset cache-busting to 1.2.9.
+
+### 1.1.7 - 2026-12-18
 
 - Make the Cloudzy Studio website preview color-scheme aware: the canvas background follows the active Cloudzy surface token instead of fixed white, with dark-aware editor placeholders, selection outlines, form fields and feedback states.
 - Use the readable link token for accent-colored text on cards so dark mode does not place dark blue text on dark card surfaces.

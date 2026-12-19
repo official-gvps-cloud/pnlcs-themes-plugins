@@ -23,7 +23,7 @@ use Modules\Addons\CloudzyStudio\Support\Style;
 class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 {
     /** Cache-busting version for the asset route. Keep in step with getVersion(). */
-    public const VERSION = '1.4.4';
+    public const VERSION = '1.4.5';
 
     public function getName(): string
     {
@@ -42,7 +42,7 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function getVersion(): string
     {
-        return '1.4.4';
+        return '1.4.5';
     }
 
     public function getAuthor(): string
@@ -56,6 +56,14 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
     public function changelog(): array
     {
         return [
+            [
+                'version' => '1.4.5',
+                'date' => '2026-12-18',
+                'changes' => [
+                    'Refresh theme asset cache-busting to 1.2.9 so Cloudzy client pages pick up the configure-page overflow and dark-mode contrast fixes.',
+                    'Note the theme safeguard for visually hidden form controls, which keeps an upgraded native select (such as the Linode OS source select) at a 1px footprint on the client configure page.',
+                ],
+            ],
             [
                 'version' => '1.4.4',
                 'date' => '2026-12-18',

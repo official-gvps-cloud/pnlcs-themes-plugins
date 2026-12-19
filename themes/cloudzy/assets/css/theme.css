@@ -204,6 +204,11 @@ html[data-cz-side="right"] .cz-context { border-right: 0; border-left: 1px solid
 }
 .cz-context__note strong { display: block; color: var(--cz-heading); font-size: 13px; margin-bottom: 3px; }
 .cz-context__note a { color: var(--cz-primary-deep); text-decoration: underline; }
+/* In the dark scheme --theme-primary-dark is darker than the surface, so
+   accent text in the context column needs the scheme's link token. */
+html[data-theme="dark"] .cz-context__link:hover,
+html[data-theme="dark"] .cz-context__link.is-active,
+html[data-theme="dark"] .cz-context__note a { color: var(--cz-link); }
 
 /* Dual mode: the PRIMARY column is a permanent icon rail; the context column
    carries the section labels and links. The rail width (not the full sidebar
@@ -906,7 +911,42 @@ body.cz-client {
     border-color: var(--cz-input-focus);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--cz-input-focus) 18%, transparent);
 }
+/* Visually hidden native controls upgraded by a component (such as the
+   Linode OS card picker's source select) keep their 1px footprint. Without
+   this, the form-control sizing above wins on specificity and an absolutely
+   positioned select stretches the document width. */
+.cz-client .linode-os-original {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0 0 0 0) !important;
+    clip-path: inset(50%) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
 .cz-client .form-label, .cz-client label { color: var(--cz-ink); font-size: 13px; font-weight: 600; }
+
+/* PNLCS core's legacy WHMCS aliases in app.css keep a few old selectors
+   pinned to !important light hex values. Put them back on the active --cz-*
+   tokens so headings, labels, the configure summary total and primary
+   actions stay readable in both light and dark schemes. */
+.cz-client .page-header { border-bottom-color: var(--cz-line) !important; }
+.cz-client .page-header h1 { color: var(--cz-heading) !important; }
+.cz-client .form-label { color: var(--cz-ink) !important; }
+.cz-client #summaryTotal { color: var(--cz-primary) !important; }
+.cz-client .btn-primary {
+    background: var(--cz-primary) !important;
+    border-color: var(--cz-primary) !important;
+    color: #fff !important;
+}
+.cz-client .btn-primary:hover {
+    background: var(--cz-primary-deep) !important;
+    border-color: var(--cz-primary-deep) !important;
+    color: #fff !important;
+}
 
 .cz-client .pn-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .cz-client .pn-table th {
