@@ -5400,6 +5400,66 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertNotNull(ModuleLog::where('action', 'serverRebaselineTransfer')->first());
     }
 
+    public function test_server_rebaseline_transfer_uses_module_data_from_the_locked_row(): void
+    {
+        $this->withInstance(status: 'running', data: [
+            'linode_transfer_billed_cents' => 500,
+        ]);
+        $this->app->instance('request', \Illuminate\Http\Request::create(
+            '/admin/services/'.$this->service->id,
+            'POST',
+            ['confirm' => 'web01.example.com']
+        ));
+
+        // Keep the action's Service instance stale while a different writer
+        // updates the persisted ledger before the row is locked.
+        $persisted = Service::query()->findOrFail($this->service->id);
+        $data = $persisted->module_data;
+        $data['linode_transfer_billed_cents'] = 900;
+        $persisted->forceFill(['module_data' => $data])->save();
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances/123/transfer' => Http::response([
+                'used' => 800 * 1073741824,
+                'quota' => 1000,
+                'billable' => 0,
+            ], 200),
+        ]);
+
+        $result = $this->module->serverRebaselineTransfer($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        $this->assertSame(900, $this->service->fresh()->module_data['linode_transfer_billed_cents']);
+    }
+
+    public function test_server_rebaseline_transfer_fails_if_the_service_row_disappears(): void
+    {
+        $this->withInstance(status: 'running', data: [
+            'linode_transfer_billed_cents' => 500,
+        ]);
+        $serviceId = $this->service->id;
+        $this->app->instance('request', \Illuminate\Http\Request::create(
+            '/admin/services/'.$serviceId,
+            'POST',
+            ['confirm' => 'web01.example.com']
+        ));
+
+        Http::fake(function () use ($serviceId) {
+            Service::query()->whereKey($serviceId)->delete();
+
+            return Http::response([
+                'used' => 800 * 1073741824,
+                'quota' => 1000,
+                'billable' => 0,
+            ], 200);
+        });
+
+        $result = $this->module->serverRebaselineTransfer($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('SERVICE_NOT_FOUND', $result['error_code']);
+    }
+
     public function test_server_rebaseline_transfer_refuses_when_the_provider_read_fails(): void
     {
         $this->withInstance(status: 'running', data: [

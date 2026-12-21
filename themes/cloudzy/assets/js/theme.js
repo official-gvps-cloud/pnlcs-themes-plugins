@@ -171,10 +171,10 @@
     // Every managed dropdown registers here with its trigger, panel and owning
     // item (.pn-nav-item for account menus, .cz-navbar__item for the topbar
     // layout). CSS opens these from .open, :hover or :focus-within; when a
-    // menu is dismissed while the pointer still sits over its item (Escape or
-    // a second click), add is-hover-suppressed so :hover / :focus-within do
-    // not immediately reopen it. The flag is cleared when the pointer leaves,
-    // on an explicit re-open, or on an outside press.
+    // menu is dismissed while its item is hovered or focused (Escape or a
+    // second click), add is-hover-suppressed so :hover / :focus-within do not
+    // immediately reopen it. The flag stays until those interactions leave,
+    // or an explicit re-open clears it.
 
     var dropdowns = [];
 
@@ -183,14 +183,22 @@
         if (!item) { return; }
         var panel = item.querySelector(panelSelector);
         if (!panel) { return; }
-        var state = { item: item, trigger: trigger, panel: panel, hovered: false };
+        var state = { item: item, trigger: trigger, panel: panel, hovered: false, focused: false };
         item.addEventListener('pointerenter', function () {
             state.hovered = true;
-            item.classList.remove('is-hover-suppressed');
+            if (!state.focused) { item.classList.remove('is-hover-suppressed'); }
         });
         item.addEventListener('pointerleave', function () {
             state.hovered = false;
-            item.classList.remove('is-hover-suppressed');
+            if (!state.focused) { item.classList.remove('is-hover-suppressed'); }
+        });
+        item.addEventListener('focusin', function () {
+            state.focused = true;
+        });
+        item.addEventListener('focusout', function (event) {
+            if (item.contains(event.relatedTarget)) { return; }
+            state.focused = false;
+            if (!state.hovered) { item.classList.remove('is-hover-suppressed'); }
         });
         dropdowns.push(state);
     }
@@ -209,14 +217,13 @@
         if (open) { state.item.classList.remove('is-hover-suppressed'); }
     }
 
-    function suppressHovered(state) {
-        if (state && state.hovered) { state.item.classList.add('is-hover-suppressed'); }
+    function suppressActive(state) {
+        if (state && (state.hovered || state.focused)) { state.item.classList.add('is-hover-suppressed'); }
     }
 
-    function closeAllDropdowns(suppressHovered) {
+    function closeAllDropdowns() {
         dropdowns.forEach(function (state) {
             setDropdown(state, false);
-            if (suppressHovered) { suppressHovered(state); }
         });
     }
 
@@ -230,7 +237,7 @@
             var wasOpen = item.classList.contains('open');
             closeAllDropdowns();
             setDropdown(state, !wasOpen);
-            if (wasOpen) { suppressHovered(state); }
+            if (wasOpen) { suppressActive(state); }
         });
     });
     document.querySelectorAll('[data-cz-navdrop]').forEach(function (trigger) {
@@ -242,7 +249,7 @@
             var wasOpen = item.classList.contains('open');
             closeAllDropdowns();
             setDropdown(state, !wasOpen);
-            if (wasOpen) { suppressHovered(state); }
+            if (wasOpen) { suppressActive(state); }
         });
     });
     document.addEventListener('click', function (event) {
@@ -343,10 +350,11 @@
         var focused = false;
         dropdowns.forEach(function (state) {
             var wasOpen = state.item.classList.contains('open');
-            if (!wasOpen && !state.hovered) { return; }
+            if (!wasOpen && !state.hovered && !state.focused) { return; }
             setDropdown(state, false);
-            // Keep a hover-open menu closed while the pointer stays over it.
-            suppressHovered(state);
+            // Keep a hover- or focus-open menu closed while its interaction
+            // remains inside the item.
+            suppressActive(state);
             if (!focused) {
                 state.trigger.focus({ preventScroll: true });
                 focused = true;

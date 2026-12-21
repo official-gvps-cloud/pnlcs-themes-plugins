@@ -29,6 +29,10 @@ final class CheckoutOrders extends OrderService
 
         $orderId = $order->id;
 
+        if (! $invoices->hasDeferredCredit()) {
+            return $order;
+        }
+
         if ($order->status !== OrderStatus::Pending->value) {
             Log::info('Checkout Credit: settlement skipped, order not pending', [
                 'order_id' => $orderId,
@@ -79,8 +83,8 @@ final class CheckoutOrders extends OrderService
                 'order_id' => $orderId,
                 'invoice_id' => $invoice->id,
                 'status' => $invoice->status,
+                'client_id' => $client->id,
                 'exception' => $e::class,
-                'reason' => $e->getMessage(),
             ]);
 
             throw $e;

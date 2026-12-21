@@ -234,6 +234,9 @@ class LinodeShell
         }
 
         $expected = $this->expectedFingerprints($service);
+        if ($expected === null) {
+            return 'The configured SSH host-key fingerprints are invalid. Contact support before reconnecting.';
+        }
         if ($expected !== [] && ! in_array($fingerprint, $expected, true)) {
             return 'The SSH host key does not match any fingerprint configured for this server. Contact support before reconnecting.';
         }
@@ -346,9 +349,9 @@ class LinodeShell
      * the SHA256:<base64> form. A bare base64 token is accepted too, so the
      * setting is not fussy about the prefix.
      *
-     * @return list<string>
+     * @return list<string>|null Null means a nonblank setting contained no valid fingerprints.
      */
-    private function expectedFingerprints(Service $service): array
+    private function expectedFingerprints(Service $service): ?array
     {
         $server = $service->server;
         $raw = trim((string) ($server?->setting('ssh_expected_fingerprint', '')));
@@ -371,7 +374,7 @@ class LinodeShell
             }
         }
 
-        return $fingerprints;
+        return $fingerprints !== [] ? $fingerprints : null;
     }
 
     /**

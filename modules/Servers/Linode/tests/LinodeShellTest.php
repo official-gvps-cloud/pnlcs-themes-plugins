@@ -239,6 +239,22 @@ class LinodeShellTest extends BaseTestCase
         $this->assertArrayNotHasKey('linode_ssh_host_key', $this->service->fresh()->module_data);
     }
 
+    public function test_nonblank_invalid_expected_fingerprint_setting_fails_closed(): void
+    {
+        $this->server->update(['settings' => [
+            'ssh_expected_fingerprint' => 'not-a-valid-fingerprint',
+        ]]);
+
+        $shell = new RecordingShell();
+        $result = $shell->exec($this->service, '');
+
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('fingerprint', strtolower($result['message']));
+        $this->assertArrayNotHasKey('confirmation_required', $result);
+        $this->assertNull($shell->ssh->lastUser);
+        $this->assertArrayNotHasKey('linode_ssh_host_key', $this->service->fresh()->module_data);
+    }
+
     public function test_matching_pin_allows_login_and_changed_key_blocks_login_even_with_stale_service(): void
     {
         $shell = new RecordingShell();

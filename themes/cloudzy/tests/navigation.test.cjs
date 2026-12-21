@@ -185,6 +185,82 @@ test('hover-open desktop panels close on second click and Escape with matching A
     assert.match(css, /\.main-nav__item\.is-hover-suppressed:hover > \.main-nav__dropdown,\s*\n\.main-nav__item\.is-hover-suppressed:hover > \.main-nav__mega\s*\{\s*display: none;\s*\}/);
 });
 
+test('topbar focus-only dropdown Escape stays suppressed until focus exits or reopens', () => {
+    let document;
+    function element(classes = new Set()) {
+        const events = {};
+        return {
+            addEventListener(key, fn) { (events[key] ||= []).push(fn); },
+            fire(key, event = {}) { (events[key] || []).forEach(fn => fn(event)); },
+            setAttribute(key, value) { this[key] = value; },
+            getAttribute(key) { return this[key]; },
+            focus() { document.activeElement = this; },
+            classList: {
+                toggle(name, force) { if (force) { classes.add(name); } else { classes.delete(name); } },
+                add(name) { classes.add(name); },
+                remove(name) { classes.delete(name); },
+                contains(name) { return classes.has(name); },
+            },
+        };
+    }
+    const item = element();
+    const trigger = element();
+    const panel = element();
+    const panelLink = element();
+    const outside = element();
+    item.contains = target => [item, trigger, panel, panelLink].includes(target);
+    item.querySelector = selector => selector === '.cz-navbar__menu' ? panel : null;
+    trigger.closest = selector => selector === '.cz-navbar__item' ? item : null;
+    const rootAttrs = { 'data-cz-rail-state': 'expanded', 'data-theme': 'light' };
+    const root = {
+        getAttribute: key => rootAttrs[key] ?? null,
+        setAttribute: (key, value) => { rootAttrs[key] = value; },
+    };
+    document = {
+        cookie: '',
+        activeElement: trigger,
+        documentElement: root,
+        addEventListener(key, fn) {
+            this.listeners ||= {};
+            (this.listeners[key] ||= []).push(fn);
+        },
+        fire(key, event = {}) { (this.listeners?.[key] || []).forEach(fn => fn(event)); },
+        querySelector: () => null,
+        querySelectorAll: selector => selector === '[data-cz-navdrop]' ? [trigger] : [],
+        getElementById: () => null,
+    };
+    const window = {
+        addEventListener() {},
+        matchMedia: () => ({ matches: false, addEventListener() {} }),
+    };
+    runInNewContext(read('assets/js/theme.js'), { document, window, clearTimeout, setTimeout });
+
+    // Focus opens this CSS-driven menu without setting the JS .open class.
+    item.fire('focusin', { target: trigger });
+    assert.equal(item.classList.contains('open'), false);
+    document.fire('keydown', { key: 'Escape' });
+    assert.equal(trigger['aria-expanded'], 'false');
+    assert.equal(item.classList.contains('is-hover-suppressed'), true);
+    assert.equal(document.activeElement, trigger);
+
+    // Moving focus within the menu and pointer movement must not undo dismissal.
+    item.fire('focusout', { relatedTarget: panelLink });
+    item.fire('pointerenter');
+    item.fire('pointerleave');
+    assert.equal(item.classList.contains('is-hover-suppressed'), true);
+
+    // An explicit trigger activation reopens and clears suppression.
+    trigger.fire('click', { preventDefault() {} });
+    assert.equal(item.classList.contains('open'), true);
+    assert.equal(trigger['aria-expanded'], 'true');
+    assert.equal(item.classList.contains('is-hover-suppressed'), false);
+
+    document.fire('keydown', { key: 'Escape' });
+    assert.equal(item.classList.contains('is-hover-suppressed'), true);
+    item.fire('focusout', { relatedTarget: outside });
+    assert.equal(item.classList.contains('is-hover-suppressed'), false);
+});
+
 test('client topbar keeps exactly one H1 across core pages', () => {
     const app = read('views/client/layouts/app.blade.php');
     const topbar = read('views/client/layouts/partials/topbar.blade.php');

@@ -146,6 +146,26 @@ if (! in_array('--stock', $argv, true)) {
     ]);
     $capture = app('log')->channel('capture')->getHandlers()[0];
 
+    // no-deferred: a fraud hold without credit is not a settlement decision.
+    $capture->clear();
+    DB::table('clients')->where('id', 1)->update(['credit' => 0]);
+    $screen->done = false;
+    $screen->hold = true;
+    $module->fail = false;
+    $withoutDeferred = $orders->processOrder(Client::findOrFail(1), [[
+        'product_id' => 1, 'type' => 'service', 'domain' => 'no-deferred.example',
+        'billing_cycle' => 'monthly', 'amount' => 3.99,
+    ]], 'manual');
+    checkCheckout($withoutDeferred->status === 'fraud', 'no-deferred fraud hold');
+    checkCheckout(
+        ! $capture->hasInfoThatContains('settlement skipped')
+            && ! $capture->hasWarningThatContains('settlement skipped'),
+        'no deferred credit settlement skip not logged'
+    );
+    echo "PASS no-deferred\n";
+    $capture->clear();
+    $screen->hold = false;
+
     // duplicate: settle the same invoice twice, credit applied exactly once.
     DB::table('products')->where('id', 1)->update(['auto_setup' => 'payment']);
     DB::table('clients')->where('id', 1)->update(['credit' => 0]);
@@ -205,7 +225,17 @@ if (! in_array('--stock', $argv, true)) {
     checkCheckout($invoice->status === 'paid', 'listener invoice remains paid');
     checkCheckout(round((float) Client::find(1)->credit, 2) === 96.01, 'listener credit applied');
     checkCheckout($payments === 1, 'listener event once');
-    checkCheckout($capture->hasErrorThatContains('settlement failed'), 'listener failure logged');
+    $failureRecords = array_values(array_filter(
+        $capture->getRecords(),
+        static fn (\Monolog\LogRecord $record): bool => str_contains($record->message, 'settlement failed')
+    ));
+    $failureRecord = $failureRecords[array_key_last($failureRecords)] ?? null;
+    checkCheckout($failureRecord instanceof \Monolog\LogRecord, 'listener failure logged');
+    checkCheckout(($failureRecord->context['client_id'] ?? null) === 1, 'listener failure logs client id');
+    checkCheckout(
+        ! str_contains(serialize($failureRecord->context), 'Simulated listener failure'),
+        'listener failure raw message omitted'
+    );
     echo "PASS listener-exception\n";
 }
 

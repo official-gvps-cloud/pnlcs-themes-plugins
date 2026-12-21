@@ -1110,24 +1110,33 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->fail('The provider returned an unusable transfer reading.', 'INVALID_TRANSFER_READING', false);
         }
 
-        $data = $this->getModuleData($service);
-        $state = [
-            'seen' => $used,
-            'pending' => 0,
-            'billed' => max(0, (int) ($data['linode_transfer_billed_cents'] ?? 0)),
-            'floor' => 0,
-            'candidate' => null,
-            'pending_rates' => [],
-            'high_water_month' => now('UTC')->format('Y-m'),
-            'candidate_month' => null,
-        ];
-
-        DB::transaction(function () use ($service, $data, $state): void {
+        $saved = DB::transaction(function () use ($service, $used): bool {
             $locked = Service::query()->whereKey($service->getKey())->lockForUpdate()->first();
-            if ($locked) {
-                $this->saveTransferState($locked, $data, $state);
+            if (! $locked) {
+                return false;
             }
+
+            $data = $this->getModuleData($locked);
+            $state = [
+                'seen' => $used,
+                'pending' => 0,
+                'billed' => max(0, (int) ($data['linode_transfer_billed_cents'] ?? 0)),
+                'floor' => 0,
+                'candidate' => null,
+                'pending_rates' => [],
+                'high_water_month' => now('UTC')->format('Y-m'),
+                'candidate_month' => null,
+            ];
+            $this->saveTransferState($locked, $data, $state);
+            $service->module_data = $locked->module_data;
+            $service->syncOriginalAttribute('module_data');
+
+            return true;
         });
+
+        if (! $saved) {
+            return $this->fail('The service no longer exists; the transfer ledger was not re-baselined.', 'SERVICE_NOT_FOUND', false);
+        }
 
         return $this->ok($service, 'Transfer billing was re-baselined to the current provider reading.');
     }

@@ -19,6 +19,11 @@ final class CheckoutInvoices extends InvoiceService
         return $invoice;
     }
 
+    public function hasDeferredCredit(): bool
+    {
+        return $this->deferred !== [];
+    }
+
     public function settle(Invoice $invoice): void
     {
         // Consume the deferred entry before calling parent: a repeated settle()
