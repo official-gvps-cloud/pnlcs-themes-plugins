@@ -38,45 +38,45 @@
     <nav class="cz-context__group">
         @if($czSection === 'services')
             <span class="cz-context__label">{{ __('client.nav.services') }}</span>
-            <a class="cz-context__link {{ $czIs('client.services.index') ? 'is-active' : '' }}" href="{{ route('client.services.index') }}">{{ __('client.nav.my_services') }}</a>
-            <a class="cz-context__link {{ $czIs('client.store*') ? 'is-active' : '' }}" href="{{ route('client.store') }}">{{ __('client.nav.order_new_service') }}</a>
+            <a class="cz-context__link {{ $czIs('client.services.index') ? 'is-active' : '' }}" href="{{ route('client.services.index') }}" @if($czIs('client.services.index')) aria-current="page" @endif>{{ __('client.nav.my_services') }}</a>
+            <a class="cz-context__link {{ $czIs('client.store*') ? 'is-active' : '' }}" href="{{ route('client.store') }}" @if($czIs('client.store*')) aria-current="page" @endif>{{ __('client.nav.order_new_service') }}</a>
 
         @elseif($czSection === 'domains')
             <span class="cz-context__label">{{ __('client.nav.domains') }}</span>
-            <a class="cz-context__link {{ $czIs('client.domains.index') ? 'is-active' : '' }}" href="{{ route('client.domains.index') }}">{{ __('client.nav.my_domains') }}</a>
-            <a class="cz-context__link {{ $czIs('client.domain.search') ? 'is-active' : '' }}" href="{{ route('client.domain.search') }}">{{ __('client.nav.register_domain') }}</a>
-            <a class="cz-context__link {{ $czIs('client.domain.pricing') ? 'is-active' : '' }}" href="{{ route('client.domain.pricing') }}">{{ __('client.nav.domain_pricing') }}</a>
+            <a class="cz-context__link {{ $czIs('client.domains.index') ? 'is-active' : '' }}" href="{{ route('client.domains.index') }}" @if($czIs('client.domains.index')) aria-current="page" @endif>{{ __('client.nav.my_domains') }}</a>
+            <a class="cz-context__link {{ $czIs('client.domain.search') ? 'is-active' : '' }}" href="{{ route('client.domain.search') }}" @if($czIs('client.domain.search')) aria-current="page" @endif>{{ __('client.nav.register_domain') }}</a>
+            <a class="cz-context__link {{ $czIs('client.domain.pricing') ? 'is-active' : '' }}" href="{{ route('client.domain.pricing') }}" @if($czIs('client.domain.pricing')) aria-current="page" @endif>{{ __('client.nav.domain_pricing') }}</a>
 
         @elseif($czSection === 'ssl')
             <span class="cz-context__label">{{ __('client.nav.ssl') }}</span>
-            <a class="cz-context__link is-active" href="{{ route('client.ssl.index') }}">{{ __('client.nav.ssl') }}</a>
+            <a class="cz-context__link is-active" href="{{ route('client.ssl.index') }}" aria-current="page">{{ __('client.nav.ssl') }}</a>
 
         @elseif($czSection === 'billing')
             <span class="cz-context__label">{{ __('client.nav.billing') }}</span>
-            <a class="cz-context__link {{ $czIs('client.invoices.*') ? 'is-active' : '' }}" href="{{ route('client.invoices.index') }}">{{ __('client.nav.invoices') }}</a>
-            <a class="cz-context__link {{ $czIs('client.funds.*') ? 'is-active' : '' }}" href="{{ route('client.funds.index') }}">{{ __('client.nav.add_funds') }}</a>
-            <a class="cz-context__link {{ $czIs('client.quotes.*') ? 'is-active' : '' }}" href="{{ route('client.quotes.index') }}">{{ __('client.nav.quotes') }}</a>
-            <a class="cz-context__link {{ $czIs('client.payment-methods.*') ? 'is-active' : '' }}" href="{{ route('client.payment-methods.index') }}">{{ __('client.nav.payment_methods') }}</a>
+            <a class="cz-context__link {{ $czIs('client.invoices.*') ? 'is-active' : '' }}" href="{{ route('client.invoices.index') }}" @if($czIs('client.invoices.*')) aria-current="page" @endif>{{ __('client.nav.invoices') }}</a>
+            <a class="cz-context__link {{ $czIs('client.funds.*') ? 'is-active' : '' }}" href="{{ route('client.funds.index') }}" @if($czIs('client.funds.*')) aria-current="page" @endif>{{ __('client.nav.add_funds') }}</a>
+            <a class="cz-context__link {{ $czIs('client.quotes.*') ? 'is-active' : '' }}" href="{{ route('client.quotes.index') }}" @if($czIs('client.quotes.*')) aria-current="page" @endif>{{ __('client.nav.quotes') }}</a>
+            <a class="cz-context__link {{ $czIs('client.payment-methods.*') ? 'is-active' : '' }}" href="{{ route('client.payment-methods.index') }}" @if($czIs('client.payment-methods.*')) aria-current="page" @endif>{{ __('client.nav.payment_methods') }}</a>
 
         @elseif($czSection === 'support')
             <span class="cz-context__label">{{ __('client.nav.support') }}</span>
-            <a class="cz-context__link {{ $czIs('client.tickets.create') ? 'is-active' : '' }}" href="{{ route('client.tickets.create') }}">{{ __('client.nav.open_ticket') }}</a>
-            <a class="cz-context__link {{ $czIs('client.tickets.index') ? 'is-active' : '' }}" href="{{ route('client.tickets.index') }}">{{ __('client.nav.my_tickets') }}</a>
+            <a class="cz-context__link {{ $czIs('client.tickets.create') ? 'is-active' : '' }}" href="{{ route('client.tickets.create') }}" @if($czIs('client.tickets.create')) aria-current="page" @endif>{{ __('client.nav.open_ticket') }}</a>
+            <a class="cz-context__link {{ $czIs('client.tickets.index') ? 'is-active' : '' }}" href="{{ route('client.tickets.index') }}" @if($czIs('client.tickets.index')) aria-current="page" @endif>{{ __('client.nav.my_tickets') }}</a>
             @if(kb_enabled())
-            <a class="cz-context__link {{ $czIs('client.kb.*') ? 'is-active' : '' }}" href="{{ route('client.kb.index') }}">{{ __('client.nav.knowledge_base') }}</a>
+            <a class="cz-context__link {{ $czIs('client.kb.*') ? 'is-active' : '' }}" href="{{ route('client.kb.index') }}" @if($czIs('client.kb.*')) aria-current="page" @endif>{{ __('client.nav.knowledge_base') }}</a>
             @endif
-            <a class="cz-context__link {{ $czIs('client.announcements.*') ? 'is-active' : '' }}" href="{{ route('client.announcements.index') }}">{{ __('client.nav.announcements') }}</a>
-            <a class="cz-context__link {{ $czIs('client.network-status') ? 'is-active' : '' }}" href="{{ route('client.network-status') }}">{{ __('client.nav.network_status') }}</a>
+            <a class="cz-context__link {{ $czIs('client.announcements.*') ? 'is-active' : '' }}" href="{{ route('client.announcements.index') }}" @if($czIs('client.announcements.*')) aria-current="page" @endif>{{ __('client.nav.announcements') }}</a>
+            <a class="cz-context__link {{ $czIs('client.network-status') ? 'is-active' : '' }}" href="{{ route('client.network-status') }}" @if($czIs('client.network-status')) aria-current="page" @endif>{{ __('client.nav.network_status') }}</a>
 
         @elseif($czSection === 'account')
             <span class="cz-context__label">{{ __('client.nav.account') }}</span>
-            <a class="cz-context__link {{ $czIs('client.account.profile') ? 'is-active' : '' }}" href="{{ route('client.account.profile') }}">{{ __('client.nav.my_profile') }}</a>
-            <a class="cz-context__link {{ $czIs('client.funds.*') ? 'is-active' : '' }}" href="{{ route('client.funds.index') }}">{{ __('client.nav.add_funds') }}</a>
-            <a class="cz-context__link {{ $czIs('client.affiliates.*') ? 'is-active' : '' }}" href="{{ route('client.affiliates.index') }}">{{ __('client.nav.affiliates') }}</a>
+            <a class="cz-context__link {{ $czIs('client.account.profile') ? 'is-active' : '' }}" href="{{ route('client.account.profile') }}" @if($czIs('client.account.profile')) aria-current="page" @endif>{{ __('client.nav.my_profile') }}</a>
+            <a class="cz-context__link {{ $czIs('client.funds.*') ? 'is-active' : '' }}" href="{{ route('client.funds.index') }}" @if($czIs('client.funds.*')) aria-current="page" @endif>{{ __('client.nav.add_funds') }}</a>
+            <a class="cz-context__link {{ $czIs('client.affiliates.*') ? 'is-active' : '' }}" href="{{ route('client.affiliates.index') }}" @if($czIs('client.affiliates.*')) aria-current="page" @endif>{{ __('client.nav.affiliates') }}</a>
 
         @else
             <span class="cz-context__label">{{ __('client.nav.dashboard') }}</span>
-            <a class="cz-context__link is-active" href="{{ route('client.home') }}">{{ __('client.nav.dashboard') }}</a>
+            <a class="cz-context__link is-active" href="{{ route('client.home') }}" aria-current="page">{{ __('client.nav.dashboard') }}</a>
             <a class="cz-context__link" href="{{ route('client.services.index') }}">{{ __('client.nav.my_services') }}</a>
             <a class="cz-context__link" href="{{ route('client.invoices.index') }}">{{ __('client.nav.invoices') }}</a>
             <a class="cz-context__link" href="{{ route('client.tickets.index') }}">{{ __('client.nav.my_tickets') }}</a>

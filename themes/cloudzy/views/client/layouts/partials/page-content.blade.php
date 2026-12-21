@@ -1,7 +1,7 @@
 {{-- The page body, shared by the sidebar and the topbar layouts: flash
      messages, the verification and withdrawal banners, the page itself, and
      the footer. The caller provides the wrapping containers. --}}
-<div class="pn-main">
+<main class="pn-main" id="main-content">
     @if(session("success"))
         <div class="pn-alert pn-alert-success">
             <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="flex-shrink:0;margin-top:1px"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -98,7 +98,7 @@
         })();
         </script>
     @endif
-</div>
+</main>
 
 <footer class="pn-footer">
     <span>&copy; {{ date("Y") }} {{ company_name() }}. {{ __('client.footer.all_rights_reserved') }}</span>

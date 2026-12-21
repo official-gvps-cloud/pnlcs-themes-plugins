@@ -32,6 +32,14 @@ class SslNavStylesheetTest extends TestCase
         $this->assertStringContainsString('.cz-context a[href$="/client/ssl"]{display:none !important}', $css);
     }
 
+    public function test_dual_layout_collapses_the_context_group_wrapper_and_label(): void
+    {
+        $css = SslNav::stylesheet('/client/ssl', SslNav::MODE_AUTO);
+
+        $this->assertStringContainsString('.cz-context .cz-context__group:has(> a[href$="/client/ssl"])', $css);
+        $this->assertStringContainsString('display:none !important', $css);
+    }
+
     public function test_menu_requires_the_target_route_permission(): void
     {
         $this->assertSame('manage_products', (new SslNavVisibilityModule)->sidebar()[0]['permission']);

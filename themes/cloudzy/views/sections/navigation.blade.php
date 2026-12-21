@@ -147,7 +147,7 @@
 
             <div class="main-nav__right">
                 @if($darkModeEnabled ?? false)
-                <button type="button" class="dark-toggle" aria-label="{{ __('client.toggle_dark_mode') }}" title="{{ __('client.toggle_dark_mode') }}">
+                <button type="button" class="dark-toggle" aria-label="{{ __('client.toggle_dark_mode') }}" title="{{ __('client.toggle_dark_mode') }}" aria-pressed="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'true' : 'false' }}">
                     <i class="ri-sun-line" aria-hidden="true"></i>
                     <i class="ri-moon-line" aria-hidden="true"></i>
                 </button>

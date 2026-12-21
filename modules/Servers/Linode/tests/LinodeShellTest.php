@@ -9,6 +9,7 @@ use App\Models\Service;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Modules\Servers\Linode\LinodeShell;
 
@@ -106,6 +107,8 @@ class LinodeShellTest extends BaseTestCase
         $shell = new RecordingShell();
         $shell->ssh = $ssh;
 
+        $this->confirmFirstUse($shell);
+        $ssh->disconnectCalls = 0;
         $result = $shell->exec($this->service, 'whoami', '/root');
 
         $this->assertSame('172.104.10.42', $shell->capturedHost);
@@ -127,25 +130,119 @@ class LinodeShellTest extends BaseTestCase
         $this->assertSame(1, $ssh->disconnectCalls);
     }
 
-    public function test_first_use_pins_before_login_and_preserves_newer_module_data(): void
+    public function test_first_use_requires_confirmation_and_does_not_pin_or_login(): void
+    {
+        $this->service->fresh()->update(['module_data' => $this->service->module_data + ['new_field' => 42]]);
+        $shell = new RecordingShell();
+        $shell->ssh = new FakeSsh();
+
+        $result = $shell->exec($this->service, 'whoami');
+
+        $this->assertFalse($result['ok']);
+        $this->assertTrue($result['confirmation_required']);
+        $this->assertSame($this->fingerprintOf($shell->ssh->hostKey), $result['fingerprint']);
+        $this->assertNull($shell->ssh->lastUser);
+        $this->assertNull($shell->ssh->lastPassword);
+        $this->assertNull($shell->ssh->lastCommand);
+
+        $data = $this->service->fresh()->module_data;
+        $this->assertSame(42, $data['new_field']);
+        $this->assertArrayNotHasKey('linode_ssh_host_key', $data);
+    }
+
+    public function test_confirmed_first_use_pins_and_preserves_newer_module_data(): void
     {
         $this->service->fresh()->update(['module_data' => $this->service->module_data + ['new_field' => 42]]);
         $shell = new RecordingShell();
         $shell->ssh = new FakeSsh();
         $shell->ssh->loginResult = false;
 
-        $result = $shell->exec($this->service, '');
+        $this->assertFalse($shell->exec($this->service, '')['ok']);
+        $result = $shell->exec($this->service, '', '/root', true);
 
         $this->assertStringContainsString('Sign-in failed', $result['message']);
         $data = $this->service->fresh()->module_data;
         $this->assertSame(42, $data['new_field']);
         $this->assertSame($shell->ssh->hostKey, $data['linode_ssh_host_key']);
+        $this->assertFalse(Cache::has('linode_ssh_host_key_confirmation_'.$this->service->id));
+    }
+
+    public function test_confirmation_refuses_when_the_observed_key_changed_between_requests(): void
+    {
+        $shell = new RecordingShell();
+        $shell->ssh = new FakeSsh();
+        $this->assertFalse($shell->exec($this->service, '')['ok']);
+
+        // The server presents a different key before the customer confirms.
+        $shell->ssh = new FakeSsh();
+        $shell->ssh->hostKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEqhslnzco/TdZFFCOFbPbG7wkbpJM4a5hMD1TCmkJkQ';
+        $result = $shell->exec($this->service, '', '/root', true);
+
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('changed', $result['message']);
+        $this->assertNull($shell->ssh->lastUser);
+        $this->assertArrayNotHasKey('linode_ssh_host_key', $this->service->fresh()->module_data);
+        // The failed confirmation cleared the cache: a second confirm without
+        // a fresh offer refuses too.
+        $this->assertFalse($shell->exec($this->service, '', '/root', true)['ok']);
+    }
+
+    public function test_confirmation_cache_is_used_once_and_the_pin_then_matches(): void
+    {
+        $shell = new RecordingShell();
+        $this->confirmFirstUse($shell);
+        $pin = $shell->ssh->hostKey;
+        $this->assertFalse(Cache::has('linode_ssh_host_key_confirmation_'.$this->service->id));
+
+        // A second plain connect needs no confirmation: the pin now matches.
+        $shell->ssh = new FakeSsh();
+        $this->assertTrue($shell->exec($this->service, '')['ok']);
+        $this->assertSame($pin, $this->service->fresh()->module_data['linode_ssh_host_key']);
+    }
+
+    public function test_expected_fingerprint_setting_pins_automatically_without_confirmation(): void
+    {
+        $this->server->update(['settings' => [
+            'ssh_expected_fingerprint' => $this->fingerprintOf((new FakeSsh())->hostKey),
+        ]]);
+
+        $shell = new RecordingShell();
+        $this->assertTrue($shell->exec($this->service, '')['ok']);
+        $this->assertSame('root', $shell->ssh->lastUser);
+        $this->assertSame((new FakeSsh())->hostKey, $this->service->fresh()->module_data['linode_ssh_host_key']);
+    }
+
+    public function test_expected_fingerprint_setting_accepts_multiple_space_separated_values(): void
+    {
+        $fake = new FakeSsh();
+        $this->server->update(['settings' => [
+            'ssh_expected_fingerprint' => 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= '.$this->fingerprintOf($fake->hostKey),
+        ]]);
+
+        $shell = new RecordingShell();
+        $this->assertTrue($shell->exec($this->service, '')['ok']);
+        $this->assertSame($fake->hostKey, $this->service->fresh()->module_data['linode_ssh_host_key']);
+    }
+
+    public function test_expected_fingerprint_setting_refuses_other_keys_before_login(): void
+    {
+        $this->server->update(['settings' => [
+            'ssh_expected_fingerprint' => 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+        ]]);
+
+        $shell = new RecordingShell();
+        $result = $shell->exec($this->service, '');
+
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('fingerprint', strtolower($result['message']));
+        $this->assertNull($shell->ssh->lastUser);
+        $this->assertArrayNotHasKey('linode_ssh_host_key', $this->service->fresh()->module_data);
     }
 
     public function test_matching_pin_allows_login_and_changed_key_blocks_login_even_with_stale_service(): void
     {
         $shell = new RecordingShell();
-        $this->assertTrue($shell->exec($this->service, '')['ok']);
+        $this->confirmFirstUse($shell);
         $pin = $shell->ssh->hostKey;
 
         $shell->ssh = new FakeSsh();
@@ -176,7 +273,8 @@ class LinodeShellTest extends BaseTestCase
         $shell = new RecordingShell();
         $shell->ssh = new FakeSsh();
         $shell->ssh->hostKey = 'rsa-sha2-256 '.$blob;
-        $this->assertTrue($shell->exec($this->service, '')['ok']);
+        $this->assertFalse($shell->exec($this->service, '')['ok']);
+        $this->assertTrue($shell->exec($this->service, '', '/root', true)['ok']);
         $this->assertSame('ssh-rsa '.$blob, $this->service->fresh()->module_data['linode_ssh_host_key']);
 
         // The same RSA key offered under either signature algorithm matches.
@@ -248,6 +346,7 @@ class LinodeShellTest extends BaseTestCase
 
         $data['pve_ipv4'] = '172.104.10.42';
         $this->service->update(['module_data' => $data]);
+        $this->confirmFirstUse($shell);
         $this->assertTrue($shell->exec($this->service, '')['ok']);
         $this->assertSame('172.104.10.42', $shell->capturedHost);
         $this->assertSame('root', $shell->ssh->lastUser);
@@ -261,6 +360,7 @@ class LinodeShellTest extends BaseTestCase
         $shell = new RecordingShell();
         $shell->ssh = $ssh;
 
+        $this->confirmFirstUse($shell);
         $result = $shell->exec($this->service, 'ls', '/var/www/html');
 
         $this->assertStringContainsString("cd '/var/www/html'", $ssh->lastCommand);
@@ -278,6 +378,7 @@ class LinodeShellTest extends BaseTestCase
         $shell = new RecordingShell();
         $shell->ssh = $ssh;
 
+        $this->confirmFirstUse($shell);
         $result = $shell->exec($this->service, 'echo hi', '/etc');
 
         $this->assertTrue($result['ok']);
@@ -294,6 +395,7 @@ class LinodeShellTest extends BaseTestCase
         $shell = new RecordingShell();
         $shell->ssh = $ssh;
 
+        $this->confirmFirstUse($shell);
         $result = $shell->exec($this->service, 'whoami');
 
         $this->assertFalse($result['ok']);
@@ -304,6 +406,10 @@ class LinodeShellTest extends BaseTestCase
 
     public function test_login_false_returns_failure_and_never_executes(): void
     {
+        $data = $this->service->module_data;
+        $data['linode_ssh_host_key'] = (new FakeSsh())->hostKey;
+        $this->service->update(['module_data' => $data]);
+
         $ssh = new FakeSsh();
         $ssh->loginResult = false;
 
@@ -400,6 +506,7 @@ class LinodeShellTest extends BaseTestCase
         $shell = new RecordingShell();
         $shell->ssh = $ssh;
 
+        $this->confirmFirstUse($shell);
         $result = $shell->exec($this->service, '   ', '/root');
 
         $this->assertTrue($result['ok']);
@@ -408,7 +515,7 @@ class LinodeShellTest extends BaseTestCase
         $this->assertNull($ssh->lastCommand);
         $this->assertSame('root', $ssh->lastUser);
         $this->assertSame('secret-pass', $ssh->lastPassword);
-        $this->assertSame(1, $ssh->disconnectCalls);
+        $this->assertSame(3, $ssh->disconnectCalls);
     }
 
     // ─────────────────────────── HTTP route / auth ───────────────────────────
@@ -431,6 +538,22 @@ class LinodeShellTest extends BaseTestCase
         $this->assertSame('whoami', $stub->lastCall['command']);
         $this->assertSame('/root', $stub->lastCall['cwd']);
         $this->assertSame($this->service->id, $stub->lastCall['service_id']);
+        $this->assertFalse($stub->lastCall['confirm_host_key']);
+    }
+
+    public function test_owner_can_post_the_host_key_confirmation_flag(): void
+    {
+        $this->actingAsOwner();
+
+        $stub = new StubShell();
+        $this->app->instance(LinodeShell::class, $stub);
+
+        $response = $this->postJson(route('client.services.vps.shell', $this->service), [
+            'confirm_host_key' => true,
+        ]);
+
+        $response->assertOk();
+        $this->assertTrue($stub->lastCall['confirm_host_key']);
     }
 
     public function test_guest_is_rejected_with_401(): void
@@ -549,6 +672,29 @@ class LinodeShellTest extends BaseTestCase
 
         return $user;
     }
+
+    /** The SHA-256 fingerprint of a canonical public key, as the module prints it. */
+    private function fingerprintOf(string $canonical): string
+    {
+        $parts = preg_split('/\s+/', trim($canonical));
+        $blob = base64_decode((string) ($parts[1] ?? ''), true);
+
+        return 'SHA256:'.base64_encode(hash('sha256', $blob, true));
+    }
+
+    /**
+     * Drive a first-use connection through the explicit confirmation flow:
+     * the first attempt must ask for confirmation, the confirmed retry pins
+     * the key and connects.
+     */
+    private function confirmFirstUse(RecordingShell $shell): void
+    {
+        $first = $shell->exec($this->service, '');
+        $this->assertFalse($first['ok']);
+        $this->assertTrue($first['confirmation_required'] ?? false);
+        $this->assertStringStartsWith('SHA256:', (string) ($first['fingerprint'] ?? ''));
+        $this->assertTrue($shell->exec($this->service, '', '/root', true)['ok']);
+    }
 }
 
 class FakeSsh
@@ -658,12 +804,13 @@ class StubShell extends LinodeShell
         'exit_code' => 0,
     ];
 
-    public function exec(Service $service, string $command, string $cwd = '/root'): array
+    public function exec(Service $service, string $command, string $cwd = '/root', bool $confirmHostKey = false): array
     {
         $this->lastCall = [
             'service_id' => $service->id,
             'command' => $command,
             'cwd' => $cwd,
+            'confirm_host_key' => $confirmHostKey,
         ];
 
         return $this->result;

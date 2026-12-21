@@ -55,10 +55,12 @@
     @include('partials.locale-alternates')
 </head>
 <body>
+    <a class="cz-skip-link" href="#main-content">{{ __('Skip to content') }}</a>
 
     @include('sections.topbar')
     @include('sections.navigation', ['apps' => $apps ?? []])
 
+    <main id="main-content">
     @if($czPage !== null)
         @include('page.document', ['czPage' => $czPage])
     @else
@@ -74,6 +76,7 @@
             @endif
         @endforeach
     @endif
+    </main>
 
     @include('sections.footer', [
         'content' => $sectionContent['footer'] ?? collect(),

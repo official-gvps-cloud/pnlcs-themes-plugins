@@ -43,82 +43,82 @@
         </a>
 
         <details class="cz-nav__group" data-cz-href="{{ route('client.services.index') }}" @if(request()->routeIs('client.services.*') || request()->routeIs('client.store*')) open @endif>
-            <summary class="cz-nav__link {{ request()->routeIs('client.services.*') || request()->routeIs('client.store*') ? 'is-active' : '' }}">
+            <summary class="cz-nav__link {{ request()->routeIs('client.services.*') || request()->routeIs('client.store*') ? 'is-active' : '' }}" @if(request()->routeIs('client.services.*') || request()->routeIs('client.store*')) aria-current="page" @endif>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M4 8.5 12 13l8-4.5M12 13v7"/></svg>
                 <span class="cz-nav__label">{{ __('client.nav.services') }}</span>
                 <svg class="cz-nav__chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </summary>
             <div class="cz-nav__sub">
-                <a href="{{ route('client.services.index') }}" class="{{ request()->routeIs('client.services.index') ? 'is-active' : '' }}">{{ __('client.nav.my_services') }}</a>
-                <a href="{{ route('client.store') }}" class="{{ request()->routeIs('client.store*') ? 'is-active' : '' }}">{{ __('client.nav.order_new_service') }}</a>
+                <a href="{{ route('client.services.index') }}" class="{{ request()->routeIs('client.services.index') ? 'is-active' : '' }}" @if(request()->routeIs('client.services.index')) aria-current="page" @endif>{{ __('client.nav.my_services') }}</a>
+                <a href="{{ route('client.store') }}" class="{{ request()->routeIs('client.store*') ? 'is-active' : '' }}" @if(request()->routeIs('client.store*')) aria-current="page" @endif>{{ __('client.nav.order_new_service') }}</a>
             </div>
         </details>
 
         <details class="cz-nav__group" data-cz-href="{{ route('client.domains.index') }}" @if(request()->routeIs('client.domains.*') || request()->routeIs('client.domain.*')) open @endif>
-            <summary class="cz-nav__link {{ request()->routeIs('client.domains.*') || request()->routeIs('client.domain.*') ? 'is-active' : '' }}">
+            <summary class="cz-nav__link {{ request()->routeIs('client.domains.*') || request()->routeIs('client.domain.*') ? 'is-active' : '' }}" @if(request()->routeIs('client.domains.*') || request()->routeIs('client.domain.*')) aria-current="page" @endif>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.4 3.8 5.5 3.8 9S14.5 18.6 12 21c-2.5-2.4-3.8-5.5-3.8-9S9.5 5.4 12 3z"/></svg>
                 <span class="cz-nav__label">{{ __('client.nav.domains') }}</span>
                 <svg class="cz-nav__chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </summary>
             <div class="cz-nav__sub">
-                <a href="{{ route('client.domains.index') }}" class="{{ request()->routeIs('client.domains.index') ? 'is-active' : '' }}">{{ __('client.nav.my_domains') }}</a>
-                <a href="{{ route('client.domain.search') }}" class="{{ request()->routeIs('client.domain.search') ? 'is-active' : '' }}">{{ __('client.nav.register_domain') }}</a>
-                <a href="{{ route('client.domain.pricing') }}" class="{{ request()->routeIs('client.domain.pricing') ? 'is-active' : '' }}">{{ __('client.nav.domain_pricing') }}</a>
+                <a href="{{ route('client.domains.index') }}" class="{{ request()->routeIs('client.domains.index') ? 'is-active' : '' }}" @if(request()->routeIs('client.domains.index')) aria-current="page" @endif>{{ __('client.nav.my_domains') }}</a>
+                <a href="{{ route('client.domain.search') }}" class="{{ request()->routeIs('client.domain.search') ? 'is-active' : '' }}" @if(request()->routeIs('client.domain.search')) aria-current="page" @endif>{{ __('client.nav.register_domain') }}</a>
+                <a href="{{ route('client.domain.pricing') }}" class="{{ request()->routeIs('client.domain.pricing') ? 'is-active' : '' }}" @if(request()->routeIs('client.domain.pricing')) aria-current="page" @endif>{{ __('client.nav.domain_pricing') }}</a>
             </div>
         </details>
 
-        <a href="{{ route('client.ssl.index') }}" class="cz-nav__link {{ request()->routeIs('client.ssl.*') ? 'is-active' : '' }}">
+        <a href="{{ route('client.ssl.index') }}" class="cz-nav__link {{ request()->routeIs('client.ssl.*') ? 'is-active' : '' }}" @if(request()->routeIs('client.ssl.*')) aria-current="page" @endif>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
             <span class="cz-nav__label">{{ __('client.nav.ssl') }}</span>
         </a>
 
         <details class="cz-nav__group" data-cz-href="{{ route('client.invoices.index') }}" @if(request()->routeIs('client.invoices.*') || request()->routeIs('client.funds.*') || request()->routeIs('client.quotes.*') || request()->routeIs('client.payment-methods.*') || request()->routeIs('client.emails.*')) open @endif>
-            <summary class="cz-nav__link {{ request()->routeIs('client.invoices.*') || request()->routeIs('client.funds.*') || request()->routeIs('client.quotes.*') || request()->routeIs('client.payment-methods.*') || request()->routeIs('client.emails.*') ? 'is-active' : '' }}">
+            <summary class="cz-nav__link {{ request()->routeIs('client.invoices.*') || request()->routeIs('client.funds.*') || request()->routeIs('client.quotes.*') || request()->routeIs('client.payment-methods.*') || request()->routeIs('client.emails.*') ? 'is-active' : '' }}" @if(request()->routeIs('client.invoices.*') || request()->routeIs('client.funds.*') || request()->routeIs('client.quotes.*') || request()->routeIs('client.payment-methods.*') || request()->routeIs('client.emails.*')) aria-current="page" @endif>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18M7 15h4"/></svg>
                 <span class="cz-nav__label">{{ __('client.nav.billing') }}</span>
                 <svg class="cz-nav__chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </summary>
             <div class="cz-nav__sub">
-                <a href="{{ route('client.invoices.index') }}" class="{{ request()->routeIs('client.invoices.*') ? 'is-active' : '' }}">{{ __('client.nav.invoices') }}</a>
-                <a href="{{ route('client.funds.index') }}" class="{{ request()->routeIs('client.funds.*') ? 'is-active' : '' }}">{{ __('client.nav.add_funds') }}</a>
-                <a href="{{ route('client.quotes.index') }}" class="{{ request()->routeIs('client.quotes.*') ? 'is-active' : '' }}">{{ __('client.nav.quotes') }}</a>
-                <a href="{{ route('client.payment-methods.index') }}" class="{{ request()->routeIs('client.payment-methods.*') ? 'is-active' : '' }}">{{ __('client.nav.payment_methods') }}</a>
-                <a href="{{ route('client.emails.index') }}" class="{{ request()->routeIs('client.emails.*') ? 'is-active' : '' }}">{{ __('client.nav.email_history') }}</a>
+                <a href="{{ route('client.invoices.index') }}" class="{{ request()->routeIs('client.invoices.*') ? 'is-active' : '' }}" @if(request()->routeIs('client.invoices.*')) aria-current="page" @endif>{{ __('client.nav.invoices') }}</a>
+                <a href="{{ route('client.funds.index') }}" class="{{ request()->routeIs('client.funds.*') ? 'is-active' : '' }}" @if(request()->routeIs('client.funds.*')) aria-current="page" @endif>{{ __('client.nav.add_funds') }}</a>
+                <a href="{{ route('client.quotes.index') }}" class="{{ request()->routeIs('client.quotes.*') ? 'is-active' : '' }}" @if(request()->routeIs('client.quotes.*')) aria-current="page" @endif>{{ __('client.nav.quotes') }}</a>
+                <a href="{{ route('client.payment-methods.index') }}" class="{{ request()->routeIs('client.payment-methods.*') ? 'is-active' : '' }}" @if(request()->routeIs('client.payment-methods.*')) aria-current="page" @endif>{{ __('client.nav.payment_methods') }}</a>
+                <a href="{{ route('client.emails.index') }}" class="{{ request()->routeIs('client.emails.*') ? 'is-active' : '' }}" @if(request()->routeIs('client.emails.*')) aria-current="page" @endif>{{ __('client.nav.email_history') }}</a>
             </div>
         </details>
 
         <details class="cz-nav__group" data-cz-href="{{ route('client.tickets.index') }}" @if(request()->routeIs('client.tickets.*') || request()->routeIs('client.kb.*') || request()->routeIs('client.announcements.*') || request()->routeIs('client.contact') || request()->routeIs('client.downloads.*') || request()->routeIs('client.network-status')) open @endif>
-            <summary class="cz-nav__link {{ request()->routeIs('client.tickets.*') || request()->routeIs('client.kb.*') || request()->routeIs('client.announcements.*') || request()->routeIs('client.contact') || request()->routeIs('client.downloads.*') || request()->routeIs('client.network-status') ? 'is-active' : '' }}">
+            <summary class="cz-nav__link {{ request()->routeIs('client.tickets.*') || request()->routeIs('client.kb.*') || request()->routeIs('client.announcements.*') || request()->routeIs('client.contact') || request()->routeIs('client.downloads.*') || request()->routeIs('client.network-status') ? 'is-active' : '' }}" @if(request()->routeIs('client.tickets.*') || request()->routeIs('client.kb.*') || request()->routeIs('client.announcements.*') || request()->routeIs('client.contact') || request()->routeIs('client.downloads.*') || request()->routeIs('client.network-status')) aria-current="page" @endif>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 13a8 8 0 0 1 16 0"/><path d="M4 13v4a2 2 0 0 0 2 2h1v-6H6a2 2 0 0 0-2 2zm16 0v4a2 2 0 0 1-2 2h-1v-6h1a2 2 0 0 1 2 2z"/><path d="M12 21h3"/></svg>
                 <span class="cz-nav__label">{{ __('client.nav.support') }}</span>
                 <svg class="cz-nav__chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </summary>
             <div class="cz-nav__sub">
                 <a href="{{ route('client.tickets.create') }}">{{ __('client.nav.open_ticket') }}</a>
-                <a href="{{ route('client.tickets.index') }}" class="{{ request()->routeIs('client.tickets.*') ? 'is-active' : '' }}">{{ __('client.nav.my_tickets') }}</a>
+                <a href="{{ route('client.tickets.index') }}" class="{{ request()->routeIs('client.tickets.*') ? 'is-active' : '' }}" @if(request()->routeIs('client.tickets.*')) aria-current="page" @endif>{{ __('client.nav.my_tickets') }}</a>
                 @if(kb_enabled())
-                <a href="{{ route('client.kb.index') }}" class="{{ request()->routeIs('client.kb.*') ? 'is-active' : '' }}">{{ __('client.nav.knowledge_base') }}</a>
+                <a href="{{ route('client.kb.index') }}" class="{{ request()->routeIs('client.kb.*') ? 'is-active' : '' }}" @if(request()->routeIs('client.kb.*')) aria-current="page" @endif>{{ __('client.nav.knowledge_base') }}</a>
                 @endif
-                <a href="{{ route('client.announcements.index') }}" class="{{ request()->routeIs('client.announcements.*') ? 'is-active' : '' }}">{{ __('client.nav.announcements') }}</a>
-                <a href="{{ route('client.network-status') }}" class="{{ request()->routeIs('client.network-status') ? 'is-active' : '' }}">{{ __('client.nav.network_status') }}</a>
+                <a href="{{ route('client.announcements.index') }}" class="{{ request()->routeIs('client.announcements.*') ? 'is-active' : '' }}" @if(request()->routeIs('client.announcements.*')) aria-current="page" @endif>{{ __('client.nav.announcements') }}</a>
+                <a href="{{ route('client.network-status') }}" class="{{ request()->routeIs('client.network-status') ? 'is-active' : '' }}" @if(request()->routeIs('client.network-status')) aria-current="page" @endif>{{ __('client.nav.network_status') }}</a>
             </div>
         </details>
 
         <details class="cz-nav__group" data-cz-href="{{ route('client.account.profile') }}" @if(request()->routeIs('client.account.*') || request()->routeIs('client.affiliates.*')) open @endif>
-            <summary class="cz-nav__link {{ request()->routeIs('client.account.*') || request()->routeIs('client.affiliates.*') ? 'is-active' : '' }}">
+            <summary class="cz-nav__link {{ request()->routeIs('client.account.*') || request()->routeIs('client.affiliates.*') ? 'is-active' : '' }}" @if(request()->routeIs('client.account.*') || request()->routeIs('client.affiliates.*')) aria-current="page" @endif>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
                 <span class="cz-nav__label">{{ __('client.nav.account') }}</span>
                 <svg class="cz-nav__chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </summary>
             <div class="cz-nav__sub">
-                <a href="{{ route('client.account.profile') }}" class="{{ request()->routeIs('client.account.profile') ? 'is-active' : '' }}">{{ __('client.nav.edit_profile') }}</a>
-                <a href="{{ route('client.account.password') }}" class="{{ request()->routeIs('client.account.password') ? 'is-active' : '' }}">{{ __('client.nav.change_password') }}</a>
-                <a href="{{ route('client.account.contacts') }}" class="{{ request()->routeIs('client.account.contacts') ? 'is-active' : '' }}">{{ __('client.nav.contacts') }}</a>
+                <a href="{{ route('client.account.profile') }}" class="{{ request()->routeIs('client.account.profile') ? 'is-active' : '' }}" @if(request()->routeIs('client.account.profile')) aria-current="page" @endif>{{ __('client.nav.edit_profile') }}</a>
+                <a href="{{ route('client.account.password') }}" class="{{ request()->routeIs('client.account.password') ? 'is-active' : '' }}" @if(request()->routeIs('client.account.password')) aria-current="page" @endif>{{ __('client.nav.change_password') }}</a>
+                <a href="{{ route('client.account.contacts') }}" class="{{ request()->routeIs('client.account.contacts') ? 'is-active' : '' }}" @if(request()->routeIs('client.account.contacts')) aria-current="page" @endif>{{ __('client.nav.contacts') }}</a>
                 @if(\App\Support\ClientPermissions::ownsActiveAccount(auth()->user()))
-                <a href="{{ route('client.account.users') }}" class="{{ request()->routeIs('client.account.users') ? 'is-active' : '' }}">{{ __('client.nav.account_users') }}</a>
+                <a href="{{ route('client.account.users') }}" class="{{ request()->routeIs('client.account.users') ? 'is-active' : '' }}" @if(request()->routeIs('client.account.users')) aria-current="page" @endif>{{ __('client.nav.account_users') }}</a>
                 @endif
-                <a href="{{ route('client.account.security') }}" class="{{ request()->routeIs('client.account.security') ? 'is-active' : '' }}">{{ __('client.nav.security') }}</a>
-                <a href="{{ route('client.affiliates.index') }}" class="{{ request()->routeIs('client.affiliates.*') ? 'is-active' : '' }}">{{ __('client.nav.affiliates') }}</a>
+                <a href="{{ route('client.account.security') }}" class="{{ request()->routeIs('client.account.security') ? 'is-active' : '' }}" @if(request()->routeIs('client.account.security')) aria-current="page" @endif>{{ __('client.nav.security') }}</a>
+                <a href="{{ route('client.affiliates.index') }}" class="{{ request()->routeIs('client.affiliates.*') ? 'is-active' : '' }}" @if(request()->routeIs('client.affiliates.*')) aria-current="page" @endif>{{ __('client.nav.affiliates') }}</a>
             </div>
         </details>
     </nav>

@@ -135,19 +135,134 @@ final class Media
         return $ok && $bytes !== '' && file_put_contents($path, $bytes) !== false;
     }
 
-    private static function jpegOrientation(string $path): int
+    /**
+     * JPEG EXIF orientation as an integer 1-8 (0 when unknown). Uses the PHP
+     * EXIF extension when available; otherwise a bounds-checked, warning-free
+     * pure-PHP parse of the APP1/Exif TIFF header. $forceParser exists only
+     * for tests to exercise the pure-PHP path on hosts that have ext-exif.
+     */
+    private static function jpegOrientation(string $path, ?bool $forceParser = null): int
     {
-        if (! function_exists('exif_read_data')) {
-            return 1;
-        }
-        try {
-            $exif = @exif_read_data($path, 'IFD0');
-        } catch (\Throwable) {
-            return 1;
-        }
-        $orientation = is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
+        if ($forceParser !== true && function_exists('exif_read_data')) {
+            try {
+                $exif = @exif_read_data($path, 'IFD0');
+            } catch (\Throwable) {
+                $exif = false;
+            }
+            $orientation = is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
 
-        return $orientation >= 1 && $orientation <= 8 ? $orientation : 1;
+            return $orientation >= 1 && $orientation <= 8 ? $orientation : 1;
+        }
+
+        $bytes = @file_get_contents($path);
+        if (! is_string($bytes) || $bytes === '') {
+            return 1;
+        }
+
+        return self::jpegOrientationFromApp1($bytes);
+    }
+
+    /**
+     * Pure-PHP EXIF orientation reader for JPEG bytes. Scans the marker
+     * stream after the SOI marker (skipping APP0 and any other length-
+     * prefixed or standalone marker), finds the first APP1 segment carrying
+     * an "Exif\0\0" payload, and reads the orientation SHORT from IFD0.
+     * Never emits warnings or notices: truncated or absurd input stops the
+     * scan cleanly and returns 0 (unknown). A valid tag outside 1-8 also
+     * returns 0 so it is never mis-applied.
+     */
+    public static function jpegOrientationFromApp1(string $bytes): int
+    {
+        $length = strlen($bytes);
+        if ($length < 4 || $bytes[0] !== "\xFF" || $bytes[1] !== "\xD8") {
+            return 0;
+        }
+        $offset = 2;
+        while ($offset + 1 < $length) {
+            if ($bytes[$offset] !== "\xFF") {
+                break;
+            }
+            while ($offset < $length && $bytes[$offset] === "\xFF") {
+                $offset++;
+            }
+            if ($offset >= $length) {
+                break;
+            }
+            $marker = ord($bytes[$offset]);
+            $offset++;
+            // Standalone markers carry no length: TEM, RST0-7, SOI, EOI.
+            if ($marker === 0x00 || $marker === 0x01
+                || ($marker >= 0xD0 && $marker <= 0xD9)) {
+                continue;
+            }
+            if ($offset + 2 > $length) {
+                break;
+            }
+            $segmentSize = (ord($bytes[$offset]) << 8) | ord($bytes[$offset + 1]);
+            $offset += 2;
+            if ($segmentSize < 2 || $offset + ($segmentSize - 2) > $length) {
+                break;
+            }
+            if ($marker === 0xE1 && $segmentSize >= 10
+                && substr($bytes, $offset, 6) === "Exif\0\0") {
+                return self::tiffOrientation(substr($bytes, $offset + 6, $segmentSize - 8));
+            }
+            $offset += $segmentSize - 2;
+        }
+
+        return 0;
+    }
+
+    /**
+     * Parse the orientation SHORT (tag 0x0112) from IFD0 of a TIFF header,
+     * honouring both byte orders. Returns 0 when the header is truncated,
+     * has the wrong magic, or carries no valid orientation tag.
+     */
+    private static function tiffOrientation(string $tiff): int
+    {
+        $length = strlen($tiff);
+        if ($length < 14) {
+            return 0;
+        }
+        $little = $tiff[0] === 'I' && $tiff[1] === 'I';
+        if (! $little && ! ($tiff[0] === 'M' && $tiff[1] === 'M')) {
+            return 0;
+        }
+        if (($little ? ord($tiff[2]) | (ord($tiff[3]) << 8)
+            : (ord($tiff[2]) << 8) | ord($tiff[3])) !== 42) {
+            return 0;
+        }
+        $ifd = $little
+            ? ord($tiff[4]) | (ord($tiff[5]) << 8) | (ord($tiff[6]) << 16) | (ord($tiff[7]) << 24)
+            : (ord($tiff[4]) << 24) | (ord($tiff[5]) << 16) | (ord($tiff[6]) << 8) | ord($tiff[7]);
+        if ($ifd < 8 || $ifd + 2 > $length) {
+            return 0;
+        }
+        $count = $little
+            ? ord($tiff[$ifd]) | (ord($tiff[$ifd + 1]) << 8)
+            : (ord($tiff[$ifd]) << 8) | ord($tiff[$ifd + 1]);
+        $position = $ifd + 2;
+        for ($i = 0; $i < $count; $i++) {
+            if ($position + 12 > $length) {
+                return 0;
+            }
+            $tag = $little
+                ? ord($tiff[$position]) | (ord($tiff[$position + 1]) << 8)
+                : (ord($tiff[$position]) << 8) | ord($tiff[$position + 1]);
+            $type = $little
+                ? ord($tiff[$position + 2]) | (ord($tiff[$position + 3]) << 8)
+                : (ord($tiff[$position + 2]) << 8) | ord($tiff[$position + 3]);
+            if ($tag === 0x0112 && $type === 3) {
+                $value = $little
+                    ? ord($tiff[$position + 8]) | (ord($tiff[$position + 9]) << 8)
+                    : (ord($tiff[$position + 8]) << 8) | ord($tiff[$position + 9]);
+
+                return $value >= 1 && $value <= 8 ? $value : 0;
+            }
+            $position += 12;
+        }
+
+        return 0;
     }
 
     private static function orientJpeg(\GdImage $image, int $orientation): ?\GdImage
@@ -194,7 +309,7 @@ final class Media
 
         try {
             if ($extension === 'jpg') {
-                self::orientImagickJpeg($image);
+                self::orientImagickJpeg($image, $path);
             }
             $image->stripImage();
             $format = ['png' => 'png', 'jpg' => 'jpeg', 'webp' => 'webp'][$extension];
@@ -214,21 +329,27 @@ final class Media
         }
     }
 
-    private static function orientImagickJpeg(\Imagick $image): void
+    /**
+     * Apply the JPEG orientation through Imagick. When autoOrientImage() is
+     * available it is preferred; otherwise the orientation parsed by the
+     * pure-PHP parser (valid 2-8) is applied via explicit flip/flop/rotate
+     * operations before stripImage(). A known orientation that still cannot
+     * be applied fails the upload; unknown/absent orientation proceeds
+     * unrotated (documented residual).
+     */
+    private static function orientImagickJpeg(\Imagick $image, string $path): void
     {
-        $orientation = 0;
-        if (method_exists($image, 'getImageOrientation')) {
-            try {
-                $reported = $image->getImageOrientation();
-                $orientation = is_numeric($reported) ? (int) $reported : 0;
-            } catch (\Throwable) {
-            }
-        }
+        $orientation = self::jpegOrientationFromApp1((string) @file_get_contents($path));
         $known = $orientation > 1;
 
         if (! method_exists($image, 'autoOrientImage')) {
-            if ($known) {
-                throw new \RuntimeException('JPEG orientation cannot be applied by this Imagick build.');
+            if (! $known) {
+                return;
+            }
+            try {
+                self::applyImagickOrientation($image, $orientation);
+            } catch (\Throwable $exception) {
+                throw new \RuntimeException('JPEG orientation could not be applied safely.', 0, $exception);
             }
 
             return;
@@ -246,6 +367,29 @@ final class Media
 
         if (! $oriented && $known) {
             throw new \RuntimeException('JPEG orientation could not be applied safely.');
+        }
+    }
+
+    /**
+     * Explicit Imagick transforms for a known orientation, mirroring the GD
+     * composition used in orientJpeg(): flips/flops first, then rotation.
+     * Imagick's rotateImage() treats positive degrees as clockwise.
+     */
+    private static function applyImagickOrientation(\Imagick $image, int $orientation): void
+    {
+        if (in_array($orientation, [2, 5, 7], true)) {
+            $image->flopImage();
+        } elseif ($orientation === 4) {
+            $image->flipImage();
+        }
+        $angle = match ($orientation) {
+            3 => 180,
+            5, 8 => -90,
+            6, 7 => 90,
+            default => 0,
+        };
+        if ($angle !== 0) {
+            $image->rotateImage(new \ImagickPixel('#ffffff'), $angle);
         }
     }
 

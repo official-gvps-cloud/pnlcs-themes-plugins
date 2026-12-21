@@ -2,7 +2,7 @@
 
 The admin half of the **Cloudzy** theme for [PNLCS](https://pnlcs.com): a Style Builder that generates the whole design from brand inputs, a homepage builder, brand identity fields and a style library — modeled on the workflow of [Lagom's Style Builder](https://lagom.rsstudio.net/style-builder/).
 
-Version 1.4.6 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for live previews (the Website screen explains when its canvas is unavailable).
+Version 1.0.2 · Author GVPS · Runs inside PNLCS 1.37+ · Requires the Cloudzy theme for live previews (the Website screen explains when its canvas is unavailable).
 
 ## Requirements
 
@@ -84,7 +84,7 @@ hooks.php                client/admin head/footer assets and Appearance navigati
 
 ## Changelog
 
-### 1.4.6 - 2026-12-20
+### 1.0.2 - 2026-12-21
 
 - Settings reads are memoized per request and invalidated on every write plus activation/deactivation/upgrade, clearing the Theme view-model cache through the same path. A deactivated Studio reports shipped defaults for the homepage, footer and promo, so Cloudzy falls back to PNLCS homepage sections.
 - The legacy Looks migration merges decrypted Looks through the encrypted `AddonSetting` cast, preserves existing saved-style names (collision suffixes), does not duplicate parked Looks on retry, and drops the old tables only after the merge succeeds.
@@ -92,6 +92,8 @@ hooks.php                client/admin head/footer assets and Appearance navigati
 - Promo and footer links reject protocol-relative hosts, backslashes and control characters; the footer blog link strips query/fragment and trailing slashes before joining `/blog`.
 - Style preview `?draft=` payloads are length-capped, decoded strictly and schema-checked before token sanitization; `Page::url()` is public and applies the same hardened URL policy.
 - Theme asset versions come from `theme.json`'s `asset_version`, independent of the release version.
+- JPEG uploads without ext-exif now read EXIF orientation with a bounds-checked pure-PHP APP1/TIFF parser instead of assuming upright, and Imagick builds without `autoOrientImage` apply the known orientation explicitly; unknown orientation still proceeds unrotated.
+- Promo, footer and widget URLs share one hardened helper (`Support/Url.php`) with a conservative pure-PHP IDNA fallback (Punycode, width/dot mapping, length caps) for hosts without ext-intl.
 
 ### 1.0.1 - 2026-12-19
 

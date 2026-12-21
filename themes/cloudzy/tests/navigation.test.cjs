@@ -11,6 +11,11 @@ const support = read('views/partials/navigation-support.blade.php');
 const script = support.split('<script>')[1].split('</script>')[0];
 const supportCss = support.split('<style>')[1].split('</style>')[0];
 const css = read('assets/css/website.css');
+const clientCss = read('assets/css/theme.css');
+const sidebarPartial = read('views/client/layouts/partials/sidebar.blade.php');
+const navbarPartial = read('views/client/layouts/partials/navbar.blade.php');
+const topbarPartial = read('views/client/layouts/partials/topbar.blade.php');
+const contextPartial = read('views/client/layouts/partials/context.blade.php');
 const widget = read('views/page/widget.blade.php');
 
 test('native FAQ disclosures group public answers and expose every editable answer', () => {
@@ -304,4 +309,67 @@ test('asset versions come from the theme manifest instead of hardcoded strings',
         assert.doesNotMatch(source, /\?v=\d+\.\d+\.\d+/, `${file} must not hardcode an asset version`);
         assert.doesNotMatch(source, /Theme::assetVersion\(/, `${file} must not require Theme::assetVersion`);
     }
+});
+
+test('welcome and the client shell expose a skip link and a main landmark', () => {
+    const welcome = read('views/welcome.blade.php');
+    const app = read('views/client/layouts/app.blade.php');
+    const pageContent = read('views/client/layouts/partials/page-content.blade.php');
+    assert.match(welcome, /<a class="cz-skip-link" href="#main-content">/);
+    assert.match(welcome, /<main id="main-content">[\s\S]*<\/main>\s*@include\('sections\.footer'/);
+    assert.match(app, /<body class="cz-client">\s*<a class="cz-skip-link" href="#main-content">/);
+    assert.doesNotMatch(app, /<div class="pn-main">/);
+    assert.match(pageContent, /<main class="pn-main" id="main-content">[\s\S]*<\/main>/);
+    assert.match(clientCss, /\.cz-skip-link\s*\{[^}]*position:\s*absolute;/);
+    assert.match(clientCss, /\.cz-skip-link:focus\s*\{[^}]*top:/);
+});
+
+test('client navigation marks every active element with aria-current', () => {
+    for (const [name, source] of [
+        ['sidebar', sidebarPartial],
+        ['navbar', navbarPartial],
+        ['context', contextPartial],
+    ]) {
+        const active = (source.match(/is-active/g) || []).length;
+        const current = (source.match(/aria-current="page"/g) || []).length;
+        assert.ok(active >= 1, `${name} should carry active states`);
+        assert.equal(current, active, `${name} must pair every is-active with aria-current`);
+    }
+});
+
+test('navbar and topbar dropdowns pair aria-controls with panel ids', () => {
+    const controls = [...navbarPartial.matchAll(/data-cz-navdrop aria-expanded="false" aria-controls="([^"]+)"/g)].map(m => m[1]);
+    assert.deepEqual(controls, [
+        'cz-navbar-menu-services', 'cz-navbar-menu-domains', 'cz-navbar-menu-billing',
+        'cz-navbar-menu-support', 'cz-navbar-menu-account',
+    ]);
+    for (const id of controls) {
+        assert.equal(navbarPartial.split(`id="${id}"`).length, 2, id);
+    }
+    assert.ok(navbarPartial.includes('data-cz-dropdown aria-haspopup="true" aria-expanded="false" aria-controls="cz-navbar-user-menu"'));
+    assert.ok(navbarPartial.includes('id="cz-navbar-user-menu"'));
+    assert.ok(topbarPartial.includes('data-cz-dropdown aria-haspopup="true" aria-expanded="false" aria-controls="cz-topbar-user-menu"'));
+    assert.ok(topbarPartial.includes('id="cz-topbar-user-menu"'));
+    assert.ok(topbarPartial.includes('aria-controls="cz-sidebar"'));
+    assert.ok(sidebarPartial.includes('id="cz-sidebar"'));
+});
+
+test('public dark toggle renders initial aria-pressed from the theme cookie', () => {
+    const navView = read('views/sections/navigation.blade.php');
+    assert.ok(navView.includes("aria-pressed=\"{{ request()->cookie('pnlcs_theme') === 'dark' ? 'true' : 'false' }}\""));
+});
+
+test('client dropdown dismissal guards beat :hover and :focus-within', () => {
+    assert.match(clientCss, /\.cz-sidebar__actions \.pn-nav-item\.is-hover-suppressed:hover \.pn-dropdown\s*\{\s*display: none;\s*\}/);
+    assert.match(clientCss, /\.cz-topbar__actions \.pn-nav-item\.is-hover-suppressed:hover \.pn-dropdown,\s*\n\.cz-topbar__actions \.pn-nav-item\.is-hover-suppressed:focus-within \.pn-dropdown\s*\{\s*display: none;\s*\}/);
+    assert.match(clientCss, /\.cz-navbar__item\.is-hover-suppressed:hover \.cz-navbar__menu,\s*\n\s*\.cz-navbar__item\.is-hover-suppressed:focus-within \.cz-navbar__menu\s*\{\s*display: none;\s*\}/);
+    // theme.js owns the flag and returns focus to the dismissed trigger on Escape.
+    const themeJs = read('assets/js/theme.js');
+    assert.ok(themeJs.includes('is-hover-suppressed'));
+    assert.ok(themeJs.includes('state.trigger.focus({ preventScroll: true })'));
+});
+
+test('client nav focus rings and reduced-motion coverage exist', () => {
+    assert.match(clientCss, /\.cz-nav__link:focus-visible,\s*\n\.cz-navbar__link:focus-visible,\s*\n\.cz-topbar__action:focus-visible,\s*\n\.cz-context__link:focus-visible/);
+    assert.match(clientCss, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.cz-context__link,\s*\n\s*\.cz-skip-link \{ transition: none !important; \}/);
 });

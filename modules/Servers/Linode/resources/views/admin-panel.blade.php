@@ -33,6 +33,26 @@
             @endif
             <tr><td style="padding:4px 0;color:#777;">Cloud Manager</td><td style="padding:4px 0;"><a href="https://cloud.linode.com/linodes/{{ $id }}" target="_blank" rel="noopener" style="color:#337ab7;">open instance &nearr;</a></td></tr>
         </table>
+        @if(!empty($data['linode_package_change_pending']))
+        <div style="border-top:1px solid #eee;padding:12px 0 4px;font-size:13px;">
+            <div style="font-weight:700;margin-bottom:6px;">Pending plan change</div>
+            <p style="margin:0 0 8px;color:#777;font-size:12px;">A plan change was interrupted mid-way. Retrying applies only the remaining provider steps; the step logic no-ops when the provider state already matches.</p>
+            <form method="POST" action="{{ route('admin.services.module-action', [$service, 'serverRetryPackageChange']) }}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                @csrf
+                <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control input-sm" style="width:220px;" required>
+                <button type="submit" class="btn btn-warning btn-sm">Retry pending plan change</button>
+            </form>
+        </div>
+        @endif
+        <div style="border-top:1px solid #eee;padding:12px 0 4px;font-size:13px;">
+            <div style="font-weight:700;margin-bottom:6px;">Transfer billing</div>
+            <p style="margin:0 0 8px;color:#777;font-size:12px;">Re-anchor the transfer ledger to Linode's current reading, clearing pending balances and reset candidates. Already-billed amounts are kept.</p>
+            <form method="POST" action="{{ route('admin.services.module-action', [$service, 'serverRebaselineTransfer']) }}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                @csrf
+                <input type="text" name="confirm" placeholder="Type {{ $confirmWord }} to confirm" class="form-control input-sm" style="width:220px;" required>
+                <button type="submit" class="btn btn-warning btn-sm">Re-baseline transfer</button>
+            </form>
+        </div>
         <p style="margin:10px 0 0;color:#777;font-size:12px;">Status is refreshed by the hourly usage poll or the Refresh status button. Power control and snapshots are the buttons under Module Actions.</p>
     </div>
 </div>

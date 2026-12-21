@@ -200,6 +200,124 @@ final class MediaTest extends TestCase
         Media::prepareUpload(UploadedFile::fake()->createWithContent('wide.png', $bytes));
     }
 
+    public function test_jpeg_orientation_parser_reads_app1_orientations_in_both_byte_orders(): void
+    {
+        foreach ([1, 2, 3, 4, 5, 6, 7, 8] as $orientation) {
+            foreach ([true, false] as $littleEndian) {
+                $jpeg = self::jpegWithApp1Segments(
+                    self::app0Segment(),
+                    self::app1Segment("Exif\0\0".self::tiffBytes($orientation, $littleEndian))
+                );
+                self::assertSame(
+                    $orientation,
+                    Media::jpegOrientationFromApp1($jpeg),
+                    'orientation '.$orientation.' little-endian='.($littleEndian ? 'yes' : 'no')
+                );
+            }
+        }
+    }
+
+    public function test_jpeg_orientation_parser_skips_other_segments_before_app1(): void
+    {
+        $dqt = "\xFF\xDB".pack('n', 6)."\0\0\0\0";
+        $comment = "\xFF\xFE".pack('n', 7).'hello';
+        $jpeg = self::jpegWithApp1Segments(
+            self::app0Segment(),
+            $dqt,
+            $comment,
+            self::app1Segment("Exif\0\0".self::tiffBytes(6, true)),
+            self::app1Segment("Exif\0\0".self::tiffBytes(3, true))
+        );
+
+        self::assertSame(6, Media::jpegOrientationFromApp1($jpeg));
+    }
+
+    public function test_jpeg_orientation_parser_tolerates_truncated_and_absurd_inputs(): void
+    {
+        $inputs = [
+            'not-jpeg',
+            "\xFF\xD8",
+            "\x00\x01\x02\x03",
+            "\xFF\xD8\x00\x01\x02",                     // non-marker byte after SOI
+            "\xFF\xD8"."\xFF\xE1".pack('n', 1000)."Exif\0\0", // declared length beyond EOF
+            "\xFF\xD8"."\xFF\xE1".pack('n', 1)."Exif\0\0",    // segment size 1 (< 2)
+            "\xFF\xD8"."\xFF\xE1".pack('n', 0xFFFF)."Exif\0\0",
+            "\xFF\xD8".self::app1Segment("Exif\0\0\x49\x49"), // TIFF header truncated
+            "\xFF\xD8\xFF\xD0",                              // standalone RST marker then nothing
+            "\xFF\xD8\xFF\xFF\xD9",                          // fill bytes before EOI
+        ];
+        foreach ($inputs as $bytes) {
+            self::assertSame(0, Media::jpegOrientationFromApp1($bytes), bin2hex(substr($bytes, 0, 8)));
+        }
+    }
+
+    public function test_jpeg_orientation_parser_requires_exif_header_and_tiff_magic(): void
+    {
+        $inputs = [
+            self::app1Segment("NotExif\0\0".self::tiffBytes(5, true)),
+            self::app1Segment("Exif\0\0\x58\x58\0\x2A".pack('V', 8).pack('v', 0)),
+            self::app1Segment("Exif\0\0\x49\x49\0\x2B".pack('V', 8).pack('v', 0)),
+            self::app1Segment("Exif\0\0\x49\x49\0\x2A".pack('V', 200)),
+        ];
+        foreach ($inputs as $payload) {
+            self::assertSame(0, Media::jpegOrientationFromApp1("\xFF\xD8".self::app1Segment($payload)."\xFF\xD9"));
+        }
+    }
+
+    public function test_jpeg_orientation_parser_rejects_invalid_orientation_values(): void
+    {
+        foreach ([[0, true], [9, true], [65535, true], [0, false], [9, false]] as [$value, $littleEndian]) {
+            $jpeg = "\xFF\xD8".self::app1Segment("Exif\0\0".self::tiffBytes($value, $littleEndian))."\xFF\xD9";
+            self::assertSame(0, Media::jpegOrientationFromApp1($jpeg), 'invalid orientation '.$value);
+        }
+    }
+
+    public function test_jpeg_orientation_fallback_uses_pure_php_parser(): void
+    {
+        if (! function_exists('imagecreatefromjpeg') || ! function_exists('imagejpeg')) {
+            self::markTestSkipped('GD JPEG support is unavailable.');
+        }
+        $method = new \ReflectionMethod(Media::class, 'jpegOrientation');
+        $method->setAccessible(true);
+        foreach ([1, 2, 3, 4, 5, 6, 7, 8] as $orientation) {
+            $file = UploadedFile::fake()->createWithContent('photo-'.$orientation.'.jpg', self::jpegWithOrientation($orientation));
+            self::assertSame($orientation, $method->invoke(null, $file->getPathname(), true), 'parser seam orientation '.$orientation);
+        }
+    }
+
+    private static function jpegWithApp1Segments(string ...$segments): string
+    {
+        $bytes = "\xFF\xD8";
+        foreach ($segments as $segment) {
+            $bytes .= $segment;
+        }
+
+        return $bytes."\xFF\xD9";
+    }
+
+    private static function app1Segment(string $payload): string
+    {
+        return "\xFF\xE1".pack('n', strlen($payload) + 2).$payload;
+    }
+
+    private static function app0Segment(): string
+    {
+        $payload = "JFIF\0\x01\x02\x00\x00\x01\x00\x01\x00\x00";
+
+        return "\xFF\xE0".pack('n', strlen($payload) + 2).$payload;
+    }
+
+    private static function tiffBytes(int $orientation, bool $littleEndian = true): string
+    {
+        $header = ($littleEndian ? 'II' : 'MM').($littleEndian ? "\x2A\0" : "\0\x2A").pack($littleEndian ? 'V' : 'N', 8);
+        $entry = pack($littleEndian ? 'v' : 'n', 0x0112)
+            .pack($littleEndian ? 'v' : 'n', 3)
+            .pack($littleEndian ? 'V' : 'N', 1)
+            .pack($littleEndian ? 'v' : 'n', $orientation)."\0\0";
+
+        return $header.pack($littleEndian ? 'v' : 'n', 1).$entry.pack($littleEndian ? 'V' : 'N', 0);
+    }
+
     private static function jpegWithOrientation(int $orientation): string
     {
         $image = imagecreatetruecolor(80, 40);

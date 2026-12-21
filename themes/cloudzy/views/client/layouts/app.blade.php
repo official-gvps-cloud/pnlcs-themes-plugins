@@ -102,6 +102,7 @@
     @include('partials.locale-alternates')
 </head>
 <body class="cz-client">
+<a class="cz-skip-link" href="#main-content">{{ __('Skip to content') }}</a>
 @if(session('impersonating_admin_id'))
 <div class="cz-impersonation">
     {{ __("client.impersonation.viewing_as") }} {{ auth()->user()->full_name ?? auth()->user()->email }}.

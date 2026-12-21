@@ -1867,17 +1867,17 @@ class LinodeModuleTest extends BaseTestCase
     {
         $this->withInstance(status: 'running');
         $this->assertSame(
-            ['serverRefresh', 'serverReboot', 'serverShutdown', 'serverRescue', 'serverSnapshot', 'serverRestore', 'serverRebuild', 'serverRename', 'serverRdns', 'serverPassword'],
+            ['serverRefresh', 'serverReboot', 'serverShutdown', 'serverRescue', 'serverSnapshot', 'serverRestore', 'serverRebuild', 'serverRename', 'serverRdns', 'serverPassword', 'serverResetSshHostKey'],
             array_keys($this->module->clientFunctions($this->service)),
         );
         $this->assertSame(
-            ['serverShutdown', 'serverReboot', 'serverSnapshot', 'serverRefresh'],
+            ['serverShutdown', 'serverReboot', 'serverSnapshot', 'serverRefresh', 'serverResetSshHostKey', 'serverRebaselineTransfer'],
             array_keys($this->module->adminActions($this->service)),
         );
 
         $this->setInstanceStatus('offline');
         $this->assertSame(
-            ['serverRefresh', 'serverBoot', 'serverRescue', 'serverSnapshot', 'serverRestore', 'serverRebuild', 'serverRename', 'serverRdns', 'serverPassword'],
+            ['serverRefresh', 'serverBoot', 'serverRescue', 'serverSnapshot', 'serverRestore', 'serverRebuild', 'serverRename', 'serverRdns', 'serverPassword', 'serverResetSshHostKey'],
             array_keys($this->module->clientFunctions($this->service)),
         );
 
@@ -1886,7 +1886,7 @@ class LinodeModuleTest extends BaseTestCase
         // The password reset stays offered - a running server is restarted
         // around the change - while the actions that need a settled state wait.
         $this->setInstanceStatus('provisioning');
-        $this->assertSame(['serverRefresh', 'serverRename', 'serverRdns', 'serverPassword'], array_keys($this->module->clientFunctions($this->service)));
+        $this->assertSame(['serverRefresh', 'serverRename', 'serverRdns', 'serverPassword', 'serverResetSshHostKey'], array_keys($this->module->clientFunctions($this->service)));
     }
 
     public function test_a_customer_can_boot_a_stopped_instance(): void
@@ -3664,7 +3664,7 @@ class LinodeModuleTest extends BaseTestCase
         // Busy until the next refresh reports the real status: only the
         // always-available entries remain.
         $this->assertSame('snapshotting', $this->service->refresh()->module_data['linode_status']);
-        $this->assertSame(['serverRefresh', 'serverRename', 'serverRdns', 'serverPassword'], array_keys($this->module->clientFunctions($this->service)));
+        $this->assertSame(['serverRefresh', 'serverRename', 'serverRdns', 'serverPassword', 'serverResetSshHostKey'], array_keys($this->module->clientFunctions($this->service)));
     }
 
     public function test_a_trailing_null_does_not_blank_a_reading(): void
@@ -4974,6 +4974,530 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('vps-block-title">Reverse DNS', $access);
     }
 
+    // ─────────────────────────── package change pending marker ───────────────────────────
+
+    public function test_change_package_failure_keeps_the_pending_marker_and_logs(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_type' => 'g6-nanode-1']);
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances/123' => Http::response([
+                'id' => 123, 'type' => 'g6-nanode-1', 'status' => 'running',
+                'backups' => ['enabled' => false],
+            ], 200),
+            'api.linode.com/v4/linode/instances/123/resize' => Http::response([], 200),
+            'api.linode.com/v4/linode/instances/123/backups/enable' => Http::response([], 500),
+        ]);
+
+        $result = $this->module->changePackage($this->service, [
+            'config_options' => ['package_name' => 'g6-standard-4', 'linode_backups' => '1'],
+        ]);
+
+        $this->assertFalse($result['success']);
+        $data = $this->service->refresh()->module_data;
+        $marker = $data['linode_package_change_pending'] ?? null;
+        $this->assertIsArray($marker);
+        $this->assertSame('g6-standard-4', $marker['target_type']);
+        $this->assertTrue($marker['backups_intent']);
+        $this->assertContains('resize', $marker['steps']);
+        // The completed step was persisted and the failed one is attempted.
+        $this->assertSame('g6-standard-4', $data['linode_type']);
+
+        $entry = ModuleLog::where('service_id', $this->service->id)
+            ->where('action', 'changePackage')
+            ->orderByDesc('id')
+            ->first();
+        $this->assertNotNull($entry);
+        $this->assertFalse((bool) (json_decode((string) $entry->response, true)['ok'] ?? true));
+    }
+
+    public function test_change_package_success_clears_the_pending_marker(): void
+    {
+        $this->withInstance(status: 'running', data: ['linode_type' => 'g6-nanode-1']);
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances/123' => Http::response([
+                'id' => 123, 'type' => 'g6-nanode-1', 'status' => 'running',
+                'backups' => ['enabled' => false],
+            ], 200),
+            'api.linode.com/v4/linode/instances/123/resize' => Http::response([], 200),
+        ]);
+
+        $result = $this->module->changePackage($this->service, [
+            'config_options' => ['package_name' => 'g6-standard-4'],
+        ]);
+
+        $this->assertTrue($result['success'], $result['message']);
+        $this->assertArrayNotHasKey('linode_package_change_pending', $this->service->refresh()->module_data);
+    }
+
+    public function test_a_completed_upgrade_with_a_marker_writes_a_reconciliation_alert(): void
+    {
+        require dirname(__DIR__).'/hooks.php';
+        app(\App\Services\Module\ModuleRegistry::class)->registerServer('linode', LinodeModule::class);
+
+        $this->withInstance(status: 'running', data: [
+            'linode_package_change_pending' => ['target_type' => 'g6-standard-4', 'steps' => ['resize']],
+        ]);
+        $upgrade = Upgrade::create([
+            'client_id' => $this->service->client_id,
+            'type' => 'product',
+            'rel_id' => $this->service->id,
+            'original_value' => (string) $this->service->product_id,
+            'new_value' => (string) $this->service->product_id,
+            'amount' => 5.0,
+            'status' => 'pending',
+        ]);
+
+        $upgrade->update(['status' => 'completed']);
+
+        $entry = ModuleLog::where('service_id', $this->service->id)
+            ->where('action', 'changePackageReconcile')
+            ->first();
+        $this->assertNotNull($entry);
+        $this->assertSame((string) $upgrade->id, (string) (json_decode((string) $entry->request, true)['upgrade_id'] ?? ''));
+    }
+
+    public function test_a_completed_upgrade_without_a_marker_is_not_flagged(): void
+    {
+        require dirname(__DIR__).'/hooks.php';
+        app(\App\Services\Module\ModuleRegistry::class)->registerServer('linode', LinodeModule::class);
+
+        $this->withInstance(status: 'running');
+        $upgrade = Upgrade::create([
+            'client_id' => $this->service->client_id,
+            'type' => 'product',
+            'rel_id' => $this->service->id,
+            'original_value' => (string) $this->service->product_id,
+            'new_value' => (string) $this->service->product_id,
+            'amount' => 5.0,
+            'status' => 'pending',
+        ]);
+
+        $upgrade->update(['status' => 'completed']);
+
+        $this->assertSame(0, ModuleLog::where('action', 'changePackageReconcile')->count());
+    }
+
+    public function test_completed_upgrade_reconciliation_skips_non_linode_services(): void
+    {
+        require dirname(__DIR__).'/hooks.php';
+        app(\App\Services\Module\ModuleRegistry::class)->registerServer('linode', LinodeModule::class);
+
+        $this->withInstance(status: 'running', data: [
+            'linode_package_change_pending' => ['target_type' => 'g6-standard-4'],
+        ]);
+        $this->service->product->update(['server_type' => 'proxmox']);
+        $this->service->server->update(['type' => 'proxmox']);
+        $upgrade = Upgrade::create([
+            'client_id' => $this->service->client_id,
+            'type' => 'product',
+            'rel_id' => $this->service->id,
+            'original_value' => (string) $this->service->product_id,
+            'new_value' => (string) $this->service->product_id,
+            'amount' => 5.0,
+            'status' => 'pending',
+        ]);
+
+        $upgrade->update(['status' => 'completed']);
+
+        $this->assertSame(0, ModuleLog::where('action', 'changePackageReconcile')->count());
+    }
+
+    public function test_server_retry_package_change_is_idempotent_when_steps_already_applied(): void
+    {
+        $this->withInstance(status: 'running', data: [
+            'linode_type' => 'g6-standard-4',
+            'linode_backups_enabled' => true,
+            'linode_private_ipv4' => '192.168.130.10',
+            'linode_package_change_pending' => [
+                'target_type' => 'g6-standard-4',
+                'backups_intent' => true,
+                'private_ip_intent' => true,
+                'image_target' => '',
+                'steps' => ['resize', 'backups', 'private_ipv4'],
+            ],
+        ]);
+        $this->app->instance('request', \Illuminate\Http\Request::create(
+            '/admin/services/'.$this->service->id,
+            'POST',
+            ['confirm' => 'web01.example.com']
+        ));
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances/123' => Http::response([
+                'id' => 123, 'type' => 'g6-standard-4', 'status' => 'running',
+                'backups' => ['enabled' => true], 'image' => 'linode/ubuntu24.04',
+            ], 200),
+        ]);
+
+        $result = $this->module->serverRetryPackageChange($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        $this->assertStringContainsString('Nothing on the server needed changing.', $result['message']);
+        Http::assertNotSent(fn ($request) => in_array($request->method(), ['POST', 'DELETE'], true));
+        $this->assertArrayNotHasKey('linode_package_change_pending', $this->service->refresh()->module_data);
+    }
+
+    public function test_server_retry_package_change_refuses_without_a_marker(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->app->instance('request', \Illuminate\Http\Request::create(
+            '/admin/services/'.$this->service->id,
+            'POST',
+            ['confirm' => 'web01.example.com']
+        ));
+
+        Http::fake();
+
+        $result = $this->module->serverRetryPackageChange($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('NO_PENDING_CHANGE', $result['error_code']);
+        Http::assertNothingSent();
+    }
+
+    public function test_server_retry_package_change_needs_the_typed_confirmation(): void
+    {
+        $this->withInstance(status: 'running', data: [
+            'linode_package_change_pending' => ['target_type' => 'g6-standard-4'],
+        ]);
+        $this->app->instance('request', \Illuminate\Http\Request::create(
+            '/admin/services/'.$this->service->id,
+            'POST',
+            ['confirm' => 'not-the-hostname']
+        ));
+
+        Http::fake();
+
+        $result = $this->module->serverRetryPackageChange($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('CONFIRM_MISMATCH', $result['error_code']);
+        Http::assertNothingSent();
+    }
+
+    // ─────────────────────────── transfer billing corroboration ───────────────────────────
+
+    public function test_transfer_reset_corroborated_by_a_billable_drop_is_not_flagged(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->enableTransferOverage(0.10);
+
+        $state = ['used' => 1600 * 1073741824, 'billable' => 600];
+        $this->fakeTransferState($state);
+
+        $firstMonth = now('UTC')->startOfMonth()->subMonth()->addDays(5);
+        $this->travelTo($firstMonth);
+        $this->module->usageUpdate($this->server);
+        $this->assertSame(1, BillableItem::count());
+
+        // The counter drops but the provider's billable stays put until the
+        // confirming reading, whose drop corroborates the inferred reset.
+        $this->travelTo($firstMonth->copy()->addMonth()->addDays(2));
+        $state['used'] = 10 * 1073741824;
+        $this->module->usageUpdate($this->server);
+        $state['used'] = 20 * 1073741824;
+        $state['billable'] = 0;
+        $this->module->usageUpdate($this->server);
+
+        $this->assertSame(0, ModuleLog::where('action', 'transferBillingReconcile')->count());
+        $this->assertSame(1, BillableItem::count());
+    }
+
+    public function test_transfer_reset_without_a_billable_drop_is_logged_but_not_billed_again(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->enableTransferOverage(0.10);
+
+        $state = ['used' => 1600 * 1073741824, 'billable' => 600];
+        $this->fakeTransferState($state);
+
+        $firstMonth = now('UTC')->startOfMonth()->subMonth()->addDays(5);
+        $this->travelTo($firstMonth);
+        $this->module->usageUpdate($this->server);
+
+        $this->travelTo($firstMonth->copy()->addMonth()->addDays(2));
+        $state['used'] = 10 * 1073741824;
+        $this->module->usageUpdate($this->server);
+        $state['used'] = 20 * 1073741824;
+        $this->module->usageUpdate($this->server);
+
+        $entry = ModuleLog::where('action', 'transferBillingReconcile')->first();
+        $this->assertNotNull($entry);
+        $this->assertSame('billable_does_not_corroborate', (json_decode((string) $entry->response, true)['flag'] ?? ''));
+        $this->assertSame(1, BillableItem::count());
+    }
+
+    public function test_a_billable_drop_without_a_reset_is_flagged(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->enableTransferOverage(0.10);
+
+        $state = ['used' => 1600 * 1073741824, 'billable' => 600];
+        $this->fakeTransferState($state);
+
+        $this->module->usageUpdate($this->server);
+
+        // Same month, low reading: a candidate only, and with the provider's
+        // billable dropping ahead of the ledger this is flagged.
+        $state['used'] = 10 * 1073741824;
+        $state['billable'] = 0;
+        $this->module->usageUpdate($this->server);
+
+        $this->assertSame(1, ModuleLog::where('action', 'transferBillingReconcile')->count());
+        $this->assertSame(1, BillableItem::count());
+    }
+
+    public function test_a_disagreement_is_reported_once_until_the_readings_agree_again(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->enableTransferOverage(0.10);
+
+        $state = ['used' => 1600 * 1073741824, 'billable' => 600];
+        $this->fakeTransferState($state);
+
+        $firstMonth = now('UTC')->startOfMonth()->subMonth()->addDays(5);
+        $this->travelTo($firstMonth);
+        $this->module->usageUpdate($this->server);
+
+        $this->travelTo($firstMonth->copy()->addMonth()->addDays(2));
+        $state['used'] = 10 * 1073741824;
+        $this->module->usageUpdate($this->server);
+
+        // The confirmed rollover with an unchanged billable reading is the
+        // first disagreement: one row, and the one-shot flag is set.
+        $this->travelTo($firstMonth->copy()->addMonth()->addDays(4));
+        $state['used'] = 20 * 1073741824;
+        $this->module->usageUpdate($this->server);
+        $this->assertSame(1, ModuleLog::where('action', 'transferBillingReconcile')->count());
+
+        // The next poll still disagrees: the flag throttles the reporting.
+        $this->travelTo($firstMonth->copy()->addMonth()->addDays(6));
+        $state['used'] = 30 * 1073741824;
+        $this->module->usageUpdate($this->server);
+        $this->assertSame(1, ModuleLog::where('action', 'transferBillingReconcile')->count());
+
+        // A rise (no drop, no reset) agrees: the flag clears silently.
+        $this->travelTo($firstMonth->copy()->addMonth()->addDays(8));
+        $state['billable'] = 700;
+        $this->module->usageUpdate($this->server);
+        $this->assertSame(1, ModuleLog::where('action', 'transferBillingReconcile')->count());
+        $data = $this->service->fresh()->module_data;
+        $this->assertArrayNotHasKey('linode_transfer_reconcile_flag', is_array($data) ? $data : []);
+
+        // A fresh drop without a reset is a new disagreement: reported once more.
+        $this->travelTo($firstMonth->copy()->addMonth()->addDays(10));
+        $state['billable'] = 300;
+        $this->module->usageUpdate($this->server);
+        $this->assertSame(2, ModuleLog::where('action', 'transferBillingReconcile')->count());
+    }
+
+    public function test_legacy_rate_recovery_reads_only_this_services_own_charges(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->enableTransferOverage(0.10);
+        $label = $this->service->domain ?: '#'.$this->service->id;
+
+        // A sibling service of the same client was billed at a different rate;
+        // this service's own charge history says $0.2/GB and wins.
+        BillableItem::create([
+            'client_id' => $this->service->client_id,
+            'description' => 'Transfer overage: 300 GB @ $0.15/GB - otherserver.example.com',
+            'amount' => 45,
+            'due_date' => now()->toDateString(),
+        ]);
+        BillableItem::create([
+            'client_id' => $this->service->client_id,
+            'description' => 'Transfer overage: 50 GB @ $0.2/GB - '.$label,
+            'amount' => 10,
+            'due_date' => now()->toDateString(),
+        ]);
+        $this->service->fresh()->update(['module_data' => $this->service->module_data + [
+            'linode_transfer_seen_gb' => 1200,
+            'linode_transfer_billed_gb' => 0,
+        ]]);
+
+        $state = ['used' => 1200 * 1073741824, 'billable' => 200];
+        $this->fakeTransferState($state);
+        $this->module->usageUpdate($this->server);
+
+        $charged = BillableItem::where('description', 'like', '%@ $0.2/GB%')->exists();
+        $this->assertTrue($charged, 'Expected the recovered own-service rate of $0.2/GB to be used.');
+        $this->assertSame(0, BillableItem::where('description', 'like', '%@ $0.15/GB%')->where('description', 'like', '%web01.example.com%')->count());
+    }
+
+    public function test_legacy_rate_recovery_ignores_a_siblings_charges(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->enableTransferOverage(0.10);
+        $label = $this->service->domain ?: '#'.$this->service->id;
+
+        // Only the sibling service's charges exist: no rate can be recovered
+        // for this service, so the current product rate applies.
+        BillableItem::create([
+            'client_id' => $this->service->client_id,
+            'description' => 'Transfer overage: 300 GB @ $0.15/GB - otherserver.example.com',
+            'amount' => 45,
+            'due_date' => now()->toDateString(),
+        ]);
+        $this->service->fresh()->update(['module_data' => $this->service->module_data + [
+            'linode_transfer_seen_gb' => 1200,
+            'linode_transfer_billed_gb' => 0,
+        ]]);
+
+        $state = ['used' => 1200 * 1073741824, 'billable' => 200];
+        $this->fakeTransferState($state);
+        $this->module->usageUpdate($this->server);
+
+        $this->assertTrue(BillableItem::where('description', 'like', '%@ $0.1/GB%')->exists(), 'Expected the fallback product rate of $0.1/GB.');
+        $this->assertFalse(
+            BillableItem::where('description', 'like', '%@ $0.15/GB% - '.$label)->exists(),
+            'The sibling rate must not be recovered for this service.'
+        );
+    }
+
+    // ─────────────────────────── transfer re-baseline ───────────────────────────
+
+    public function test_server_rebaseline_transfer_reanchors_the_ledger(): void
+    {
+        $this->withInstance(status: 'running', data: [
+            'linode_transfer_seen_bytes' => 2000 * 1073741824,
+            'linode_transfer_pending_cents' => 700,
+            'linode_transfer_billed_cents' => 500,
+            'linode_transfer_pending_rates' => ['0.1' => 700],
+            'linode_transfer_reset_floor_bytes' => 1500 * 1073741824,
+            'linode_transfer_reset_candidate_bytes' => 10 * 1073741824,
+            'linode_transfer_high_water_month' => '2026-11',
+            'linode_transfer_reset_candidate_month' => '2026-12',
+        ]);
+        $this->app->instance('request', \Illuminate\Http\Request::create(
+            '/admin/services/'.$this->service->id,
+            'POST',
+            ['confirm' => 'web01.example.com']
+        ));
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances/123/transfer' => Http::response([
+                'used' => 800 * 1073741824,
+                'quota' => 1000,
+                'billable' => 0,
+            ], 200),
+        ]);
+
+        $result = $this->module->serverRebaselineTransfer($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        $data = $this->service->refresh()->module_data;
+        $this->assertSame(800 * 1073741824, $data['linode_transfer_seen_bytes']);
+        $this->assertSame(0, $data['linode_transfer_pending_cents']);
+        $this->assertSame(500, $data['linode_transfer_billed_cents']);
+        $this->assertArrayNotHasKey('linode_transfer_reset_floor_bytes', $data);
+        $this->assertArrayNotHasKey('linode_transfer_reset_candidate_bytes', $data);
+        $this->assertArrayNotHasKey('linode_transfer_reset_candidate_month', $data);
+        $this->assertArrayNotHasKey('linode_transfer_pending_rates', $data);
+        $this->assertSame(now('UTC')->format('Y-m'), $data['linode_transfer_high_water_month']);
+        $this->assertNotNull(ModuleLog::where('action', 'serverRebaselineTransfer')->first());
+    }
+
+    public function test_server_rebaseline_transfer_refuses_when_the_provider_read_fails(): void
+    {
+        $this->withInstance(status: 'running', data: [
+            'linode_transfer_seen_bytes' => 2000 * 1073741824,
+        ]);
+        $this->app->instance('request', \Illuminate\Http\Request::create(
+            '/admin/services/'.$this->service->id,
+            'POST',
+            ['confirm' => 'web01.example.com']
+        ));
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances/123/transfer' => Http::response([], 500),
+        ]);
+
+        $result = $this->module->serverRebaselineTransfer($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame(2000 * 1073741824, $this->service->refresh()->module_data['linode_transfer_seen_bytes']);
+    }
+
+    public function test_server_rebaseline_transfer_needs_the_typed_confirmation(): void
+    {
+        $this->withInstance(status: 'running');
+        $this->app->instance('request', \Illuminate\Http\Request::create(
+            '/admin/services/'.$this->service->id,
+            'POST',
+            ['confirm' => 'not-the-hostname']
+        ));
+
+        Http::fake();
+
+        $result = $this->module->serverRebaselineTransfer($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('CONFIRM_MISMATCH', $result['error_code']);
+        Http::assertNothingSent();
+    }
+
+    // ─────────────────────────── store specs warm ───────────────────────────
+
+    public function test_hourly_warm_populates_the_store_specs_cache(): void
+    {
+        Cache::forget('linode_store_specs_v1');
+        Cache::forget('linode_store_last_specs_v1');
+
+        $this->withInstance(status: 'running');
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+            if (str_contains($url, '/linode/types')) {
+                return Http::response([
+                    'data' => [['id' => 'g6-standard-2', 'vcpus' => 2, 'memory' => 4096, 'disk' => 81920, 'transfer' => 4000]],
+                    'page' => 1, 'pages' => 1, 'results' => 1,
+                ], 200);
+            }
+            if (str_ends_with($url, '/transfer')) {
+                return Http::response(['used' => 0, 'quota' => 1000, 'billable' => 0], 200);
+            }
+            if (str_ends_with($url, '/stats')) {
+                return Http::response(['data' => ['cpu' => []]], 200);
+            }
+
+            return Http::response([
+                'data' => [['id' => 123, 'label' => 'web01', 'status' => 'running', 'ipv4' => ['203.0.113.42'], 'specs' => ['disk' => 1024, 'transfer' => 1000]]],
+                'page' => 1, 'pages' => 1, 'results' => 1,
+            ], 200);
+        });
+
+        $this->module->snapshot($this->service);
+
+        $this->assertTrue(Cache::has('linode_store_specs_v1'));
+        $specs = Cache::get('linode_store_specs_v1');
+        $this->assertSame(4096, $specs['g6-standard-2']['memory']);
+    }
+
+    public function test_after_a_warm_a_storefront_catalogue_performs_no_http(): void
+    {
+        Cache::forget('linode_store_specs_v1');
+        Cache::forget('linode_store_last_specs_v1');
+
+        $product = $this->service->product;
+        $product->group->update(['hidden' => false]);
+        $product->update(['config_options' => ['package_name' => 'g6-standard-2']]);
+
+        Http::fake(['*/linode/types*' => Http::response(['data' => [[
+            'id' => 'g6-standard-2', 'vcpus' => 2, 'memory' => 4096, 'disk' => 81920, 'transfer' => 4000,
+        ]]])]);
+
+        \Modules\Servers\Linode\StorePlans::warm();
+        $this->assertTrue(Cache::has('linode_store_specs_v1'));
+
+        Http::fake();
+        $cards = \Modules\Servers\Linode\StorePlans::cards();
+        Http::assertNothingSent();
+        $this->assertContains('4 GB RAM', array_column($cards[route('client.store.configure', $product, false)]['rows'], 1));
+    }
+
     // ─────────────────────────── helpers ───────────────────────────
 
     /**
@@ -5041,6 +5565,34 @@ class LinodeModuleTest extends BaseTestCase
 
             return Http::response([
                 'data' => [['id' => 123, 'label' => 'web01', 'status' => 'running', 'ipv4' => ['203.0.113.42'], 'specs' => ['disk' => 1024, 'transfer' => $quotaGb]]],
+                'page' => 1, 'pages' => 1, 'results' => 1,
+            ], 200);
+        });
+    }
+
+    /**
+     * A transfer reading whose used bytes and provider-billable GB a test can
+     * move independently between polls, plus the instance listing.
+     *
+     * @param  array{used: int, billable: int}  $state
+     */
+    private function fakeTransferState(array &$state): void
+    {
+        Http::fake(function ($request) use (&$state) {
+            $url = $request->url();
+            if (str_contains($url, '/transfer')) {
+                return Http::response([
+                    'used' => $state['used'],
+                    'quota' => 1000,
+                    'billable' => $state['billable'],
+                ], 200);
+            }
+            if (str_ends_with($url, '/stats')) {
+                return Http::response(['data' => ['cpu' => []]], 200);
+            }
+
+            return Http::response([
+                'data' => [['id' => 123, 'label' => 'web01', 'status' => 'running', 'ipv4' => ['203.0.113.42'], 'specs' => ['disk' => 1024, 'transfer' => 1000]]],
                 'page' => 1, 'pages' => 1, 'results' => 1,
             ], 200);
         });

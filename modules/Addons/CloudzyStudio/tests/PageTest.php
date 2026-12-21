@@ -3,6 +3,7 @@
 namespace Modules\Addons\CloudzyStudio\Tests;
 
 use Modules\Addons\CloudzyStudio\Support\Page;
+use Modules\Addons\CloudzyStudio\Support\Url;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -280,10 +281,8 @@ class PageTest extends TestCase
 
     public function test_no_intl_hostname_fallback_is_conservative_with_lengths(): void
     {
-        $method = new \ReflectionMethod(Page::class, 'isSafeUnicodeHostname');
-        $method->setAccessible(true);
         foreach (['例え.テスト', 'bücher.example', 'xn--r8jz45g.xn--zckzah', 'example.test.', 'localhost'] as $host) {
-            $this->assertTrue($method->invoke(null, $host), $host);
+            $this->assertNotNull(Url::asciiHost($host, true), $host);
         }
 
         $maxHost = str_repeat('a', 63).'.'.str_repeat('b', 63).'.'.str_repeat('c', 63).'.'.str_repeat('d', 61);
@@ -293,9 +292,40 @@ class PageTest extends TestCase
             'bad-.example', 'a_b.example', str_repeat('a', 64).'.example', $tooLongHost,
         ];
         foreach ($unsafe as $host) {
-            $this->assertFalse($method->invoke(null, $host), $host);
+            $this->assertNull(Url::asciiHost($host, true), $host);
         }
-        $this->assertTrue($method->invoke(null, $maxHost));
+        $this->assertSame($maxHost, Url::asciiHost($maxHost, true));
+    }
+
+    public function test_no_intl_fallback_validates_existing_ace_labels_like_idna(): void
+    {
+        foreach (['xn--bcher-kva.example', 'xn--fiqs8s', 'example.com'] as $host) {
+            $this->assertNotNull(Url::asciiHost($host, true), $host);
+        }
+
+        foreach (['xn--aaaa', 'xn--', 'xn--%', 'xn--bcher-kva.xn--aaaa.example'] as $host) {
+            $this->assertNull(Url::asciiHost($host, true), $host);
+        }
+    }
+
+    public function test_widget_urls_share_the_hardened_url_helper_with_settings(): void
+    {
+        $cases = [
+            'https://bücher.example/über uns' => 'https://bücher.example/über uns',
+            'https://example。com/x' => 'https://example。com/x',
+            'https://xn--r8jz45g.xn--zckzah/パス' => 'https://xn--r8jz45g.xn--zckzah/パス',
+            '/un' => '/un',
+            '#anchor' => '#anchor',
+            '//host' => '#',
+            'javascript:alert(1)' => '#',
+            'https://bad host/' => '#',
+            'https://' => '#',
+            '' => '#',
+            'ftp://example.test/file' => '#',
+        ];
+        foreach ($cases as $url => $expected) {
+            $this->assertSame($expected, Page::url($url), $url);
+        }
     }
 
     public function test_layout_column_count_is_enforced(): void

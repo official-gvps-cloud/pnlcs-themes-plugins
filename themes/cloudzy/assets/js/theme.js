@@ -168,41 +168,81 @@
     });
 
     /* ── Dropdowns ──────────────────────────────────────────────────────── */
+    // Every managed dropdown registers here with its trigger, panel and owning
+    // item (.pn-nav-item for account menus, .cz-navbar__item for the topbar
+    // layout). CSS opens these from .open, :hover or :focus-within; when a
+    // menu is dismissed while the pointer still sits over its item (Escape or
+    // a second click), add is-hover-suppressed so :hover / :focus-within do
+    // not immediately reopen it. The flag is cleared when the pointer leaves,
+    // on an explicit re-open, or on an outside press.
 
-    function closeAllDropdowns(except) {
-        document.querySelectorAll('.pn-nav-item.open').forEach(function (item) {
-            if (item === except) { return; }
-            item.classList.remove('open');
-            var trigger = item.querySelector('[data-cz-dropdown]');
-            if (trigger) { trigger.setAttribute('aria-expanded', 'false'); }
+    var dropdowns = [];
+
+    function registerDropdown(trigger, itemSelector, panelSelector) {
+        var item = trigger.closest(itemSelector);
+        if (!item) { return; }
+        var panel = item.querySelector(panelSelector);
+        if (!panel) { return; }
+        var state = { item: item, trigger: trigger, panel: panel, hovered: false };
+        item.addEventListener('pointerenter', function () {
+            state.hovered = true;
+            item.classList.remove('is-hover-suppressed');
         });
-        document.querySelectorAll('.cz-navbar__item.open').forEach(function (item) {
-            if (item === except) { return; }
-            item.classList.remove('open');
-            var trigger = item.querySelector('[data-cz-navdrop]');
-            if (trigger) { trigger.setAttribute('aria-expanded', 'false'); }
+        item.addEventListener('pointerleave', function () {
+            state.hovered = false;
+            item.classList.remove('is-hover-suppressed');
+        });
+        dropdowns.push(state);
+    }
+
+    function findByItem(item) {
+        for (var i = 0; i < dropdowns.length; i++) {
+            if (dropdowns[i].item === item) { return dropdowns[i]; }
+        }
+        return null;
+    }
+
+    function setDropdown(state, open) {
+        if (!state) { return; }
+        state.item.classList.toggle('open', !!open);
+        state.trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) { state.item.classList.remove('is-hover-suppressed'); }
+    }
+
+    function suppressHovered(state) {
+        if (state && state.hovered) { state.item.classList.add('is-hover-suppressed'); }
+    }
+
+    function closeAllDropdowns(suppressHovered) {
+        dropdowns.forEach(function (state) {
+            setDropdown(state, false);
+            if (suppressHovered) { suppressHovered(state); }
         });
     }
 
     document.querySelectorAll('[data-cz-dropdown]').forEach(function (trigger) {
+        registerDropdown(trigger, '.pn-nav-item', '.pn-dropdown');
         trigger.addEventListener('click', function (event) {
             event.preventDefault();
             event.stopPropagation();
             var item = trigger.closest('.pn-nav-item');
+            var state = findByItem(item);
             var wasOpen = item.classList.contains('open');
             closeAllDropdowns();
-            item.classList.toggle('open', !wasOpen);
-            trigger.setAttribute('aria-expanded', wasOpen ? 'false' : 'true');
+            setDropdown(state, !wasOpen);
+            if (wasOpen) { suppressHovered(state); }
         });
     });
     document.querySelectorAll('[data-cz-navdrop]').forEach(function (trigger) {
+        registerDropdown(trigger, '.cz-navbar__item', '.cz-navbar__menu');
         trigger.addEventListener('click', function (event) {
             event.preventDefault();
             var item = trigger.closest('.cz-navbar__item');
+            var state = findByItem(item);
             var wasOpen = item.classList.contains('open');
             closeAllDropdowns();
-            item.classList.toggle('open', !wasOpen);
-            trigger.setAttribute('aria-expanded', wasOpen ? 'false' : 'true');
+            setDropdown(state, !wasOpen);
+            if (wasOpen) { suppressHovered(state); }
         });
     });
     document.addEventListener('click', function (event) {
@@ -294,12 +334,23 @@
         }, 5000);
     }, true);
 
-    /* ── Escape closes overlays ─────────────────────────────────────────── */
+    /* ── Escape closes overlays and returns focus to a dismissed trigger ── */
 
     document.addEventListener('keydown', function (event) {
         if (event.key !== 'Escape') { return; }
         if (drawerOpen) { setDrawer(false); }
         if (navDrawerOpen) { setNavDrawer(false); }
-        closeAllDropdowns();
+        var focused = false;
+        dropdowns.forEach(function (state) {
+            var wasOpen = state.item.classList.contains('open');
+            if (!wasOpen && !state.hovered) { return; }
+            setDropdown(state, false);
+            // Keep a hover-open menu closed while the pointer stays over it.
+            suppressHovered(state);
+            if (!focused) {
+                state.trigger.focus({ preventScroll: true });
+                focused = true;
+            }
+        });
     });
 })();

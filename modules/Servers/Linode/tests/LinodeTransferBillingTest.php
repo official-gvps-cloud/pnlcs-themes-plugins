@@ -439,6 +439,74 @@ class LinodeTransferBillingTest extends TestCase
         $this->assertSame('2026-02', $withPending['linode_transfer_reset_candidate_month']);
     }
 
+    public function test_a_confirmed_rollover_reports_reset_inferred(): void
+    {
+        $quotaBytes = 100 * self::GIB;
+        $decision = $this->invoke('transferBillingDecision', [], 200 * self::GIB, $quotaBytes, 0.10, '2026-01');
+        $data = $this->invoke('transferStateData', [], $decision['state']);
+
+        $first = $this->invoke('transferBillingDecision', $data, 10 * self::GIB, $quotaBytes, 0.10, '2026-02');
+        $this->assertFalse($first['reset_inferred']);
+        $data = $this->invoke('transferStateData', $data, $first['state']);
+
+        $second = $this->invoke('transferBillingDecision', $data, 20 * self::GIB, $quotaBytes, 0.10, '2026-02');
+        $this->assertTrue($second['reset_inferred']);
+    }
+
+    public function test_no_reset_is_inferred_for_same_month_or_pre_boundary_drops(): void
+    {
+        $quotaBytes = 100 * self::GIB;
+        $decision = $this->invoke('transferBillingDecision', [], 200 * self::GIB, $quotaBytes, 0.10, '2026-01');
+        $data = $this->invoke('transferStateData', [], $decision['state']);
+
+        // Two low readings in the same month keep the floor: no reset.
+        $decision = $this->invoke('transferBillingDecision', $data, 10 * self::GIB, $quotaBytes, 0.10, '2026-01');
+        $this->assertFalse($decision['reset_inferred']);
+        $data = $this->invoke('transferStateData', $data, $decision['state']);
+
+        $decision = $this->invoke('transferBillingDecision', $data, 20 * self::GIB, $quotaBytes, 0.10, '2026-01');
+        $this->assertFalse($decision['reset_inferred']);
+
+        // The confirming reading arrived before the month boundary: still
+        // conservative, so no reset is inferred.
+        $decision = $this->invoke('transferBillingDecision', $data, 20 * self::GIB, $quotaBytes, 0.10, '2026-02');
+        $this->assertFalse($decision['reset_inferred']);
+    }
+
+    public function test_legacy_rate_is_recovered_from_unanimous_charge_descriptions(): void
+    {
+        $rate = $this->invoke('parseOverageRateFromDescriptions', [
+            'Transfer overage: 300 GB @ $0.01/GB - example.test',
+            'Transfer overage: 120 GB @ $0.01/GB - example.test',
+        ], 0.05);
+
+        $this->assertSame(0.01, $rate);
+    }
+
+    public function test_mixed_or_disagreeing_descriptions_fall_back_to_the_current_rate(): void
+    {
+        $mixed = $this->invoke('parseOverageRateFromDescriptions', [
+            'Transfer overage: $7.00 across mixed rates (300 GB @ $0.01/GB + 200 GB @ $0.02/GB) - example.test',
+        ], 0.05);
+        $this->assertSame(0.05, $mixed);
+
+        $disagreeing = $this->invoke('parseOverageRateFromDescriptions', [
+            'Transfer overage: 100 GB @ $0.01/GB - example.test',
+            'Transfer overage: 200 GB @ $0.02/GB - example.test',
+        ], 0.05);
+        $this->assertSame(0.05, $disagreeing);
+    }
+
+    public function test_descriptions_without_a_rate_keep_the_current_rate(): void
+    {
+        $fallback = $this->invoke('parseOverageRateFromDescriptions', [
+            'Transfer overage: 100 GB @ ?/GB - example.test',
+            'Some other charge',
+        ], 0.09);
+
+        $this->assertSame(0.09, $fallback);
+    }
+
     /**
      * Feed a sequence of GB readings through the pure decision and state
      * helpers. Every rate and every UTC month can change per reading.

@@ -43,7 +43,7 @@ In **Automatic** mode the link is hidden when any enabled requirement fails. Wit
 
 ## How it hides the link
 
-The `ClientAreaHeadOutput` hook returns a scoped `<style>` block when the decision is "hide". It matches links ending in the SSL route path (`/client/ssl`) inside core client navigation and Cloudzy's sidebar (`.cz-nav`), topbar (`.cz-navbar`) and dual-layout secondary column (`.cz-context`). Browsers supporting `:has()` also hide matching primary navigation wrappers. The `.pn-mobile-menu` and `.main-nav__*` selectors are retained for compatibility; those containers do not carry SSL links in the stock 1.38 layout.
+The `ClientAreaHeadOutput` hook returns a scoped `<style>` block when the decision is "hide". It matches links ending in the SSL route path (`/client/ssl`) inside core client navigation and Cloudzy's sidebar (`.cz-nav`), topbar (`.cz-navbar`) and dual-layout secondary column (`.cz-context`). Browsers supporting `:has()` also hide matching primary navigation wrappers and the Cloudzy context group (`.cz-context__group`), so the cosmetic group wrapper and its SSL label collapse too. The `.pn-mobile-menu` and `.main-nav__*` selectors are retained for compatibility; those containers do not carry SSL links in the stock 1.38 layout.
 
 Readiness results are reused within the request. Code changing module settings or products before a second check in the same request can call `SslNav::resetConditions()`. The hook skips the public homepage, legal documents and standard client login, registration and password reset pages.
 
@@ -83,5 +83,5 @@ For regression tests, run `php ../../../vendor/bin/phpunit -c phpunit.xml --do-n
 
 | Version | Date | Changes |
 |---|---|---|
-| 1.0.1 | 2026-12-20 | Match product and configured module, support keyed and nested credential fields, reuse readiness checks, respect menu permissions and hide the Cloudzy dual-layout SSL link. |
+| 1.0.1 | 2026-12-20 | Match product and configured module, support keyed and nested credential fields, reuse readiness checks, respect menu permissions and hide the Cloudzy dual-layout SSL link. Collapse the Cloudzy context-group wrapper and label alongside the hidden SSL link (N8 residual). |
 | 1.0.0 | 2026-12-14 | Initial automatic and forced modes for core client navigation and the Cloudzy sidebar and topbar. |

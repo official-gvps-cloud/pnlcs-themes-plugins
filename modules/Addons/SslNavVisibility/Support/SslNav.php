@@ -268,7 +268,8 @@ final class SslNav
             .'.pn-nav-item:has(> '.$href.'),'
             .'.main-nav__item:has(> '.$href.'),'
             .'#cz-sidebar .cz-nav__group:has(> '.$href.'),'
-            .'.cz-navbar__item:has(> '.$href.')'
+            .'.cz-navbar__item:has(> '.$href.'),'
+            .'.cz-context .cz-context__group:has(> '.$href.')'
             .'{display:none !important}'
             .'</style>';
     }

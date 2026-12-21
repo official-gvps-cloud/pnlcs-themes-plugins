@@ -33,6 +33,7 @@
     <button type="button" class="cz-topbar__action cz-collapse-btn" data-cz-collapse
             data-expand-label="{{ __('Expand sidebar') }}" data-collapse-label="{{ __('Collapse sidebar') }}"
             aria-expanded="{{ request()->cookie('cloudzy_sidebar') === 'collapsed' ? 'false' : 'true' }}"
+            aria-controls="cz-sidebar"
             aria-label="{{ __('Collapse sidebar') }}" title="{{ __('Collapse sidebar') }}">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h9M4 18h16"/><path d="m17 9-3 3 3 3"/></svg>
     </button>
@@ -77,12 +78,12 @@
         {{-- The horizontal navbar provides its own account and guest actions. --}}
         @auth
         <div class="pn-nav-item">
-            <button type="button" class="cz-topbar__action" data-cz-dropdown aria-haspopup="true" aria-expanded="false" style="gap:8px;">
+            <button type="button" class="cz-topbar__action" data-cz-dropdown aria-haspopup="true" aria-expanded="false" aria-controls="cz-topbar-user-menu" style="gap:8px;">
                 <span class="cz-topbar__avatar">{{ initial(auth()->user()->first_name, 'U') }}</span>
                 <span class="pn-user-name" style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ auth()->user()->first_name ?: auth()->user()->email }}</span>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </button>
-            <div class="pn-dropdown">
+            <div class="pn-dropdown" id="cz-topbar-user-menu">
                 <a href="{{ route('client.account.profile') }}">{{ __('client.nav.my_profile') }}</a>
                 <a href="{{ route('client.funds.index') }}">{{ __('client.nav.add_funds') }}</a>
                 <div class="sep"></div>

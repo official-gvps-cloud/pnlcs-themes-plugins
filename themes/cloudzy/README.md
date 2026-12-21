@@ -2,7 +2,7 @@
 
 A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. Sidebar or topbar navigation, an optional dual context column, one design-token system, and light/dark schemes — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.2.3 · Requires PNLCS `>=1.37 <2`.
+Version 1.0.2 · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
@@ -84,7 +84,7 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 
 ## Changelog
 
-### 1.2.3 - 2026-12-20
+### 1.0.2 - 2026-12-21
 
 - Public homepage: the theme's `sections/styles` override is restored and now carries the shared navigation controller (button disclosures, hidden mobile panel, outside/pointer dismissal, Escape focus return) plus the cookie-persisted dark toggle.
 - FAQ sections and the FAQ widget use native `<details>/<summary>`; `website.css` no longer hides answers and reveals them only with `.open`, so answers stay readable without JavaScript (including the canvas preview).
@@ -95,7 +95,11 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 - The hero globe shows a static frame when reduced motion is preferred. Client rail and drawer controls have improved accessibility.
 - Page SEO overrides fall back to site defaults. Legacy Markdown and media URLs use safer rendering and validation.
 - Run `node --test themes/cloudzy/tests/*.test.cjs` from the repository root. In the monorepo, set `PNLCS_ROOT` to a PNLCS installation containing `vendor/autoload.php` or the rendered tests will be skipped. If PHP is outside `PATH`, set `PHP_BINARY` to the PHP executable.
-- Keep theme asset query versions in public, client and preview views aligned with `theme.json`’s `asset_version` (currently `1.3.4`), independently of the release version.
+- Keep theme asset query versions in public, client and preview views aligned with `theme.json`’s `asset_version` (currently `1.3.5`), independently of the release version.
+- Accessibility: the public welcome page and the client shell now expose a skip-to-content link and a `<main id="main-content">` landmark; the client wrapper `div.pn-main` became `<main class="pn-main" id="main-content">`.
+- Accessibility: client navigation marks every active item with `aria-current="page"`; navbar/topbar dropdown triggers pair `aria-controls` with panel ids, and the public dark toggle renders its initial `aria-pressed` from the theme cookie.
+- Accessibility: client dropdowns dismissed by Escape or a second click stay suppressed against `:hover`/`:focus-within` until the pointer leaves, and Escape returns focus to the dismissed trigger.
+- Accessibility: client nav/topbar/context links gained solid `:focus-visible` outlines, and the reduced-motion block now covers the client drawer, dropdowns and context column transitions.
 
 ### 1.0.1 - 2026-12-19
 

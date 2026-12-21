@@ -1,5 +1,14 @@
 <?php
 
+// CLI integration test for the Checkout Credit addon against a disposable
+// MariaDB (checkout_<10 lowercase hex>). Cases:
+//   full, partial, ordinary, manual, failure, fraud - the checkout paths.
+//   duplicate        - settling the same invoice twice applies the credit once.
+//   skipped-status   - settling an already-paid invoice is a logged no-op.
+//   listener-exception - a throwing InvoicePaid listener leaves the invoice
+//                         paid, surfaces the exception and logs the failure.
+// The three extra cases need the addon binding and are skipped with --stock.
+
 use App\Events\InvoicePaid;
 use App\Listeners\AutoAcceptOrderListener;
 use App\Listeners\RenewOnPaymentListener;
@@ -8,6 +17,7 @@ use App\Models\Order;
 use App\Models\Service;
 use App\Services\{FraudDetectionService,InvoiceService,NotificationService,OrderService,ProvisioningService};
 use Illuminate\Support\Facades\{Artisan,DB,Event,Http,Mail};
+use Modules\Addons\CheckoutCredit\CheckoutInvoices;
 use Modules\Addons\CheckoutCredit\CheckoutOrders;
 
 if (PHP_SAPI !== 'cli') {
@@ -122,4 +132,81 @@ foreach (['full'=>100,'partial'=>1,'ordinary'=>0,'manual'=>100,'failure'=>100,'f
     checkCheckout(round((float)Client::find(1)->credit,2)===max(0.0,round($credit-3.99,2)), "$case balance");
     echo "PASS $case\n";
 }
+
+// Extended coverage: idempotent settlement, skipped status, listener failure.
+// These cases exercise the addon's own behaviour and are skipped with --stock.
+if (! in_array('--stock', $argv, true)) {
+    config([
+        'logging.channels.capture' => [
+            'driver' => 'monolog',
+            'handler' => \Monolog\Handler\TestHandler::class,
+            'level' => 'debug',
+        ],
+        'logging.default' => 'capture',
+    ]);
+    $capture = app('log')->channel('capture')->getHandlers()[0];
+
+    // duplicate: settle the same invoice twice, credit applied exactly once.
+    DB::table('products')->where('id', 1)->update(['auto_setup' => 'payment']);
+    DB::table('clients')->where('id', 1)->update(['credit' => 0]);
+    $module->calls = $payments = 0;
+    $screen->done = false;
+    $screen->hold = false;
+    $module->fail = false;
+    $duplicate = $orders->processOrder(Client::findOrFail(1), [[
+        'product_id' => 1, 'type' => 'service', 'domain' => 'duplicate.example',
+        'billing_cycle' => 'monthly', 'amount' => 3.99,
+    ]], 'manual');
+    $invoice = $duplicate->invoice;
+    checkCheckout($invoice->status === 'unpaid' && $duplicate->status === 'pending', 'duplicate prep');
+    DB::table('clients')->where('id', 1)->update(['credit' => 100]);
+    $settler = new CheckoutInvoices();
+    $settler->applyCredit($invoice, 3.99);
+    $settler->settle($invoice);
+    $invoice->refresh();
+    checkCheckout(round((float) $invoice->credit, 2) === 3.99, 'duplicate credit applied once');
+    checkCheckout($invoice->status === 'paid', 'duplicate invoice paid');
+    checkCheckout($payments === 1, 'duplicate single event');
+    checkCheckout(round((float) Client::find(1)->credit, 2) === 96.01, 'duplicate balance after first settle');
+    $settler->settle($invoice->fresh());
+    checkCheckout($payments === 1, 'duplicate second settle no event');
+    checkCheckout(round((float) Client::find(1)->credit, 2) === 96.01, 'duplicate second settle no deduction');
+    echo "PASS duplicate\n";
+
+    // skipped-status: settling an already-paid invoice is a logged no-op.
+    $skipped = new CheckoutInvoices();
+    $skipped->applyCredit($invoice->fresh(), 3.99);
+    $skipped->settle($invoice->fresh());
+    checkCheckout($payments === 1, 'skipped no event');
+    checkCheckout(round((float) Client::find(1)->credit, 2) === 96.01, 'skipped no deduction');
+    checkCheckout($capture->hasInfoThatContains('not unpaid'), 'skipped logged');
+    echo "PASS skipped-status\n";
+
+    // listener-exception: a throwing InvoicePaid listener surfaces after payment.
+    DB::table('clients')->where('id', 1)->update(['credit' => 100]);
+    $module->calls = $payments = 0;
+    $screen->done = false;
+    $screen->hold = false;
+    $module->fail = false;
+    Event::listen(InvoicePaid::class, function () {
+        throw new RuntimeException('Simulated listener failure');
+    });
+    $threw = false;
+    try {
+        $orders->processOrder(Client::findOrFail(1), [[
+            'product_id' => 1, 'type' => 'service', 'domain' => 'listener.example',
+            'billing_cycle' => 'monthly', 'amount' => 3.99,
+        ]], 'credit');
+    } catch (RuntimeException $e) {
+        $threw = $e->getMessage() === 'Simulated listener failure';
+    }
+    checkCheckout($threw, 'listener exception surfaced');
+    $invoice = Order::where('client_id', 1)->orderByDesc('id')->firstOrFail()->invoice->fresh();
+    checkCheckout($invoice->status === 'paid', 'listener invoice remains paid');
+    checkCheckout(round((float) Client::find(1)->credit, 2) === 96.01, 'listener credit applied');
+    checkCheckout($payments === 1, 'listener event once');
+    checkCheckout($capture->hasErrorThatContains('settlement failed'), 'listener failure logged');
+    echo "PASS listener-exception\n";
+}
+
 Http::assertNothingSent();

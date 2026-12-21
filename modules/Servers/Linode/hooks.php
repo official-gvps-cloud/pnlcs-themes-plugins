@@ -210,6 +210,42 @@ if (app()->isBooted()) {
 unset($linodeRegisterUpgradeConsent);
 
 /**
+ * Reconcile a completed Upgrade against a package change the module could
+ * not finish. The updated listener only writes a staff-visible alert when
+ * the service still carries a pending marker; it never calls the provider.
+ */
+$linodeRegisterUpgradeReconcile = function () {
+    \App\Models\Upgrade::updated(function ($upgrade) {
+        if ((string) $upgrade->status !== 'completed') {
+            return;
+        }
+
+        try {
+            $service = \App\Models\Service::with('product')->find($upgrade->rel_id);
+            if (! $service) {
+                return;
+            }
+            $module = app(\App\Services\ProvisioningService::class)->resolveModule($service);
+            if ($module instanceof \Modules\Servers\Linode\LinodeModule) {
+                $module->reconcilePackageChange($upgrade, $service);
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Linode: could not reconcile completed upgrade', [
+                'upgrade' => $upgrade->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    });
+};
+
+if (app()->isBooted()) {
+    $linodeRegisterUpgradeReconcile();
+} else {
+    app()->booted($linodeRegisterUpgradeReconcile);
+}
+unset($linodeRegisterUpgradeReconcile);
+
+/**
  * Region and operating system are not changed from the Upgrade / Downgrade
  * page: the instance resize does not move a server between regions, and the
  * OS is changed by reinstalling from the service page. Both fields are hidden
