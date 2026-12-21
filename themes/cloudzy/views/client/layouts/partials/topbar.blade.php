@@ -1,7 +1,7 @@
 {{-- Page header row: mobile menu button (sidebar layout), the sidebar
      collapse button, breadcrumbs and the page title. In the topbar layout
      the navbar already carries navigation and actions, so this row is just
-     breadcrumbs and title. --}}
+     breadcrumbs, title and cart. --}}
 @php
     $routeName = request()->route()?->getName() ?? 'client.home';
     // The Style Builder preview renders on an admin route; the preview shell
@@ -27,10 +27,13 @@
 @endphp
 <header class="cz-topbar">
     @if($isSidebarLayout)
-    <button type="button" class="cz-topbar__action cz-menu-btn" data-cz-menu aria-expanded="false" aria-controls="cz-sidebar" aria-label="Open navigation" title="Open navigation">
+    <button type="button" class="cz-topbar__action cz-menu-btn" data-cz-menu aria-expanded="false" aria-controls="cz-sidebar" aria-label="{{ __('Open navigation') }}" title="{{ __('Open navigation') }}">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
     </button>
-    <button type="button" class="cz-topbar__action cz-collapse-btn" data-cz-collapse aria-expanded="{{ request()->cookie('cloudzy_sidebar') === 'collapsed' ? 'false' : 'true' }}" aria-label="Collapse sidebar" title="Collapse sidebar">
+    <button type="button" class="cz-topbar__action cz-collapse-btn" data-cz-collapse
+            data-expand-label="{{ __('Expand sidebar') }}" data-collapse-label="{{ __('Collapse sidebar') }}"
+            aria-expanded="{{ request()->cookie('cloudzy_sidebar') === 'collapsed' ? 'false' : 'true' }}"
+            aria-label="{{ __('Collapse sidebar') }}" title="{{ __('Collapse sidebar') }}">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h9M4 18h16"/><path d="m17 9-3 3 3 3"/></svg>
     </button>
     @endif
@@ -41,18 +44,27 @@
             <span aria-hidden="true">/</span>
             <span>{{ $crumb }}</span>
         </div>
+        {{-- Keep exactly one H1 per page: core dashboard has none, while most
+             core pages already render their own H1 in the content section. --}}
+        @if($czPageHasH1 ?? false)
+        <div class="cz-topbar__title">@yield('title', __('client.my_account'))</div>
+        @else
         <h1 class="cz-topbar__title">@yield('title', __('client.my_account'))</h1>
+        @endif
     </div>
 
     <div class="cz-topbar__spacer"></div>
 
     <div class="cz-topbar__actions">
+        @if($isSidebarLayout)
         <a href="{{ url('/') }}" class="cz-topbar__action" title="{{ __('client.nav.home_site') }}" aria-label="{{ __('client.nav.home_site') }}">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="m3 11 9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>
         </a>
-        <a href="{{ url('/client/cart') }}" class="cz-topbar__action cz-topbar__cart" title="Shopping Cart" aria-label="Shopping Cart">
+        @endif
+        <a href="{{ url('/client/cart') }}" class="cz-topbar__action cz-topbar__cart" title="{{ __('client.cart.shopping_cart') }}" aria-label="{{ __('client.cart.shopping_cart') }}">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2 3h2.2l2.1 11.2a1.6 1.6 0 0 0 1.6 1.3h8.9a1.6 1.6 0 0 0 1.6-1.3L21 7H5.2"/></svg>
         </a>
+        @if($isSidebarLayout)
         @if($darkModeEnabled ?? false)
         {{-- The sidebar foot hides this on the icon rail; dual mode keeps the
              rail icon-only, so the toggle sits beside Home/Cart there instead.
@@ -62,10 +74,7 @@
             <svg data-cz-dark-icon="dark" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M20.7 13.2A8.5 8.5 0 1 1 10.8 3.3a6.6 6.6 0 0 0 9.9 9.9z"/></svg>
         </button>
         @endif
-        {{-- Account / auth actions are shown in BOTH layouts: the sidebar foot
-             can collapse to a rail, and the topbar is always visible. The
-             dropdown JS (theme.js) binds [data-cz-dropdown] generically; the
-             .cz-topbar__actions .pn-* styles position the menu below-right. --}}
+        {{-- The horizontal navbar provides its own account and guest actions. --}}
         @auth
         <div class="pn-nav-item">
             <button type="button" class="cz-topbar__action" data-cz-dropdown aria-haspopup="true" aria-expanded="false" style="gap:8px;">
@@ -87,5 +96,6 @@
         <a href="{{ route('client.login') }}" class="cz-topbar__action">{{ __('common.actions.login') }}</a>
         <a href="{{ route('client.register') }}" class="cz-topbar__action" style="background:var(--cz-primary);color:#fff;border-color:transparent;">{{ __('client.nav.get_started') }}</a>
         @endauth
+        @endif
     </div>
 </header>

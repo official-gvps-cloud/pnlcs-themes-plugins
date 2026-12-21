@@ -24,6 +24,12 @@ class ShellController extends Controller
             ], 409);
         }
 
+        abort_unless(
+            strtolower((string) $service->product?->server_type) === 'linode'
+            && strtolower((string) $service->server?->type) === 'linode',
+            403
+        );
+
         $validated = $request->validate([
             'command' => 'nullable|string|max:4000',
             'cwd' => 'nullable|string|max:255',

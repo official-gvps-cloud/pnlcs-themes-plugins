@@ -3,6 +3,7 @@
 namespace Modules\Servers\Linode;
 
 use App\Models\Service;
+use phpseclib3\Crypt\PublicKeyLoader;
 use phpseclib3\Net\SSH2;
 
 /**
@@ -58,7 +59,7 @@ class LinodeShell
 
         $host = $this->resolveHost($service, $data);
         if ($host === null) {
-            return $this->payload(false, 'No IPv4 address is recorded for this server yet. Once it has been deployed and has an address, try again.', '', $cwd, $prompt, null);
+            return $this->payload(false, 'A public IPv4 address is required for the console.', '', $cwd, $prompt, null);
         }
 
         try {
@@ -86,8 +87,9 @@ class LinodeShell
         try {
             $ssh = $this->openSsh($host, self::CONNECT_TIMEOUT);
 
-            if (method_exists($ssh, 'setTimeout')) {
-                $ssh->setTimeout(self::EXEC_TIMEOUT);
+            $key = method_exists($ssh, 'getServerPublicHostKey') ? $ssh->getServerPublicHostKey() : false;
+            if (! is_string($key) || ! $this->verifyHostKey($service, $host, $key)) {
+                return $this->payload(false, 'The SSH host key could not be verified. Contact support before reconnecting.', '', $cwd, $prompt, null);
             }
 
             if ($ssh->login($user, $password) === false) {
@@ -96,6 +98,10 @@ class LinodeShell
 
             if ($command === '') {
                 return $this->payload(true, 'Connected.', '', $cwd, $prompt, null);
+            }
+
+            if (method_exists($ssh, 'setTimeout')) {
+                $ssh->setTimeout(self::EXEC_TIMEOUT);
             }
 
             $raw = $ssh->exec($this->buildWrapper($cwd, $command));
@@ -174,17 +180,79 @@ class LinodeShell
     private function resolveHost(Service $service, array $data): ?string
     {
         $host = trim((string) ($data['linode_ipv4'] ?? ''));
-
         if ($host === '') {
-            $fallback = $service->primaryIp();
-            $host = $fallback !== null ? trim($fallback) : '';
+            $host = trim((string) $service->primaryIp());
         }
 
-        if ($host !== '' && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
-            return $host;
+        // PHP's global-range filter still accepts multicast and deprecated 6to4 relay addresses.
+        if (! filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_GLOBAL_RANGE)
+            || (int) $host >= 224 || str_starts_with($host, '192.88.99.')) {
+            return null;
         }
 
-        return null;
+        return $host;
+    }
+
+    private function verifyHostKey(Service $service, string $host, string $key): bool
+    {
+        $canonical = $this->canonicalHostKey($key);
+        if ($canonical === null) {
+            return false;
+        }
+
+        // Serialize first use and merge with the latest data. Never hold the lock across SSH I/O.
+        return $service->getConnection()->transaction(function () use ($service, $host, $canonical): bool {
+            $current = $service->newQuery()->lockForUpdate()->findOrFail($service->getKey());
+            $data = $current->module_data;
+            if (! is_array($data) || $this->resolveHost($current, $data) !== $host
+                || ($data['linode_id'] ?? null) !== ($service->module_data['linode_id'] ?? null)
+                || $current->client_id !== $service->client_id || $current->server_id !== $service->server_id
+                || $current->product_id !== $service->product_id || strtolower((string) $current->status) !== 'active') {
+                return false;
+            }
+
+            if (array_key_exists('linode_ssh_host_key', $data)) {
+                // Compare the canonical key, not the negotiated signature
+                // name: the same RSA key is offered as ssh-rsa or
+                // rsa-sha2-256/512 depending on the handshake, and a pin must
+                // survive that. A pin written by an older copy is
+                // canonicalized here too.
+                $pinned = $this->canonicalHostKey((string) $data['linode_ssh_host_key']);
+
+                return $pinned !== null && hash_equals($pinned, $canonical);
+            }
+
+            $data['linode_ssh_host_key'] = $canonical;
+            $current->module_data = $data;
+
+            return $current->save();
+        });
+    }
+
+    /**
+     * The key in one stable form: algorithm and blob, with the RSA signature
+     * variants phpseclib may report folded back to the ssh-rsa key type.
+     * Null when the value is not a well-formed, self-consistent public key.
+     */
+    private function canonicalHostKey(string $key): ?string
+    {
+        if (! preg_match('/\A([\w-]+) ([A-Za-z0-9+\/]+=*)\z/', trim($key), $parts)) {
+            return null;
+        }
+
+        // RSA SHA-2 is a signature algorithm; the key blob stays ssh-rsa.
+        $algorithm = in_array($parts[1], ['rsa-sha2-256', 'rsa-sha2-512'], true) ? 'ssh-rsa' : $parts[1];
+        $publicKey = $algorithm.' '.$parts[2];
+        try {
+            $parsed = PublicKeyLoader::loadPublicKey($publicKey);
+            if (rtrim($parsed->toString('OpenSSH', ['comment' => ''])) !== $publicKey) {
+                return null;
+            }
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return $publicKey;
     }
 
     private function normalizeCwd(string $cwd): string

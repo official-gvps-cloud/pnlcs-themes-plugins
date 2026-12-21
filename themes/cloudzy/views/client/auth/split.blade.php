@@ -3,8 +3,19 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('auth-title') - {{ company_name() }}</title>
-    @include('partials.seo-meta', ['title' => $__env->yieldContent('auth-title').' - '.company_name()])
+    @php
+        $czView = class_exists(\Modules\Addons\CloudzyStudio\Support\Theme::class)
+            ? \Modules\Addons\CloudzyStudio\Support\Theme::viewModel(request()->route()?->getName())
+            : null;
+        $czManifest = json_decode((string) @file_get_contents(base_path('themes/cloudzy/theme.json')), true);
+        $czAssetVersion = is_array($czManifest) && is_string($czManifest['asset_version'] ?? null)
+            ? $czManifest['asset_version']
+            : '1.3.4';
+    @endphp
+    @include('partials.seo-meta', [
+        'czSeo' => $czView['seo'] ?? null,
+        'czDocumentTitle' => html_entity_decode($__env->yieldContent('auth-title'), ENT_QUOTES | ENT_HTML5, 'UTF-8').' - '.company_name(),
+    ])
     @vite(['resources/css/app.css'])
     @if(!empty($customFavicon))
         <link rel="icon" href="{{ $customFavicon }}">
@@ -14,7 +25,7 @@
     @endif
     {!! hook_output('ClientAreaHeadOutput', ['user' => auth()->user()]) !!}
     @if(!empty($activeThemeAssets))
-        <link rel="stylesheet" href="{{ rtrim($activeThemeAssets, '/') }}/css/auth.css?v=1.3.3">
+        <link rel="stylesheet" href="{{ rtrim($activeThemeAssets, '/') }}/css/auth.css?v={{ $czAssetVersion }}">
     @endif
     @include('partials.locale-alternates')
 </head>

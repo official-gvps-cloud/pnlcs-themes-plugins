@@ -102,15 +102,19 @@
         scene.add(lineGroup);
 
         var mouseX = 0, mouseY = 0;
-        document.addEventListener('mousemove', function (e) {
+        var motion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+        function onMouseMove(e) {
             mouseX = (e.clientX / window.innerWidth - 0.5) * 2;
             mouseY = (e.clientY / window.innerHeight - 0.5) * 2;
-        });
+        }
 
         var time = 0;
+        var frame = null;
         function animate() {
-            requestAnimationFrame(animate);
-            time += 0.005;
+            if (!motion || !motion.matches) {
+                frame = requestAnimationFrame(animate);
+                time += 0.005;
+            }
             globe.rotation.y = time * 0.3 + mouseX * 0.15;
             globe.rotation.x = Math.sin(time * 0.2) * 0.1 + mouseY * 0.1;
             dots.rotation.y = globe.rotation.y;
@@ -129,7 +133,23 @@
             lineMat.opacity = 0.08 + Math.sin(time * 3) * 0.06;
             renderer.render(scene, camera);
         }
-        animate();
+        function applyMotion() {
+            if (frame !== null) {
+                cancelAnimationFrame(frame);
+                frame = null;
+            }
+            if (motion && motion.matches) {
+                document.removeEventListener('mousemove', onMouseMove);
+                mouseX = mouseY = 0;
+            } else {
+                document.addEventListener('mousemove', onMouseMove);
+            }
+            animate();
+        }
+        if (motion && motion.addEventListener) {
+            motion.addEventListener('change', applyMotion);
+        }
+        applyMotion();
 
         window.addEventListener('resize', function () {
             var w = canvas.clientWidth, h = canvas.clientHeight;
@@ -137,6 +157,7 @@
                 renderer.setSize(w, h, false);
                 camera.aspect = w / h;
                 camera.updateProjectionMatrix();
+                if (motion && motion.matches) { renderer.render(scene, camera); }
             }
         });
     }

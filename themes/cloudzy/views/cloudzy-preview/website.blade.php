@@ -10,7 +10,12 @@
     } catch (\Throwable) {
         $czAssets = null;
     }
-    $czAssetVersion = '1.3.0';
+    // Cache busting comes from the theme manifest, so a preview still renders
+    // when the installed Cloudzy Studio predates its asset-version helper.
+    $czManifest = json_decode((string) @file_get_contents(base_path('themes/cloudzy/theme.json')), true);
+    $czAssetVersion = is_array($czManifest) && is_string($czManifest['asset_version'] ?? null)
+        ? $czManifest['asset_version']
+        : '1.3.4';
     $products = $czProducts ?? collect();
     $domainPricing = $czDomainPricing ?? collect();
     $apps = $czApps ?? [];

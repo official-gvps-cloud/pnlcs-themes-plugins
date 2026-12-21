@@ -34,10 +34,10 @@ Five drop-in packages for the PNLCS back office, front end and checkout flow: on
 
 | Package | Source | Installs to | Version |
 |---|---|:---:|---|
-| **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.0.1 |
-| **SSL Nav Visibility addon** | `modules/Addons/SslNavVisibility/` | `modules/Addons/SslNavVisibility` | 1.0.0 |
-| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.0.1 |
-| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.0.1 |
+| **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.1.13 |
+| **SSL Nav Visibility addon** | `modules/Addons/SslNavVisibility/` | `modules/Addons/SslNavVisibility` | 1.0.1 |
+| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.4.6 |
+| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.2.3 |
 | **Checkout Credit addon** | `modules/Addons/CheckoutCredit/` | `modules/Addons/CheckoutCredit` | 1.0.0 |
 | **Packaged installs** | `dist/*.zip` | - | per release |
 
@@ -47,7 +47,7 @@ Five drop-in packages for the PNLCS back office, front end and checkout flow: on
 |---|---|
 | PNLCS **1.36 - 1.x** | Linode server module |
 | PNLCS **1.37 - 1.x** | Cloudzy theme and Cloudzy Studio |
-| PNLCS **1.37.0** (tested with MariaDB) | Checkout Credit addon |
+| PNLCS **1.38.0** (tested with MariaDB) | Checkout Credit addon |
 | **PHP 8.4**, the version PNLCS runs | everything |
 | A **Linode account** and a Personal Access Token | Linode module |
 
@@ -129,11 +129,11 @@ Full documentation: [`modules/Servers/Linode/README.md`](modules/Servers/Linode/
 
 > Hide the SSL nav entry until SSL is actually sellable.
 
-- Automatic mode (default) checks that an SSL module is active with its API credentials set, and that a visible, in-stock, priced SSL product exists.
+- Automatic mode (default) checks for a visible, in-stock, priced SSL product assigned to an active module with all required settings.
 - Always show / always hide override the automatic decision.
-- The admin page shows each condition, the effective decision and the reason.
+- The admin page shows each enabled check, the effective decision and the reason.
 
-It hides the navigation entry in both the core client navbar and the Cloudzy theme navigation (sidebar and topbar; the SSL page stays reachable by URL) and never touches core files or the admin area.
+It hides the navigation entry in the core client navbar and Cloudzy sidebar, topbar and dual-layout context navigation. The SSL page stays reachable by URL.
 
 Full documentation: [`modules/Addons/SslNavVisibility/README.md`](modules/Addons/SslNavVisibility/README.md)
 
@@ -176,15 +176,15 @@ Full guide: [`modules/Addons/CheckoutCredit/README.md`](modules/Addons/CheckoutC
 
 Each release gets a NEW versioned archive - existing ones are never overwritten. ZIP entries use forward slashes. The Cloudzy packaging scripts exclude local state and dependencies (`.mimosa`, `.git`, `node_modules` and `.phpunit.cache`); the Linode build excludes `.mimosa`.
 
-| Package | Archive | Built by |
-|---|---|---|
-| Linode module | `dist/linode-server-module-v1.0.1.zip` | per [`modules/Servers/Linode/test-suite.md`](modules/Servers/Linode/test-suite.md), `Linode/` prefix |
-| SSL Nav Visibility | `dist/ssl-nav-visibility-addon-1.0.0.zip` | manual, `SslNavVisibility/` folder |
-| Cloudzy theme | `dist/cloudzy-theme-v1.0.1.zip` | `tools/package-cloudzy.sh` / `.ps1`, `cloudzy/` folder |
-| Cloudzy Studio | `dist/cloudzy-studio-v1.0.1.zip` | `tools/package-cloudzy.sh` / `.ps1`, `CloudzyStudio/` folder |
-| Checkout Credit | `dist/checkout-credit-addon-1.0.0.zip` | manual, `CheckoutCredit/` folder |
+| Package | Current source | Existing archive in `dist/` | Built by |
+|---|---|---|---|
+| Linode module | 1.1.13 | `dist/linode-server-module-v1.0.1.zip` | per [`modules/Servers/Linode/test-suite.md`](modules/Servers/Linode/test-suite.md), `Linode/` prefix |
+| SSL Nav Visibility | 1.0.1 | `dist/ssl-nav-visibility-addon-1.0.0.zip` | manual, `SslNavVisibility/` folder |
+| Cloudzy theme | 1.2.3 | `dist/cloudzy-theme-v1.0.1.zip` | `tools/package-cloudzy.sh` / `.ps1`, `cloudzy/` folder |
+| Cloudzy Studio | 1.4.6 | `dist/cloudzy-studio-v1.0.1.zip` | `tools/package-cloudzy.sh` / `.ps1`, `CloudzyStudio/` folder |
+| Checkout Credit | 1.0.0 | `dist/checkout-credit-addon-1.0.0.zip` | manual, `CheckoutCredit/` folder |
 
-The Cloudzy scripts read versions from `themes/cloudzy/theme.json` and `CloudzyStudioModule::getVersion()` (both overridable) and currently emit `cloudzy-theme-<version>.zip` / `cloudzy-studio-<version>.zip` without the `v` used in the checked-in archive names above; existing archives are never overwritten.
+The archives checked into `dist/` are older packaged artifacts, not builds of the current sources listed above; no new ZIPs have been built for these versions yet. The Cloudzy scripts read versions from `themes/cloudzy/theme.json` and `CloudzyStudioModule::getVersion()` (both overridable) and emit the canonical `cloudzy-theme-v<version>.zip` / `cloudzy-studio-v<version>.zip` names. Never overwrite an existing archive: bump the package version and build a new filename.
 
 ## Verification and tests
 
@@ -212,6 +212,8 @@ The Linode suite uses `RefreshDatabase`; run it only with an uncached Laravel co
 cd modules/Servers/Linode
 ../../../vendor/bin/phpunit -c phpunit.xml
 ```
+
+The current full Linode suite is **226 tests / 1,218 assertions** (`LinodeModuleTest`, `LinodeShellTest`, `LinodeLossGuardTest` and `LinodeTransferBillingTest`), run against an isolated disposable MariaDB database.
 
 For the Checkout Credit regression check, from the PNLCS root use a disposable MariaDB database named `checkout_<10 lowercase hex>` and a dedicated user of the same name, with its credentials set in the environment. Prepare the required fixture data and leave servers, jobs and orders empty, then run:
 

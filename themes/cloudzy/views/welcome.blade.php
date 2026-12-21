@@ -21,14 +21,22 @@
     $czBrand = $czView['branding'] ?? null;
     $czDecoration = $czView['decoration'] ?? 'default';
     $brandName = ($czBrand['name'] ?? '') !== '' ? $czBrand['name'] : ($brandName ?? company_name());
+    // One source for asset cache busting: the theme manifest, not the release version.
+    $czManifest = json_decode((string) @file_get_contents(base_path('themes/cloudzy/theme.json')), true);
+    $czAssetVersion = is_array($czManifest) && is_string($czManifest['asset_version'] ?? null)
+        ? $czManifest['asset_version']
+        : '1.3.4';
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ $textDirection ?? 'ltr' }}" data-theme="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'dark' : 'light' }}" data-cz-decoration="{{ $czDecoration }}" @if($czPage !== null) data-cz-page="1" @endif>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $brandName }} — {{ __('client.welcome.meta_title_suffix') }}</title>
-    @include('partials.seo-meta', ['title' => $brandName.' — '.__('client.welcome.meta_title_suffix'), 'description' => __('client.welcome.meta_description', ['brand' => $brandName])])
+    @include('partials.seo-meta', [
+        'czSeo' => $czView['seo'] ?? null,
+        'czDocumentTitle' => $brandName.' — '.__('client.welcome.meta_title_suffix'),
+        'description' => __('client.welcome.meta_description', ['brand' => $brandName]),
+    ])
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -41,12 +49,12 @@
     @endif
     @include('sections.styles')
     @if(!empty($activeThemeAssets))
-    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.3.3">
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v={{ $czAssetVersion }}">
     @endif
     {!! hook_output('ClientAreaHeadOutput', ['user' => auth()->user()]) !!}
     @include('partials.locale-alternates')
 </head>
-<body x-data="{ mobileMenu: false }">
+<body>
 
     @include('sections.topbar')
     @include('sections.navigation', ['apps' => $apps ?? []])
@@ -78,34 +86,10 @@
     {{-- Three.js Globe Animation (mirrors core welcome; omitted by the theme override) --}}
     <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
     @if(!empty($activeThemeAssets))
-    <script src="{{ $activeThemeAssets }}/js/hero-globe.js?v=1.3.3"></script>
+    <script src="{{ $activeThemeAssets }}/js/hero-globe.js?v={{ $czAssetVersion }}"></script>
     @endif
     @endif
 
-    <script>
-    function toggleDarkMode() {
-        var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        var newMode = isDark ? 'light' : 'dark';
-        document.documentElement.setAttribute('data-theme', newMode);
-        document.cookie = 'pnlcs_theme=' + newMode + ';path=/;max-age=31536000;SameSite=Lax';
-        var li = document.getElementById('lightIcon');
-        var di = document.getElementById('darkIcon');
-        if (li && di) {
-            li.style.display = isDark ? '' : 'none';
-            di.style.display = isDark ? 'none' : '';
-        }
-    }
-    (function() {
-        var m = document.cookie.match(/pnlcs_theme=(\w+)/);
-        if (m && m[1] === 'dark') {
-            document.documentElement.setAttribute('data-theme', 'dark');
-            var li = document.getElementById('lightIcon');
-            var di = document.getElementById('darkIcon');
-            if (li) li.style.display = '';
-            if (di) di.style.display = 'none';
-        }
-    })();
-    </script>
     {!! hook_output('ClientAreaFooterOutput', ['user' => auth()->user()]) !!}
 </body>
 </html>

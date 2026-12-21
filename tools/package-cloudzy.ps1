@@ -2,8 +2,10 @@
 #
 #   powershell -ExecutionPolicy Bypass -File tools/package-cloudzy.ps1
 #
-# Existing versioned archives are never overwritten. Entry names always use
-# forward slashes so the archives extract correctly on Linux.
+# Archives are named cloudzy-theme-v<version>.zip and
+# cloudzy-studio-v<version>.zip. Existing versioned archives are never
+# overwritten. Entry names always use forward slashes so the archives extract
+# correctly on Linux.
 
 param(
     [string]$ThemeVersion,
@@ -30,6 +32,10 @@ if (-not $AddonVersion) {
         $AddonVersion = '1.0.0'
     }
 }
+
+# Release archives carry one leading "v"; accept a version given with it too.
+$ThemeVersion = $ThemeVersion -replace '^[vV]', ''
+$AddonVersion = $AddonVersion -replace '^[vV]', ''
 
 function New-Package {
     param(
@@ -60,5 +66,5 @@ function New-Package {
     Write-Output "Built $Destination"
 }
 
-New-Package -Source (Join-Path $root 'themes/cloudzy') -Prefix 'cloudzy' -Destination (Join-Path $dist "cloudzy-theme-$ThemeVersion.zip")
-New-Package -Source (Join-Path $root 'modules/Addons/CloudzyStudio') -Prefix 'CloudzyStudio' -Destination (Join-Path $dist "cloudzy-studio-$AddonVersion.zip")
+New-Package -Source (Join-Path $root 'themes/cloudzy') -Prefix 'cloudzy' -Destination (Join-Path $dist "cloudzy-theme-v$ThemeVersion.zip")
+New-Package -Source (Join-Path $root 'modules/Addons/CloudzyStudio') -Prefix 'CloudzyStudio' -Destination (Join-Path $dist "cloudzy-studio-v$AddonVersion.zip")

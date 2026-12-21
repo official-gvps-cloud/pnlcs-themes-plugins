@@ -2,11 +2,35 @@
 
 namespace Modules\Addons\CloudzyStudio\Tests;
 
+use Illuminate\Http\UploadedFile;
 use Modules\Addons\CloudzyStudio\Support\Media;
 use PHPUnit\Framework\TestCase;
 
 final class MediaTest extends TestCase
 {
+    private const JPEG_COLORS = [
+        'A' => [255, 0, 0],
+        'B' => [0, 255, 0],
+        'C' => [0, 0, 255],
+        'D' => [255, 255, 0],
+        'E' => [0, 255, 255],
+        'F' => [255, 0, 255],
+        'G' => [255, 255, 255],
+        'H' => [0, 0, 0],
+    ];
+
+    public function test_upload_uses_raster_content_and_strips_trailing_bytes_with_gd(): void
+    {
+        self::assertSame(['png', 'jpg', 'jpeg', 'webp'], Media::EXTENSIONS);
+        $file = UploadedFile::fake()->createWithContent('wrong.jpg', base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+        ).'trailing-data');
+        self::assertSame('png', Media::prepareUpload($file));
+        if (function_exists('imagecreatefrompng') && function_exists('imagepng')) {
+            self::assertStringNotContainsString('trailing-data', file_get_contents($file->getPathname()));
+        }
+    }
+
     public function test_known_media_keys_are_detected_in_nested_documents(): void
     {
         $documents = [
@@ -34,5 +58,176 @@ final class MediaTest extends TestCase
         $this->assertFalse(Media::containsKnownReference($documents, 'branding/cloudzy/shared.png'));
         $this->assertFalse(Media::containsKnownReference($documents, 'branding/cloudzy/outside.png'));
         $this->assertFalse(Media::containsKnownReference($documents, '../outside.png'));
+    }
+
+    public function test_gd_webp_reencode_keeps_a_real_quality_level(): void
+    {
+        if (! function_exists('imagecreatefromwebp') || ! function_exists('imagewebp')) {
+            self::markTestSkipped('GD WebP support is unavailable.');
+        }
+
+        $source = imagecreatetruecolor(96, 96);
+        for ($y = 0; $y < 96; $y++) {
+            for ($x = 0; $x < 96; $x++) {
+                imagesetpixel($source, $x, $y, imagecolorallocate(
+                    $source,
+                    ($x * 7) % 256,
+                    ($y * 11) % 256,
+                    (($x + $y) * 5) % 256
+                ));
+            }
+        }
+        ob_start();
+        imagewebp($source, null, 100);
+        $sourceBytes = (string) ob_get_clean();
+        imagedestroy($source);
+
+        $file = UploadedFile::fake()->createWithContent('quality.webp', $sourceBytes);
+        self::assertSame('webp', Media::prepareUpload($file));
+
+        $reference = imagecreatefromstring($sourceBytes);
+        $result = imagecreatefromwebp($file->getPathname());
+        self::assertNotFalse($reference);
+        self::assertNotFalse($result);
+
+        $difference = 0;
+        $samples = 0;
+        for ($y = 4; $y < 96; $y += 8) {
+            for ($x = 4; $x < 96; $x += 8) {
+                $expected = imagecolorat($reference, $x, $y);
+                $actual = imagecolorat($result, $x, $y);
+                foreach ([16, 8, 0] as $shift) {
+                    $difference += abs((($expected >> $shift) & 0xFF) - (($actual >> $shift) & 0xFF));
+                    $samples++;
+                }
+            }
+        }
+        imagedestroy($reference);
+        imagedestroy($result);
+
+        self::assertLessThan(7.0, $difference / $samples, 'WebP must not be re-encoded at GD\'s near-worst quality.');
+        self::assertGreaterThan(1000, filesize($file->getPathname()), 'WebP output is too small for a quality-90 re-encode.');
+    }
+
+    public function test_jpeg_exif_orientation_is_applied_before_metadata_removal(): void
+    {
+        if (! function_exists('imagecreatefromjpeg') || ! function_exists('imagejpeg')
+            || ! function_exists('imagerotate') || ! function_exists('imageflip')
+            || ! function_exists('imagecreatetruecolor') || ! function_exists('exif_read_data')) {
+            self::markTestSkipped('GD JPEG orientation or EXIF support is unavailable.');
+        }
+
+        $source = [['A', 'B', 'C', 'D'], ['E', 'F', 'G', 'H']];
+        $expected = [
+            1 => $source,
+            2 => [array_reverse($source[0]), array_reverse($source[1])],
+            3 => [array_reverse($source[1]), array_reverse($source[0])],
+            4 => [$source[1], $source[0]],
+            5 => [['A', 'E'], ['B', 'F'], ['C', 'G'], ['D', 'H']],
+            6 => [['E', 'A'], ['F', 'B'], ['G', 'C'], ['H', 'D']],
+            7 => [['H', 'D'], ['G', 'C'], ['F', 'B'], ['E', 'A']],
+            8 => [['D', 'H'], ['C', 'G'], ['B', 'F'], ['A', 'E']],
+        ];
+
+        foreach ($expected as $orientation => $matrix) {
+            $file = UploadedFile::fake()->createWithContent(
+                'photo-'.$orientation.'.jpg',
+                self::jpegWithOrientation($orientation)
+            );
+            self::assertSame('jpg', Media::prepareUpload($file), 'canonical extension for orientation '.$orientation);
+
+            $path = $file->getPathname();
+            $info = getimagesize($path);
+            self::assertIsArray($info);
+            self::assertSame(count($matrix[0]) * 20, $info[0], 'width for orientation '.$orientation);
+            self::assertSame(count($matrix) * 20, $info[1], 'height for orientation '.$orientation);
+
+            $exif = @exif_read_data($path);
+            self::assertTrue(! is_array($exif) || ! isset($exif['Orientation']), 'EXIF orientation must be removed for orientation '.$orientation);
+
+            $image = imagecreatefromjpeg($path);
+            self::assertNotFalse($image);
+            foreach ($matrix as $row => $letters) {
+                foreach ($letters as $column => $letter) {
+                    [$red, $green, $blue] = self::JPEG_COLORS[$letter];
+                    $color = imagecolorat($image, $column * 20 + 10, $row * 20 + 10);
+                    $context = 'orientation '.$orientation.' cell '.$row.','.$column;
+                    self::assertLessThanOrEqual(24, abs((($color >> 16) & 0xFF) - $red), 'red '.$context);
+                    self::assertLessThanOrEqual(24, abs((($color >> 8) & 0xFF) - $green), 'green '.$context);
+                    self::assertLessThanOrEqual(24, abs(($color & 0xFF) - $blue), 'blue '.$context);
+                }
+            }
+            imagedestroy($image);
+        }
+    }
+
+    public function test_ordinary_jpeg_without_exif_is_still_reencoded(): void
+    {
+        if (! function_exists('imagecreatetruecolor') || ! function_exists('imagejpeg')
+            || ! function_exists('imagecreatefromjpeg')) {
+            self::markTestSkipped('GD JPEG support is unavailable.');
+        }
+
+        $image = imagecreatetruecolor(8, 8);
+        imagefilledrectangle($image, 0, 0, 7, 7, imagecolorallocate($image, 10, 20, 30));
+        ob_start();
+        imagejpeg($image, null, 100);
+        $jpeg = (string) ob_get_clean();
+        imagedestroy($image);
+
+        $file = UploadedFile::fake()->createWithContent('plain.jpg', $jpeg.'trailing-data');
+        self::assertSame('jpg', Media::prepareUpload($file));
+        self::assertStringNotContainsString('trailing-data', file_get_contents($file->getPathname()));
+        $info = getimagesize($file->getPathname());
+        self::assertIsArray($info);
+        self::assertSame([8, 8], [$info[0], $info[1]]);
+    }
+
+    public function test_oversized_raster_uploads_are_rejected_before_decoding(): void
+    {
+        if (! function_exists('imagecreatetruecolor') || ! function_exists('imagepng')) {
+            self::markTestSkipped('GD is unavailable.');
+        }
+
+        $image = imagecreatetruecolor(4097, 1);
+        ob_start();
+        imagepng($image);
+        $bytes = (string) ob_get_clean();
+        imagedestroy($image);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('dimensions');
+        Media::prepareUpload(UploadedFile::fake()->createWithContent('wide.png', $bytes));
+    }
+
+    private static function jpegWithOrientation(int $orientation): string
+    {
+        $image = imagecreatetruecolor(80, 40);
+        foreach ([['A', 'B', 'C', 'D'], ['E', 'F', 'G', 'H']] as $row => $letters) {
+            foreach ($letters as $column => $letter) {
+                [$red, $green, $blue] = self::JPEG_COLORS[$letter];
+                imagefilledrectangle(
+                    $image,
+                    $column * 20,
+                    $row * 20,
+                    $column * 20 + 19,
+                    $row * 20 + 19,
+                    imagecolorallocate($image, $red, $green, $blue)
+                );
+            }
+        }
+        ob_start();
+        imagejpeg($image, null, 100);
+        $jpeg = (string) ob_get_clean();
+        imagedestroy($image);
+
+        $tiff = "II*\0".pack('V', 8)
+            .pack('v', 1)
+            .pack('v', 0x0112).pack('v', 3).pack('V', 1)
+            .pack('v', $orientation)."\0\0"
+            .pack('V', 0);
+        $payload = "Exif\0\0".$tiff;
+
+        return substr($jpeg, 0, 2)."\xFF\xE1".pack('n', strlen($payload) + 2).$payload.substr($jpeg, 2);
     }
 }

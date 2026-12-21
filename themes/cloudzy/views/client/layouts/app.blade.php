@@ -34,15 +34,17 @@
         // then to the theme's legacy customLogo variable.
         $czBranding['logo_url'] = $customLogo ?? '';
     }
-
-    $czSeo = $cz['seo'] ?? null;
+    // Asset cache busting comes from the theme manifest, never the release version.
+    $czManifest = json_decode((string) @file_get_contents(base_path('themes/cloudzy/theme.json')), true);
+    $czAssetVersion = is_array($czManifest) && is_string($czManifest['asset_version'] ?? null)
+        ? $czManifest['asset_version']
+        : '1.3.4';
+    // Core client pages mostly render their own H1, but the dashboard (and a
+    // few secondary pages) start at H2. The child view's content section is
+    // already captured here, so inspect it before deciding whether the
+    // topbar title should be the page's H1 or a plain div.
+    $czPageHasH1 = preg_match('/<h1(?=[\s>])/i', (string) $__env->yieldContent('content')) === 1;
 @endphp
-@if($czSeo !== null && ($czSeo['title'] ?? '') !== '' && ! $__env->hasSection('title'))
-    @section('title', $czSeo['title'])
-@endif
-@if($czSeo !== null && ($czSeo['description'] ?? '') !== '' && ! $__env->hasSection('meta_description'))
-    @section('meta_description', $czSeo['description'])
-@endif
 <!DOCTYPE html>
 <html lang="{{ $currentLocale ?? 'en' }}" dir="{{ $textDirection ?? 'ltr' }}" data-theme="{{ request()->cookie('pnlcs_theme') === 'dark' ? 'dark' : 'light' }}" data-cz-nav="{{ $czLayout['navigation'] }}" data-cz-side="{{ $czLayout['side'] }}" data-cz-mode="{{ $czLayout['mode'] ?? 'full' }}" data-cz-rail="{{ $czLayout['rail'] ? 'on' : 'off' }}" data-cz-rail-state="expanded" data-cz-sticky="{{ $czLayout['sticky'] ? '1' : '0' }}" data-cz-density="{{ $czLayout['density'] }}" data-cz-condensed="{{ $czLayout['condensed'] ? '1' : '0' }}" data-cz-footer="{{ $czLayout['footer'] }}" data-cz-boxed="{{ $czLayout['boxed'] ? '1' : '0' }}" data-cz-styled="{{ $cz !== null ? '1' : '0' }}" data-cz-decoration="{{ $cz['decoration'] ?? 'default' }}" @if(session('impersonating_admin_id')) data-cloudzy-impersonating="true" @endif>
 <head>
@@ -57,9 +59,12 @@
     {{-- Every script in this layout that posts with fetch() reads its CSRF
          token from here, the way the admin layout has always done. --}}
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>@yield("title", __("client.my_account")) - {{ $czBranding['name'] }}</title>
-    @include('partials.seo-meta')
+    @include('partials.seo-meta', [
+        'czSeo' => $cz['seo'] ?? null,
+        'czDocumentTitle' => html_entity_decode($__env->yieldContent('title', e(__('client.my_account'))), ENT_QUOTES | ENT_HTML5, 'UTF-8').' - '.$czBranding['name'],
+    ])
     @vite(["resources/css/app.css", "resources/js/app.js"])
+    <link href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css" rel="stylesheet">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -77,9 +82,9 @@
          at assets/css/pnlcs-base.css and loaded FIRST. theme.css's
          .cz-client rules have higher specificity and re-skin it with the
          Cloudzy tokens; the base only supplies structure + fallbacks. --}}
-    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/pnlcs-base.css?v=1.3.3">
-    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v=1.3.3">
-    <script src="{{ $activeThemeAssets }}/js/theme.js?v=1.3.3" defer></script>
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/pnlcs-base.css?v={{ $czAssetVersion }}">
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/theme.css?v={{ $czAssetVersion }}">
+    <script src="{{ $activeThemeAssets }}/js/theme.js?v={{ $czAssetVersion }}" defer></script>
     @endif
     @yield("styles")
     <style>
@@ -136,7 +141,6 @@
 {{-- A page may push instead of yielding; without this the block is silently discarded. --}}
 @stack('scripts')
 
-    <link href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css" rel="stylesheet">
     {!! hook_output('ClientAreaFooterOutput', ['user' => auth()->user()]) !!}
 </body>
 </html>

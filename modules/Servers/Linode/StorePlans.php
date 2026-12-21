@@ -79,9 +79,33 @@ final class StorePlans
 
     private static function catalogue(): array
     {
-        // One public catalogue shared by all plans. Back off on errors and
-        // retain the last successful response across temporary outages.
-        return Cache::remember('linode_store_specs_v1', now()->addMinutes(10), function () {
+        // One public catalogue shared by all plans. A successful response is
+        // cached; a failure is never cached as success. The lock is
+        // non-blocking: a concurrent cold miss uses the last good specs
+        // instead of stampeding the public API from unauthenticated requests.
+        $key = 'linode_store_specs_v1';
+        $cached = Cache::get($key);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        try {
+            $lock = Cache::lock($key.'_lock', 10);
+            if (! $lock->get()) {
+                return Cache::get('linode_store_last_specs_v1', []);
+            }
+        } catch (\Throwable) {
+            // A cache store without lock support keeps the old best effort.
+            $lock = null;
+        }
+
+        try {
+            // Another request may have filled the cache while we waited.
+            $cached = Cache::get($key);
+            if (is_array($cached)) {
+                return $cached;
+            }
+
             try {
                 $response = Http::acceptJson()->timeout(3)->get(LinodeClient::BASE_URL.'/linode/types', ['page_size' => 500]);
                 $data = $response->successful() ? $response->json('data') : [];
@@ -95,6 +119,7 @@ final class StorePlans
                     ]));
                 }
                 if ($plans) {
+                    Cache::put($key, $plans, now()->addMinutes(10));
                     Cache::put('linode_store_last_specs_v1', $plans, now()->addDays(7));
 
                     return $plans;
@@ -104,7 +129,9 @@ final class StorePlans
             }
 
             return Cache::get('linode_store_last_specs_v1', []);
-        });
+        } finally {
+            $lock?->release();
+        }
     }
 
     public static function configuredInboundGbps(array $cfg): ?float

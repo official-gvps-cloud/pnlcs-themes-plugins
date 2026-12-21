@@ -14,6 +14,9 @@
     ];
 @endphp
 <aside class="cz-sidebar" id="cz-sidebar" aria-label="{{ $branding['name'] ?? company_name() }}">
+    <button type="button" class="cz-topbar__action cz-menu-btn" data-cz-drawer-close aria-label="{{ __('Close navigation') }}" style="align-self:flex-end">
+        <span aria-hidden="true">&times;</span>
+    </button>
     <a href="{{ route('client.home') }}" class="cz-sidebar__brand">
         @if(! empty($branding['logo_url']))
             <img src="{{ $branding['logo_url'] }}" alt="{{ $branding['name'] }}">

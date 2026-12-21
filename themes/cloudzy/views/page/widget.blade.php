@@ -144,6 +144,7 @@
     </div>
 
 @elseif($type === 'faq')
+    @php $faqGroup = 'cz-faq-'.\Illuminate\Support\Str::uuid(); @endphp
     @if(($p['title'] ?? '') !== '' || $czEdit)
         <h2 class="section-title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>
     @endif
@@ -152,10 +153,10 @@
     @endif
     <div class="faq faq--{{ $variant !== '' ? $variant : 'simple' }}" style="max-width:760px;margin:24px auto 0;">
         @foreach(($p['items'] ?? []) as $item)
-            <div class="faq__item">
-                <button type="button" class="faq__question" @if($czEdit) data-cz-edit="items.{{ $loop->index }}.question" contenteditable="true" spellcheck="false" @endif>{{ $item['question'] ?? '' }}</button>
+            <details class="faq__item" @if($czEdit) open @else name="{{ $faqGroup }}" @endif>
+                <summary class="faq__question" @if($czEdit) data-cz-edit="items.{{ $loop->index }}.question" contenteditable="true" spellcheck="false" @endif>{{ $item['question'] ?? '' }}</summary>
                 <div class="faq__answer" @if($czEdit) data-cz-edit="items.{{ $loop->index }}.answer" contenteditable="true" spellcheck="false" @endif>{{ $item['answer'] ?? '' }}</div>
-            </div>
+            </details>
         @endforeach
     </div>
 
@@ -582,6 +583,7 @@
     </div>
 
 @elseif($type === 'contact-form')
+    @php $formId = 'cz-contact-'.\Illuminate\Support\Str::uuid(); @endphp
     @php
         $czContactDepartments = $czEdit
             ? collect()
@@ -600,24 +602,24 @@
         @endif
         <form action="{{ route('client.contact.submit') }}" method="POST" @if($czEdit) onsubmit="return false;" @endif>
             @csrf
-            <label for="cz-contact-name">Your name</label>
-            <input id="cz-contact-name" type="text" name="name" value="{{ old('name', auth()->user()?->full_name) }}" maxlength="100" autocomplete="name" required>
-            <label for="cz-contact-email">Email address</label>
-            <input id="cz-contact-email" type="email" name="email" value="{{ old('email', auth()->user()?->email) }}" maxlength="200" autocomplete="email" required>
-            <label for="cz-contact-department">Department</label>
-            <select id="cz-contact-department" name="department_id" required>
+            <label for="{{ $formId }}-name">Your name</label>
+            <input id="{{ $formId }}-name" type="text" name="name" value="{{ old('name', auth()->user()?->full_name) }}" maxlength="100" autocomplete="name" required>
+            <label for="{{ $formId }}-email">Email address</label>
+            <input id="{{ $formId }}-email" type="email" name="email" value="{{ old('email', auth()->user()?->email) }}" maxlength="200" autocomplete="email" required>
+            <label for="{{ $formId }}-department">Department</label>
+            <select id="{{ $formId }}-department" name="department_id" required>
                 <option value="">Select a department</option>
                 @foreach($czContactDepartments as $department)
                     <option value="{{ $department->id }}" @selected(old('department_id') == $department->id)>{{ $department->localizedName() }}</option>
                 @endforeach
             </select>
-            <label for="cz-contact-subject">Subject</label>
-            <input id="cz-contact-subject" type="text" name="subject" value="{{ old('subject') }}" maxlength="200" required>
-            <label for="cz-contact-message">Message</label>
-            <textarea id="cz-contact-message" name="message" rows="5" maxlength="5000" required>{{ old('message') }}</textarea>
+            <label for="{{ $formId }}-subject">Subject</label>
+            <input id="{{ $formId }}-subject" type="text" name="subject" value="{{ old('subject') }}" maxlength="200" required>
+            <label for="{{ $formId }}-message">Message</label>
+            <textarea id="{{ $formId }}-message" name="message" rows="5" maxlength="5000" required>{{ old('message') }}</textarea>
             <div class="czw-form-honeypot" aria-hidden="true">
-                <label for="cz-contact-website">Leave this field empty</label>
-                <input id="cz-contact-website" type="text" name="website_url" tabindex="-1" autocomplete="off">
+                <label for="{{ $formId }}-website">Leave this field empty</label>
+                <input id="{{ $formId }}-website" type="text" name="website_url" tabindex="-1" autocomplete="off">
             </div>
             @unless($czEdit)
                 @include('client.partials.recaptcha', ['form' => 'contact'])
@@ -627,6 +629,7 @@
     </div>
 
 @elseif($type === 'newsletter')
+    @php $emailId = 'cz-newsletter-email-'.\Illuminate\Support\Str::uuid(); @endphp
     @php
         $czNewsletterOrigin = request()->getSchemeAndHttpHost();
         $czNewsletterEndpoint = class_exists(\Modules\Addons\CloudzyStudio\Support\NewsletterEndpoint::class)
@@ -641,8 +644,8 @@
         @if($czNewsletterEndpoint)
             <form class="czw-page-newsletter__form" action="{{ $czNewsletterEndpoint }}" method="POST" @if($czEdit) onsubmit="return false;" @endif>
                 @if($czNewsletterSameOrigin) @csrf @endif
-                <label for="cz-newsletter-email">Email address</label>
-                <input id="cz-newsletter-email" type="email" name="email" placeholder="you@example.com" autocomplete="email" required>
+                <label for="{{ $emailId }}">Email address</label>
+                <input id="{{ $emailId }}" type="email" name="email" placeholder="you@example.com" autocomplete="email" required>
                 <label class="czw-newsletter-consent">
                     <input type="checkbox" name="consent" value="1" required>
                     <span>I agree to receive newsletter emails. I can unsubscribe at any time.</span>

@@ -2,7 +2,7 @@
 
 A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. Sidebar or topbar navigation, an optional dual context column, one design-token system, and light/dark schemes — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.0.1 · Requires PNLCS `>=1.37 <2`.
+Version 1.2.3 · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
@@ -83,6 +83,19 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 - **Dark mode looks off** — with the Studio active, dark tokens come from the Style Builder's dark scheme; without it, the theme ships a fallback dark palette.
 
 ## Changelog
+
+### 1.2.3 - 2026-12-20
+
+- Public homepage: the theme's `sections/styles` override is restored and now carries the shared navigation controller (button disclosures, hidden mobile panel, outside/pointer dismissal, Escape focus return) plus the cookie-persisted dark toggle.
+- FAQ sections and the FAQ widget use native `<details>/<summary>`; `website.css` no longer hides answers and reveals them only with `.open`, so answers stay readable without JavaScript (including the canvas preview).
+- Public CSS: button triggers and focus-visible rings replace the old span/`:focus-within` dropdown rules, the mobile panel is a scrollable full-height list under the sticky bar, media-text `media_side=right` actually reverses both columns, accent controls use dark ink for readable contrast, and the domain search shows a visible focus ring.
+- Asset cache busting reads `asset_version` from `theme.json` in the public, client and auth views instead of hardcoding a version.
+
+- Public navigation uses native mobile controls and supports keyboard dropdown navigation. FAQ items use native `<details>` in the canvas and work without JavaScript on the public page.
+- The hero globe shows a static frame when reduced motion is preferred. Client rail and drawer controls have improved accessibility.
+- Page SEO overrides fall back to site defaults. Legacy Markdown and media URLs use safer rendering and validation.
+- Run `node --test themes/cloudzy/tests/*.test.cjs` from the repository root. In the monorepo, set `PNLCS_ROOT` to a PNLCS installation containing `vendor/autoload.php` or the rendered tests will be skipped. If PHP is outside `PATH`, set `PHP_BINARY` to the PHP executable.
+- Keep theme asset query versions in public, client and preview views aligned with `theme.json`’s `asset_version` (currently `1.3.4`), independently of the release version.
 
 ### 1.0.1 - 2026-12-19
 

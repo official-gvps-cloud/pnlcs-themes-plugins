@@ -119,7 +119,7 @@
 
     <script>
     (function () {
-        var map = {!! json_encode(\App\Support\Countries::PHONE_PREFIXES) !!};
+        var map = {!! json_encode(\App\Support\Countries::PHONE_PREFIXES, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!};
         var country = document.getElementById('country');
         var prefix = document.getElementById('phone_prefix');
         if (!country || !prefix) return;

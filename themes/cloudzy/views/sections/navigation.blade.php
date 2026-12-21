@@ -2,7 +2,7 @@
 
      Core ships sections/navigation.blade.php with four hardcoded Hosting
      links and a hardcoded promo. This override is structure-compatible (same
-     .main-nav__* classes, same Alpine/hamburger/dark-mode hooks) but:
+     .main-nav__* classes, shared navigation controller) but:
        - Hosting mega + Servers dropdown list the operator's REAL visible
          product groups/products via CloudzyStudio\Support\Catalog, deep
          linking to each product's store configure page;
@@ -41,7 +41,7 @@
     $czPromoLabel = $czNavPromo['button_label'] ?? 'Claim Now';
     $czPromoUrl = $czNavPromo['button_url'] ?? route('client.register');
 @endphp
-<nav class="main-nav" x-data="{ scrolled: false, mobileMenu: false }" @scroll.window="scrolled = (window.scrollY > 10)" :class="{ 'scrolled': scrolled }">
+<nav class="main-nav">
     <div class="container">
         <div class="main-nav__inner">
             <a href="{{ route('home') }}" class="main-nav__brand">
@@ -54,8 +54,8 @@
 
             <div class="main-nav__menu">
                 <div class="main-nav__item">
-                    <span class="main-nav__link">{{ __('sections.nav.domains') }} <i class="ri-arrow-down-s-line"></i></span>
-                    <div class="main-nav__dropdown">
+                    <button type="button" class="main-nav__link" aria-expanded="false" aria-controls="cz-nav-domains">{{ __('sections.nav.domains') }} <i class="ri-arrow-down-s-line" aria-hidden="true"></i></button>
+                    <div class="main-nav__dropdown" id="cz-nav-domains">
                         <a href="{{ url('/client/domain-search') }}" class="main-nav__dropdown-link"><i class="ri-search-line"></i> {{ __('sections.nav.domain_search') }}</a>
                         <a href="{{ url('/client/domain-search') }}" class="main-nav__dropdown-link"><i class="ri-exchange-line"></i> {{ __('sections.nav.domain_transfer') }}</a>
                         <a href="{{ url('/client/domain-search') }}" class="main-nav__dropdown-link"><i class="ri-file-search-line"></i> {{ __('sections.nav.whois_lookup') }}</a>
@@ -63,8 +63,8 @@
                 </div>
 
                 <div class="main-nav__item">
-                    <span class="main-nav__link">{{ __('sections.nav.hosting') }} <i class="ri-arrow-down-s-line"></i></span>
-                    <div class="main-nav__mega">
+                    <button type="button" class="main-nav__link" aria-expanded="false" aria-controls="cz-nav-hosting">{{ __('sections.nav.hosting') }} <i class="ri-arrow-down-s-line" aria-hidden="true"></i></button>
+                    <div class="main-nav__mega" id="cz-nav-hosting">
                         <div class="main-nav__mega-grid">
                             @if($czAddonActive)
                                 @forelse($czHostingProducts as $czProduct)
@@ -121,8 +121,8 @@
                 </div>
 
                 <div class="main-nav__item">
-                    <span class="main-nav__link">{{ __('sections.nav.servers') }} <i class="ri-arrow-down-s-line"></i></span>
-                    <div class="main-nav__dropdown">
+                    <button type="button" class="main-nav__link" aria-expanded="false" aria-controls="cz-nav-servers">{{ __('sections.nav.servers') }} <i class="ri-arrow-down-s-line" aria-hidden="true"></i></button>
+                    <div class="main-nav__dropdown" id="cz-nav-servers">
                         @if($czAddonActive)
                             @forelse($czServerProducts as $czProduct)
                                 <a href="{{ $czProduct['url'] }}" class="main-nav__dropdown-link"><i class="{{ $czProduct['icon'] }}"></i> {{ $czProduct['name'] }}</a>
@@ -147,25 +147,34 @@
 
             <div class="main-nav__right">
                 @if($darkModeEnabled ?? false)
-                <button onclick="toggleDarkMode()" class="dark-toggle" title="{{ __('client.toggle_dark_mode') }}" style="background:none;border:none;color:rgba(255,255,255,0.7);font-size:18px;cursor:pointer;padding:8px;transition:color 0.2s;">
-                    <i class="ri-sun-line" id="lightIcon" style="display:none;"></i>
-                    <i class="ri-moon-line" id="darkIcon"></i>
+                <button type="button" class="dark-toggle" aria-label="{{ __('client.toggle_dark_mode') }}" title="{{ __('client.toggle_dark_mode') }}">
+                    <i class="ri-sun-line" aria-hidden="true"></i>
+                    <i class="ri-moon-line" aria-hidden="true"></i>
                 </button>
                 @endif
-                <a href="{{ url('/client/cart') }}" class="main-nav__cart"><i class="ri-shopping-cart-2-line"></i></a>
+                <a href="{{ url('/client/cart') }}" class="main-nav__cart" aria-label="{{ __('client.cart.view_cart') }}"><i class="ri-shopping-cart-2-line" aria-hidden="true"></i></a>
                 <a href="{{ route('client.login') }}" class="main-nav__login">{{ __('common.actions.login') }}</a>
-                <button class="main-nav__hamburger" @click="mobileMenu = !mobileMenu"><i class="ri-menu-line"></i></button>
+                <button type="button" class="main-nav__hamburger" aria-label="{{ __('Menu') }}" aria-expanded="false" aria-controls="cz-nav-mobile"><i class="ri-menu-line" aria-hidden="true"></i></button>
             </div>
         </div>
     </div>
 
-    <div class="main-nav__mobile-menu" x-show="mobileMenu" x-transition @click.away="mobileMenu = false" style="display: none;">
+    <div class="main-nav__mobile-menu" id="cz-nav-mobile" hidden>
         <a href="{{ url('/client/domain-search') }}">{{ __('sections.nav.domain_search') }}</a>
+        <a href="{{ url('/client/store') }}">{{ __('sections.nav.store') }}</a>
         <a href="{{ url('/client/store') }}">{{ __('sections.nav.hosting_plans') }}</a>
+        @foreach($czHostingProducts as $czProduct)
+            <a href="{{ $czProduct['url'] }}" class="main-nav__mobile-product">{{ $czProduct['name'] }}</a>
+        @endforeach
         <a href="{{ url('/client/store') }}">{{ __('sections.nav.vps_server') }}</a>
+        @foreach($czServerProducts as $czProduct)
+            <a href="{{ $czProduct['url'] }}" class="main-nav__mobile-product">{{ $czProduct['name'] }}</a>
+        @endforeach
         <a href="{{ url('/client/knowledgebase') }}">{{ __('sections.nav.knowledge_base') }}</a>
         <a href="{{ url('/client/contact') }}">{{ __('sections.nav.contact') }}</a>
         <a href="{{ route('client.login') }}">{{ __('common.actions.login') }}</a>
         <a href="{{ route('client.register') }}">{{ __('sections.nav.sign_up') }}</a>
     </div>
 </nav>
+
+@include('partials.navigation-support')

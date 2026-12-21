@@ -52,17 +52,59 @@
     $wlEmail = is_string($brandEmail ?? null) ? $brandEmail : '';
     $wlCopyright = is_string($brandCopyright ?? null) ? $brandCopyright : '';
 
-    $bUrl = $ftGet('url') !== '' ? $ftGet('url') : ($wlUrl !== '' ? $wlUrl : 'https://www.panelica.com');
+    $safeHttpUrl = static function (string $url): bool {
+        if (preg_match('~^https?://~i', $url) !== 1) { return false; }
+        try { $parts = parse_url($url); } catch (\Throwable) { return false; }
+        if (! is_array($parts) || empty($parts['host']) || ! is_string($parts['host'])) { return false; }
+        $host = $parts['host'];
+        if (str_contains($host, '\\') || preg_match('~[\s\p{Cc}/]~u', $host) !== 0) { return false; }
+        if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
+            return filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+        }
+        if (function_exists('idn_to_ascii')) {
+            try {
+                $ascii = idn_to_ascii(
+                    $host,
+                    defined('IDNA_DEFAULT') ? IDNA_DEFAULT : 0,
+                    defined('INTL_IDNA_VARIANT_UTS46') ? INTL_IDNA_VARIANT_UTS46 : 1
+                );
+            } catch (\Throwable) {
+                $ascii = false;
+            }
+            if (! is_string($ascii) || $ascii === '') { return false; }
 
-    // Website label: explicit override -> non-default homepage content -> host
-    // of the white-label company URL -> panelica.com. Never show a stale
-    // pnlcs.com label next to the operator's own gvps.cloud link.
-    $websiteLabel = (string) ($ftGet('website') ?: $seedWebsite);
-    if (trim($websiteLabel) === '' && $wlUrl !== '') {
-        $host = parse_url($wlUrl, PHP_URL_HOST);
-        $websiteLabel = is_string($host) ? preg_replace('/^www\./', '', $host) : '';
+            return filter_var($ascii, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
+        }
+        if (str_ends_with($host, '.')) { $host = substr($host, 0, -1); }
+        if ($host === '' || strlen($host) > 253) { return false; }
+        foreach (explode('.', $host) as $label) {
+            if ($label === '' || strlen($label) > 63
+                || preg_match('/^[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?$/u', $label) !== 1) {
+                return false;
+            }
+        }
+
+        return true;
+    };
+
+    $bUrlRaw = (string) $ftGet('url', $wlUrl);
+    $bUrl = '';
+    if (preg_match('/\p{Cc}/u', $bUrlRaw) === 0 && ! str_contains($bUrlRaw, '\\')) {
+        $bUrl = trim($bUrlRaw, ' ');
     }
-    if (trim($websiteLabel) === '') { $websiteLabel = 'panelica.com'; }
+    if ($bUrl === '' || str_starts_with($bUrl, '//')
+        || ! (str_starts_with($bUrl, '/') || str_starts_with($bUrl, '#') || $safeHttpUrl($bUrl))) {
+        $bUrl = '/';
+    }
+    // A fragment or query belongs to the website link, never to the blog base.
+    $blogUrl = rtrim(substr($bUrl, 0, strcspn($bUrl, '?#')), '/').'/blog';
+
+    // Keep explicit labels; infer a host only from the validated destination.
+    $websiteLabel = (string) $ftGet('website', $seedWebsite);
+    if (trim($websiteLabel) === '') {
+        $host = (string) parse_url($bUrl, PHP_URL_HOST);
+        $websiteLabel = preg_replace('/^www\./i', '', $host) ?: $bName;
+    }
 
     $bEmail = $ftGet('email') ?: $seedEmail ?: ($wlEmail !== '' ? $wlEmail : 'info@pnlcs.com');
     $bSupportEmail = $ftGet('support_email') ?: $seedSupport ?: ($wlEmail !== '' ? $wlEmail : 'support@pnlcs.com');
@@ -189,7 +231,7 @@
                     <a href="{{ url('/client/announcements') }}" class="footer__link">{{ __('sections.footer.announcements') }}</a>
                     <a href="{{ url('/client/contact') }}" class="footer__link">{{ __('sections.footer.contact_us') }}</a>
                     <a href="{{ $bUrl }}" class="footer__link">{{ $websiteLabel }}</a>
-                    <a href="{{ $bUrl }}/blog" class="footer__link">{{ __('sections.footer.blog') }}</a>
+                    <a href="{{ $blogUrl }}" class="footer__link">{{ __('sections.footer.blog') }}</a>
                     @if($show('show_github') && ! branding_removed())
                     <a href="https://github.com/Panelica/pnlcs" class="footer__link" target="_blank" rel="noopener"><i class="ri-github-fill"></i> GitHub</a>
                     @endif

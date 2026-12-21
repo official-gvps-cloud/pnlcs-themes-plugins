@@ -20,6 +20,9 @@
     --czw-primary-deep: var(--theme-link-color, var(--theme-primary-dark, #154284));
     --czw-accent: var(--theme-accent, #f59e0b);
     --czw-accent-deep: var(--theme-accent-dark, #bb7808);
+    /* Amber is a light surface: white text on it is ~2.2:1. Dark ink keeps
+       accent controls readable (and stays >4.5:1 on the hover shade). */
+    --czw-on-accent: #111827;
     --czw-surface: var(--theme-body-bg, #f5f7f9);
     --czw-card: var(--theme-card-bg, #ffffff);
     --czw-line: var(--theme-border-color, #e0e4eb);
@@ -111,7 +114,7 @@ ul, ol { list-style: none; }
     gap: 8px;
     padding: 12px 26px;
     background: var(--czw-accent);
-    color: #fff;
+    color: var(--czw-on-accent);
     border: 1px solid var(--czw-accent);
     border-radius: var(--czw-radius);
     font-weight: 700;
@@ -120,7 +123,7 @@ ul, ol { list-style: none; }
     cursor: pointer;
     transition: background .15s ease;
 }
-.btn-accent:hover { background: var(--czw-accent-deep); border-color: var(--czw-accent-deep); color: #fff; }
+.btn-accent:hover { background: var(--czw-accent-deep); border-color: var(--czw-accent-deep); color: var(--czw-on-accent); }
 
 .czw-section { padding: 64px 0; }
 .czw-section--tinted { background: color-mix(in srgb, var(--czw-primary) 4%, var(--czw-surface)); }
@@ -246,6 +249,7 @@ ul, ol { list-style: none; }
     border: 0;
     color: var(--czw-ink);
     text-decoration: none;
+    font: inherit;
     font-size: 14px;
     font-weight: 500;
     cursor: pointer;
@@ -253,6 +257,16 @@ ul, ol { list-style: none; }
 .main-nav__link:hover, .main-nav__item:hover > .main-nav__link, .main-nav__item.is-open > .main-nav__link {
     color: var(--czw-primary-deep);
     background: color-mix(in srgb, var(--czw-primary) 8%, transparent);
+}
+/* The triggers are real buttons now: keep a visible keyboard focus ring. */
+.main-nav__link:focus-visible,
+.main-nav__hamburger:focus-visible,
+.main-nav .dark-toggle:focus-visible,
+.main-nav__mobile-menu a:focus-visible,
+.main-nav__dropdown-link:focus-visible,
+.main-nav__mega-card:focus-visible {
+    outline: 2px solid var(--czw-primary);
+    outline-offset: 2px;
 }
 .main-nav__dropdown {
     display: none;
@@ -283,8 +297,8 @@ ul, ol { list-style: none; }
     height: 12px;
 }
 .main-nav__item:hover > .main-nav__dropdown,
-.main-nav__item:focus-within > .main-nav__dropdown,
-.main-nav__item.is-open > .main-nav__dropdown { display: block; }
+.main-nav__item.is-open > .main-nav__dropdown,
+.main-nav__item > .main-nav__link[aria-expanded="true"] + .main-nav__dropdown { display: block; }
 .main-nav__dropdown-link {
     display: flex;
     align-items: center;
@@ -312,13 +326,19 @@ ul, ol { list-style: none; }
     z-index: 55;
 }
 .main-nav__item:hover > .main-nav__mega,
-.main-nav__item:focus-within > .main-nav__mega,
-.main-nav__item.is-open > .main-nav__mega {
+.main-nav__item.is-open > .main-nav__mega,
+.main-nav__item > .main-nav__link[aria-expanded="true"] + .main-nav__mega {
     display: flex;
     flex-direction: column;
     gap: 12px;
     animation: czw-mega-in .14s ease-out;
 }
+/* An explicit click or Escape closes the open panel even while the pointer
+   still hovers its item; otherwise :hover would keep it visible while
+   aria-expanded has already returned to false. The controller re-arms hover
+   when the pointer leaves or enters the item again. */
+.main-nav__item.is-hover-suppressed:hover > .main-nav__dropdown,
+.main-nav__item.is-hover-suppressed:hover > .main-nav__mega { display: none; }
 @keyframes czw-mega-in {
     from { opacity: 0; transform: translateX(-50%) translateY(-4px); }
     to   { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -427,7 +447,7 @@ ul, ol { list-style: none; }
     top: 0;
     right: 0;
     background: var(--czw-accent);
-    color: #fff;
+    color: var(--czw-on-accent);
     font-size: 10px;
     font-weight: 700;
     border-radius: var(--czw-radius-full);
@@ -470,7 +490,12 @@ ul, ol { list-style: none; }
     color: var(--czw-primary-deep) !important;
     border-color: var(--czw-primary) !important;
 }
+/* Mobile slide-over. Hidden on desktop and whenever the [hidden] attribute
+   is present; the media query below lays it out under the sticky bar. */
 .main-nav__mobile-menu { display: none; }
+.main-nav .dark-toggle .ri-moon-line { display: none; }
+html[data-theme="dark"] .main-nav .dark-toggle .ri-sun-line { display: none; }
+html[data-theme="dark"] .main-nav .dark-toggle .ri-moon-line { display: inline; }
 
 /* ─── Hero ────────────────────────────────────────────────────────────── */
 
@@ -563,6 +588,13 @@ ul, ol { list-style: none; }
     outline: none;
     font-family: inherit;
 }
+/* The input clears its own outline, so the focus ring must live on the bar
+   (and stay visible for keyboard users on the field itself). */
+.domain-search__bar:focus-within {
+    border-color: var(--czw-primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--czw-primary) 18%, transparent);
+}
+.domain-search__input:focus-visible { outline: 2px solid var(--czw-primary); outline-offset: 2px; }
 .domain-search__btn { border-radius: var(--czw-radius); }
 .domain-search__extensions { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
 .domain-search__ext {
@@ -606,7 +638,7 @@ ul, ol { list-style: none; }
     padding: 3px 10px;
     border-radius: var(--czw-radius-full);
     background: var(--czw-accent);
-    color: #fff;
+    color: var(--czw-on-accent);
     font-size: 10.5px;
     font-weight: 700;
     text-transform: uppercase;
@@ -694,12 +726,12 @@ ul, ol { list-style: none; }
     padding: 9px 16px;
     border-radius: var(--czw-radius-sm);
     background: var(--czw-accent);
-    color: #fff;
+    color: var(--czw-on-accent);
     font-weight: 600;
     font-size: 13px;
     text-decoration: none;
 }
-.hosting-plans__promo-btn:hover { background: var(--czw-accent-deep); color: #fff; }
+.hosting-plans__promo-btn:hover { background: var(--czw-accent-deep); color: var(--czw-on-accent); }
 
 /* ─── VPS plans ───────────────────────────────────────────────────────── */
 
@@ -841,14 +873,17 @@ ul, ol { list-style: none; }
     align-items: center;
     gap: 10px;
     font-family: inherit;
+    list-style: none;
 }
+.faq__question::-webkit-details-marker { display: none; }
 /* PNLCS's FAQ button also prints a chevron icon. The Cloudzy theme owns the
    plus/minus toggle below, so hide the core icon instead of showing both. */
 .faq__question > i { display: none !important; }
 .faq__question::after { content: "+"; color: var(--czw-primary); font-size: 18px; font-weight: 700; }
-.faq__item.open .faq__question::after { content: "−"; }
-.faq__answer { display: none; padding: 0 18px 16px; color: var(--czw-muted); font-size: 13.5px; }
-.faq__item.open .faq__answer { display: block; }
+.faq__item[open] > .faq__question::after { content: "−"; }
+/* Native <details> owns visibility: never hide the answer in CSS, or a
+   no-script / canvas visit would only ever see the question. */
+.faq__answer { padding: 0 18px 16px; color: var(--czw-muted); font-size: 13.5px; }
 
 /* ─── CTA banner ──────────────────────────────────────────────────────── */
 
@@ -997,7 +1032,13 @@ ul, ol { list-style: none; }
     gap: clamp(20px, 4vw, 48px);
     align-items: center;
 }
-.czw-media--reverse .czw-media__text { order: 2; }
+/* The view prints media first, text second. Reversing one child alone changes
+   nothing, so swap both orders; the auto-fit grid keeps them side by side on
+   desktop and stacked on phones. */
+.czw-media__media { order: 1; }
+.czw-media__text { order: 2; }
+.czw-media--reverse .czw-media__media { order: 2; }
+.czw-media--reverse .czw-media__text { order: 1; }
 .czw-media__image { width: 100%; border-radius: var(--czw-radius-lg); box-shadow: var(--czw-shadow); }
 .czw-media h2 { font-family: var(--czw-font-heading); font-size: clamp(22px, 2.6vw, 30px); color: var(--czw-heading); margin: 0 0 12px; }
 .czw-media p { color: var(--czw-muted); font-size: 15px; }
@@ -1065,8 +1106,8 @@ ul, ol { list-style: none; }
 }
 .czw-page-text { color: var(--czw-muted); font-size: 15px; margin: 0 0 12px; }
 .czw-page-btn-wrap { margin: 8px 0 16px; }
-.czw-btn--secondary { background: var(--czw-accent); border-color: var(--czw-accent); }
-.czw-btn--secondary:hover { background: var(--czw-accent-deep); border-color: var(--czw-accent-deep); }
+.czw-btn--secondary { background: var(--czw-accent); border-color: var(--czw-accent); color: var(--czw-on-accent); }
+.czw-btn--secondary:hover { background: var(--czw-accent-deep); border-color: var(--czw-accent-deep); color: var(--czw-on-accent); }
 .czw-btn--ghost {
     background: transparent;
     color: var(--czw-primary-deep);
@@ -1327,7 +1368,6 @@ html[data-theme="dark"] .czw-docker-app__mark { border-color: hsl(var(--czw-app-
         overflow-y: auto;
         z-index: 90;
     }
-    .main-nav.menu-open .main-nav__menu { display: flex; }
     .main-nav__menu .main-nav__link { width: 100%; justify-content: space-between; padding: 13px 12px; font-size: 15px; }
     .main-nav__dropdown, .main-nav__mega {
         position: static;
@@ -1340,7 +1380,37 @@ html[data-theme="dark"] .czw-docker-app__mark { border-color: hsl(var(--czw-app-
         width: auto;
     }
     .main-nav__hamburger { display: inline-flex; }
-    .main-nav__right .main-nav__login, .main-nav__right .dark-toggle { display: none; }
+    .main-nav__right .main-nav__login { display: none; }
+    /* Native mobile panel: a plain list under the sticky bar, full height,
+       scrollable, dismissed by the hamburger or an outside press. Absolute
+       (not fixed) so the sticky bar's backdrop-filter cannot contain it. */
+    .main-nav__mobile-menu:not([hidden]) {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        position: absolute;
+        top: 100%;
+        left: 0;
+        right: 0;
+        max-height: calc(100dvh - var(--cz-mobile-top, 66px));
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 14px 20px 28px;
+        background: var(--czw-card);
+        border-top: 1px solid var(--czw-line);
+        border-bottom: 1px solid var(--czw-line);
+        box-shadow: var(--czw-shadow-lg);
+        z-index: 80;
+    }
+    .main-nav__mobile-menu a {
+        padding: 11px 12px;
+        border-radius: var(--czw-radius-sm);
+        color: var(--czw-ink);
+        font-size: 15px;
+        font-weight: 500;
+    }
+    .main-nav__mobile-menu a:hover { background: var(--czw-primary-soft); color: var(--czw-primary-deep); }
+    .main-nav__mobile-product { padding-left: 26px !important; font-size: 13.5px !important; color: var(--czw-muted) !important; }
     .hero__inner { grid-template-columns: 1fr; }
     .footer__grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .footer__grid > :first-child { grid-column: 1 / -1; }

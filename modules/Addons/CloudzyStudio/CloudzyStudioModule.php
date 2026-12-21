@@ -23,7 +23,7 @@ use Modules\Addons\CloudzyStudio\Support\Style;
 class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 {
     /** Cache-busting version for the asset route. Keep in step with getVersion(). */
-    public const VERSION = '1.0.1';
+    public const VERSION = '1.4.6';
 
     public function getName(): string
     {
@@ -42,7 +42,7 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function getVersion(): string
     {
-        return '1.0.1';
+        return '1.4.6';
     }
 
     public function getAuthor(): string
@@ -56,6 +56,18 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
     public function changelog(): array
     {
         return [
+            [
+                'version' => '1.4.6',
+                'date' => '2026-12-20',
+                'changes' => [
+                    'Settings reads are memoized per request and invalidated on every write, activation, deactivation and upgrade; the Theme view-model cache is cleared through the same path. Deactivated Studio returns shipped defaults for the homepage, footer and promo, so the theme falls back to PNLCS sections.',
+                    'Legacy Looks migration parks decrypted Looks without duplicating them on retry, preserves existing saved-style names with collision suffixes, and only drops the old tables after the merge succeeds.',
+                    'Media deletion also checks the current session\'s builder drafts; image uploads are raster-only, detected from content, re-encoded (GD or Imagick) and rejected when no safe processor exists.',
+                    'Promo and footer URLs reject protocol-relative hosts, backslashes and control characters; the footer blog link drops query/fragment and trailing slashes before joining /blog.',
+                    'Style preview draft payloads are length-capped and schema-checked before token sanitization; widget URLs use the same hardened policy as the rest of the builder.',
+                    'Theme asset versions come from the theme manifest\'s asset_version (independent of the release version) in Head and the preview shells.',
+                ],
+            ],
             [
                 'version' => '1.0.1',
                 'date' => '2026-12-19',
@@ -87,16 +99,19 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function activate(): array
     {
+        Settings::clearCache();
         return ['success' => true, 'message' => 'Cloudzy Studio activated.'];
     }
 
     public function deactivate(): array
     {
+        Settings::clearCache();
         return ['success' => true, 'message' => 'Cloudzy Studio deactivated. The theme keeps its shipped defaults.'];
     }
 
     public function upgrade(string $fromVersion): array
     {
+        Settings::clearCache();
         return ['success' => true, 'message' => 'Cloudzy Studio upgraded from '.$fromVersion.'.'];
     }
 

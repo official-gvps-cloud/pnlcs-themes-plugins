@@ -1,21 +1,32 @@
-{{--
-    Cloudzy override of PNLCS's partials.seo-meta.
-
-    Identical to the 1.37 core partial except that a per-page social image
-    saved in Cloudzy Studio ($czSeo['image'], delivered by the layout's
-    view model) replaces the shop-wide one. The title and description
-    arrive as sections set by the Cloudzy layout. Re-check this copy when
-    PNLCS updates the core partial.
---}}
+{{-- Only Cloudzy layouts delegate their document title. Core callers print their own. --}}
+@if(isset($czDocumentTitle))
+@php
+    $studioTitle = $__env->hasSection('seo_own') ? '' : trim((string) ($czSeo['title'] ?? ''));
+    // A route/page that defines its own title section owns <title> and OG;
+    // the Studio family override only fills the computed default.
+    $routeTitle = $__env->hasSection('title') ? $czDocumentTitle : '';
+    $seoTitle = $routeTitle !== '' ? $routeTitle : ($studioTitle !== '' ? $studioTitle : $czDocumentTitle);
+@endphp
+<title>{{ $seoTitle }}</title>
+@endif
 @unless($__env->hasSection('seo_own'))
 @php
-    $title ??= trim($__env->yieldContent('title', e(__('client.my_account')))).' - '.company_name();
-    $description ??= trim($__env->yieldContent('meta_description')) ?: null;
+    if (! isset($czDocumentTitle)) {
+        $title ??= trim($__env->yieldContent('title', e(__('client.my_account')))).' - '.company_name();
+        $seoTitle = trim(html_entity_decode((string) $title, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    }
+    $pageDescription = trim($__env->yieldContent('meta_description')) ?: null;
+    $description ??= $pageDescription;
     $type ??= trim($__env->yieldContent('og_type')) ?: 'website';
-    $seoDescription = \App\Support\Seo::description($description ?? null);
-    $seoImage = trim((string) ($czSeo['image'] ?? '')) ?: \App\Support\Seo::image();
+    // A page that owns its meta_description keeps it; the Studio family
+    // override only outranks the view default and feeds every social tag.
+    $studioDescription = trim((string) ($czSeo['description'] ?? ''));
+    $seoDescription = \App\Support\Seo::description(
+        $pageDescription ?? ($studioDescription !== '' ? $studioDescription : $description)
+    );
+    $studioImage = trim((string) ($czSeo['image'] ?? ''));
+    $seoImage = $studioImage !== '' ? url($studioImage) : \App\Support\Seo::image();
     $seoTwitter = \App\Support\Seo::twitter();
-    $seoTitle = trim(html_entity_decode((string) ($title ?? company_name()), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 @endphp
 @if($seoDescription !== '')
 <meta name="description" content="{{ $seoDescription }}">
@@ -32,6 +43,13 @@
 <meta property="og:image" content="{{ $seoImage }}">
 @endif
 <meta name="twitter:card" content="{{ $seoImage !== '' ? 'summary_large_image' : 'summary' }}">
+<meta name="twitter:title" content="{{ $seoTitle }}">
+@if($seoDescription !== '')
+<meta name="twitter:description" content="{{ $seoDescription }}">
+@endif
+@if($seoImage !== '')
+<meta name="twitter:image" content="{{ $seoImage }}">
+@endif
 @if($seoTwitter !== '')
 <meta name="twitter:site" content="{{ $seoTwitter }}">
 @endif

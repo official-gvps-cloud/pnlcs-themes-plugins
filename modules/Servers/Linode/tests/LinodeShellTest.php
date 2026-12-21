@@ -16,7 +16,7 @@ use Modules\Servers\Linode\LinodeShell;
  * Runs inside a PNLCS install:
  *
  *   cd modules/Servers/Linode
- *   ../../../../vendor/bin/phpunit -c phpunit.xml --filter LinodeShellTest
+ *   ../../../vendor/bin/phpunit -c phpunit.xml --filter LinodeShellTest
  *
  * SSH is faked; no real socket, Linode API token or provider call is used.
  */
@@ -90,7 +90,7 @@ class LinodeShellTest extends BaseTestCase
             'module_data' => [
                 'linode_id' => 123,
                 'linode_status' => 'running',
-                'linode_ipv4' => '203.0.113.42',
+                'linode_ipv4' => '172.104.10.42',
                 'linode_label' => 'web01',
             ],
         ]);
@@ -108,7 +108,7 @@ class LinodeShellTest extends BaseTestCase
 
         $result = $shell->exec($this->service, 'whoami', '/root');
 
-        $this->assertSame('203.0.113.42', $shell->capturedHost);
+        $this->assertSame('172.104.10.42', $shell->capturedHost);
         $this->assertSame(10, $shell->capturedTimeout);
 
         $this->assertSame('root', $ssh->lastUser);
@@ -125,6 +125,132 @@ class LinodeShellTest extends BaseTestCase
         $this->assertStringContainsString('/var/www', $result['prompt']);
         $this->assertSame(0, $result['exit_code']);
         $this->assertSame(1, $ssh->disconnectCalls);
+    }
+
+    public function test_first_use_pins_before_login_and_preserves_newer_module_data(): void
+    {
+        $this->service->fresh()->update(['module_data' => $this->service->module_data + ['new_field' => 42]]);
+        $shell = new RecordingShell();
+        $shell->ssh = new FakeSsh();
+        $shell->ssh->loginResult = false;
+
+        $result = $shell->exec($this->service, '');
+
+        $this->assertStringContainsString('Sign-in failed', $result['message']);
+        $data = $this->service->fresh()->module_data;
+        $this->assertSame(42, $data['new_field']);
+        $this->assertSame($shell->ssh->hostKey, $data['linode_ssh_host_key']);
+    }
+
+    public function test_matching_pin_allows_login_and_changed_key_blocks_login_even_with_stale_service(): void
+    {
+        $shell = new RecordingShell();
+        $this->assertTrue($shell->exec($this->service, '')['ok']);
+        $pin = $shell->ssh->hostKey;
+
+        $shell->ssh = new FakeSsh();
+        $this->assertTrue($shell->exec($this->service, '')['ok']);
+        $this->assertSame('root', $shell->ssh->lastUser);
+
+        $shell->ssh = new FakeSsh();
+        $shell->ssh->hostKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEqhslnzco/TdZFFCOFbPbG7wkbpJM4a5hMD1TCmkJkQ';
+        $result = $shell->exec($this->service, 'whoami');
+
+        $this->assertFalse($result['ok']);
+        $this->assertStringContainsString('host key', $result['message']);
+        $this->assertStringNotContainsString($shell->ssh->hostKey, $result['message']);
+        $this->assertNull($shell->ssh->lastUser);
+        $this->assertNull($shell->ssh->lastPassword);
+        $this->assertNull($shell->ssh->lastCommand);
+        $this->assertSame(1, $shell->ssh->disconnectCalls);
+        $this->assertSame($pin, $this->service->fresh()->module_data['linode_ssh_host_key']);
+    }
+
+    public function test_rsa_signature_algorithm_variants_match_the_same_pin(): void
+    {
+        $public = \phpseclib3\Crypt\RSA::createKey(1024)->getPublicKey()->toString('OpenSSH', ['comment' => '']);
+        $parts = preg_split('/\s+/', trim($public));
+        $blob = (string) ($parts[1] ?? '');
+        $this->assertNotSame('', $blob);
+
+        $shell = new RecordingShell();
+        $shell->ssh = new FakeSsh();
+        $shell->ssh->hostKey = 'rsa-sha2-256 '.$blob;
+        $this->assertTrue($shell->exec($this->service, '')['ok']);
+        $this->assertSame('ssh-rsa '.$blob, $this->service->fresh()->module_data['linode_ssh_host_key']);
+
+        // The same RSA key offered under either signature algorithm matches.
+        foreach (['ssh-rsa', 'rsa-sha2-512'] as $algorithm) {
+            $shell->ssh = new FakeSsh();
+            $shell->ssh->hostKey = $algorithm.' '.$blob;
+            $this->assertTrue($shell->exec($this->service, '')['ok'], $algorithm);
+        }
+    }
+
+    public function test_a_pin_written_with_a_signature_algorithm_name_still_matches(): void
+    {
+        $public = \phpseclib3\Crypt\RSA::createKey(1024)->getPublicKey()->toString('OpenSSH', ['comment' => '']);
+        $blob = (string) (preg_split('/\s+/', trim($public))[1] ?? '');
+
+        $data = $this->service->module_data;
+        $data['linode_ssh_host_key'] = 'rsa-sha2-512 '.$blob;
+        $this->service->update(['module_data' => $data]);
+
+        $shell = new RecordingShell();
+        $shell->ssh = new FakeSsh();
+        $shell->ssh->hostKey = 'ssh-rsa '.$blob;
+
+        $this->assertTrue($shell->exec($this->service, '')['ok']);
+        $this->assertSame('root', $shell->ssh->lastUser);
+    }
+
+    public function test_missing_or_malformed_key_never_pins_or_logs_in(): void
+    {
+        foreach ([false, '', 'invalid', 'ssh-ed25519 !!!', 'ssh-ed25519 YWJj'] as $key) {
+            $shell = new RecordingShell();
+            $shell->ssh = new FakeSsh();
+            $shell->ssh->hostKey = $key;
+
+            $this->assertFalse($shell->exec($this->service, 'whoami')['ok']);
+            $this->assertNull($shell->ssh->lastUser);
+            $this->assertSame(1, $shell->ssh->disconnectCalls);
+            $this->assertArrayNotHasKey('linode_ssh_host_key', $this->service->fresh()->module_data);
+        }
+    }
+
+    public function test_only_public_linode_ipv4_addresses_can_open_ssh(): void
+    {
+        $shell = new RecordingShell();
+        foreach ([
+            'localhost', '::1', '0.0.0.0', '0.1.2.3', '127.0.0.1', '10.0.0.1', '172.16.0.1',
+            '192.168.1.1', '169.254.169.254', '100.64.0.1', '100.127.255.255', '192.88.99.1',
+            '198.18.0.1', '203.0.113.42', '224.0.0.1', '239.255.255.255', '240.0.0.1', '255.255.255.255',
+        ] as $address) {
+            $this->service->module_data = array_merge($this->service->module_data, [
+                'linode_ipv4' => $address,
+                'pve_ipv4' => '172.104.10.42',
+            ]);
+            $this->assertFalse($shell->exec($this->service, '')['ok'], $address);
+            $this->assertSame(0, $shell->openSshCalls, $address);
+        }
+    }
+
+    public function test_primary_ip_fallback_requires_a_public_ipv4_address(): void
+    {
+        $data = $this->service->module_data;
+        unset($data['linode_ipv4']);
+        $shell = new RecordingShell();
+
+        $data['pve_ipv4'] = '10.0.0.1';
+        $this->service->update(['module_data' => $data]);
+        $this->assertFalse($shell->exec($this->service, '')['ok']);
+        $this->assertSame(0, $shell->openSshCalls);
+
+        $data['pve_ipv4'] = '172.104.10.42';
+        $this->service->update(['module_data' => $data]);
+        $this->assertTrue($shell->exec($this->service, '')['ok']);
+        $this->assertSame('172.104.10.42', $shell->capturedHost);
+        $this->assertSame('root', $shell->ssh->lastUser);
     }
 
     public function test_cwd_is_quoted_into_the_wrapper_and_persisted_from_the_marker(): void
@@ -201,7 +327,7 @@ class LinodeShellTest extends BaseTestCase
         $this->assertFalse($result['ok']);
         $this->assertStringContainsString('timed out', strtolower($result['message']));
         $this->assertStringNotContainsString('secret-pass', $result['message']);
-        $this->assertStringNotContainsString('203.0.113.42', $result['message']);
+        $this->assertStringNotContainsString('172.104.10.42', $result['message']);
         $this->assertStringNotContainsString('after 10 seconds', $result['message']);
     }
 
@@ -350,6 +476,23 @@ class LinodeShellTest extends BaseTestCase
         $this->assertNull($stub->lastCall);
     }
 
+    public function test_non_linode_product_or_server_is_forbidden_before_shell_execution(): void
+    {
+        $this->actingAsOwner();
+        $stub = new StubShell();
+        $this->app->instance(LinodeShell::class, $stub);
+        $url = route('client.services.vps.shell', $this->service);
+
+        $this->product->update(['server_type' => 'proxmox']);
+        $this->postJson($url, ['command' => 'whoami'])->assertForbidden();
+        $this->assertNull($stub->lastCall);
+
+        $this->product->update(['server_type' => 'linode']);
+        $this->server->update(['type' => 'proxmox']);
+        $this->postJson($url, ['command' => 'whoami'])->assertForbidden();
+        $this->assertNull($stub->lastCall);
+    }
+
     public function test_non_active_service_returns_409_and_does_not_run_shell(): void
     {
         $this->actingAsOwner();
@@ -410,6 +553,13 @@ class LinodeShellTest extends BaseTestCase
 
 class FakeSsh
 {
+    public string|false $hostKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICQxSgN9O+OCI4aWYgijx4KT4MGKDyY+WAa+/z/WGAAq';
+
+    public function getServerPublicHostKey(): string|false
+    {
+        return $this->hostKey;
+    }
+
     public bool $loginResult = true;
 
     public bool $execReturnsFalse = false;

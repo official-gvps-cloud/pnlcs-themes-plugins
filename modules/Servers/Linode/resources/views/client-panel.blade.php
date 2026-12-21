@@ -38,9 +38,10 @@
     $bandwidth = is_array($bandwidth ?? null) ? $bandwidth : null;
 
     // Tabs are whole pages of their own: the service page reloads with
-    // ?vps_section=<key> and only that tab is drawn. Modules cannot add
-    // client routes, so this is how a module offers sub-pages. The old
-    // section names stay as aliases so existing links keep working.
+    // ?vps_section=<key> and only that tab is drawn. The web console posts to
+    // its own module route; the other sections stay query-string pages so
+    // they need no route each. The old section names stay as aliases so
+    // existing links keep working.
     $tabs = [
         'overview' => 'Overview',
         'console' => 'Web console',

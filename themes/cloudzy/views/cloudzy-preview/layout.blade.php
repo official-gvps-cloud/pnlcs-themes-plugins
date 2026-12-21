@@ -44,7 +44,20 @@
     } catch (\Throwable) {
         $czAssets = null;
     }
-    $czAssetVersion = '1.3.0';
+    // Cache busting comes from the theme manifest, so a preview still renders
+    // when the installed Cloudzy Studio predates its asset-version helper.
+    $czManifest = json_decode((string) @file_get_contents(base_path('themes/cloudzy/theme.json')), true);
+    $czAssetVersion = is_array($czManifest) && is_string($czManifest['asset_version'] ?? null)
+        ? $czManifest['asset_version']
+        : '1.3.4';
+
+    // The full ClientAreaHeadOutput also injects Studio's saved style and
+    // decoration script. Only bring in the active SSL addon's nav rules.
+    $czSslHead = '';
+    if (empty($czPreviewAuth) && class_exists(\Modules\Addons\SslNavVisibility\Support\SslNav::class)
+        && app(\App\Services\AddonManager::class)->isActive('ssl_nav_visibility')) {
+        $czSslHead = \Modules\Addons\SslNavVisibility\Support\SslNav::headHtml();
+    }
 
     // The shared topbar would otherwise derive its crumb from the admin
     // preview route name ("Cloudzy Admin Style Preview"). Give it a clean
@@ -75,6 +88,7 @@
     <link rel="icon" href="{{ $czBrand['logo_url'] }}">
     @endif
     <style id="cloudzy-vars">{!! $czVarsCss !!}</style>
+    {!! $czSslHead !!}
     @if($czAssets)
     <link rel="stylesheet" href="{{ $czAssets }}/css/theme.css?v={{ $czAssetVersion }}">
     @if($czPreviewAuth)
@@ -101,6 +115,33 @@
         var root = document.documentElement;
 
         if (data.type === 'cloudzy-style' && data.tokens && data.tokens.light && data.tokens.dark) {
+            // Only Studio's known keys can reach either CSS block or the nav island.
+            var keys = @json(\Modules\Addons\CloudzyStudio\Support\Style::allTokenKeys());
+            var colors = @json(\Modules\Addons\CloudzyStudio\Support\Style::COLOR_KEYS);
+            function clean(tokens) {
+                var safe = Object.create(null);
+                keys.forEach(function (key) {
+                    var value = tokens[key];
+                    if (typeof value !== 'string' || value.length > 200) { return; }
+                    value = value.trim();
+                    if (!value || /[;{}<>\\!\x00-\x1f]|\/\*|\*\/|(?:url|expression)\s*\(/i.test(value)) { return; }
+                    // CSS parsers can auto-close incomplete input at EOF.
+                    var rest = value.replace(/'[^']*'|"[^"]*"/g, '');
+                    while (/\([^()]*\)/.test(rest)) { rest = rest.replace(/\([^()]*\)/g, ''); }
+                    if (/['"()[\]]/.test(rest)) { return; }
+                    var property = colors.includes(key) ? 'color'
+                        : key.endsWith('font_family') ? 'font-family'
+                        : key.startsWith('font_weight_') ? 'font-weight'
+                        : key.startsWith('font_size_') ? 'font-size'
+                        : key === 'line_height_base' ? 'line-height'
+                        : key.startsWith('shadow_') ? 'box-shadow'
+                        : key.startsWith('radius_') ? 'border-radius' : 'width';
+                    if (CSS.supports(property, value)) { safe[key] = value; }
+                });
+                return safe;
+            }
+            var light = clean(data.tokens.light);
+            var dark = clean(data.tokens.dark);
             var style = document.getElementById('cloudzy-preview-vars');
             if (!style) {
                 style = document.createElement('style');
@@ -136,8 +177,8 @@
                 };
                 return Object.keys(map).map(function (k) { return k + ':' + map[k] + ';'; }).join('');
             };
-            style.textContent = ':root{' + build(data.tokens.light) + navIsland(data.tokens.dark) + '}'
-                + 'html[data-theme="dark"]{' + build(data.tokens.dark) + '}';
+            style.textContent = ':root{' + build(light) + navIsland(dark) + '}'
+                + 'html[data-theme="dark"]{' + build(dark) + '}';
             if (data.theme === 'dark' || data.theme === 'light') {
                 root.setAttribute('data-theme', data.theme);
             }

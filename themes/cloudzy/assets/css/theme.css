@@ -423,8 +423,18 @@ html[data-cz-side="right"] .cz-sidebar {
    it over the content without shifting the page grid. */
 html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar { padding-inline: 10px; }
 html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__brand { justify-content: center; padding-inline: 0; }
-html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__brand-text,
-html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-nav__label,
+/* Keep icon-only links and summaries named, including the permanent dual rail. */
+@media (min-width: 1024px) {
+    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar:not(:hover, :focus-within) :is(.cz-sidebar__brand-text, .cz-nav__label),
+    html[data-cz-mode="dual"] .cz-sidebar :is(.cz-sidebar__brand-text, .cz-nav__label) {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+}
 html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-nav__chev,
 html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-nav__sub,
 html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__user-name,
@@ -445,10 +455,6 @@ html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__actions { j
         width: var(--cz-sidebar-w);
         box-shadow: var(--cz-shadow-lg);
     }
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-sidebar__brand-text,
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:focus-within .cz-sidebar__brand-text,
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-nav__label,
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:focus-within .cz-nav__label,
     html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-nav__chev,
     html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-sidebar__user-name,
     html[data-cz-rail="on"][data-cz-rail-state="collapsed"]:not([data-cz-mode="dual"]) .cz-sidebar:hover .cz-sidebar__actions select,
@@ -1203,8 +1209,8 @@ body.cz-client {
 .cz-client .btn-outline:hover, .cz-client .btn-secondary:hover { border-color: var(--cz-primary); color: var(--cz-primary-deep); background: var(--cz-card); }
 .cz-client .btn-danger { background: var(--cz-danger); border-color: var(--cz-danger); }
 .cz-client .btn-danger:hover { filter: brightness(.92); background: var(--cz-danger); }
-.cz-client .btn-accent { background: var(--cz-accent); border-color: var(--cz-accent); color: #fff; }
-.cz-client .btn-accent:hover { background: var(--cz-accent-deep); border-color: var(--cz-accent-deep); }
+.cz-client .btn-accent { background: var(--cz-accent); border-color: var(--cz-accent); color: #111827; }
+.cz-client .btn-accent:hover { background: var(--cz-accent-deep); border-color: var(--cz-accent-deep); color: #111827; }
 
 .cz-client .form-control, .cz-client input.form-control, .cz-client select.form-control, .cz-client textarea.form-control,
 .cz-client .pn-input {
@@ -1687,8 +1693,6 @@ html[data-theme="dark"][data-cz-auth="1"] body .alert {
     html[data-cz-drawer="open"] .cz-overlay { display: block; }
     html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar { width: min(86vw, 300px); padding-inline: 14px; }
     html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__brand { justify-content: flex-start; padding-inline: 8px 12px; }
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__brand-text,
-    html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-nav__label,
     html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-nav__chev,
     html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-nav__sub,
     html[data-cz-rail="on"][data-cz-rail-state="collapsed"] .cz-sidebar__user-name,

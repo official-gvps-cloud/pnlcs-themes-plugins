@@ -69,6 +69,9 @@
                     <a href="{{ route('client.account.profile') }}">{{ __('client.nav.edit_profile') }}</a>
                     <a href="{{ route('client.account.password') }}">{{ __('client.nav.change_password') }}</a>
                     <a href="{{ route('client.account.contacts') }}">{{ __('client.nav.contacts') }}</a>
+                    @if(\App\Support\ClientPermissions::ownsActiveAccount(auth()->user()))
+                    <a href="{{ route('client.account.users') }}">{{ __('client.nav.account_users') }}</a>
+                    @endif
                     <a href="{{ route('client.account.security') }}">{{ __('client.nav.security') }}</a>
                     <a href="{{ route('client.affiliates.index') }}">{{ __('client.nav.affiliates') }}</a>
                 </div>
@@ -103,7 +106,7 @@
             <a href="{{ route('client.login') }}" class="cz-navbar__auth">{{ __('common.actions.login') }}</a>
             <a href="{{ route('client.register') }}" class="cz-navbar__auth cz-navbar__auth--primary">{{ __('client.nav.get_started') }}</a>
             @endauth
-            <button type="button" class="cz-navbar__burger" data-cz-navdrawer aria-expanded="false" aria-controls="cz-navbar-links" aria-label="Menu">
+            <button type="button" class="cz-navbar__burger" data-cz-navdrawer aria-expanded="false" aria-controls="cz-navbar-links" aria-label="{{ __('Menu') }}">
                 <i class="ri-menu-line" aria-hidden="true"></i>
             </button>
         </div>
