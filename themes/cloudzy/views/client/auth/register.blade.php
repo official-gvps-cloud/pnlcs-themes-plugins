@@ -92,10 +92,47 @@
             <label for="tos">
                 <input type="checkbox" id="tos" name="tos" value="1" {{ old('tos') ? 'checked' : '' }} required>
                 @php
-                    $legalLink = function (string $url, string $label) {
+                    $safeLegalHttpUrl = static function (string $url): bool {
+                        if (preg_match('~^https?://~i', $url) !== 1) { return false; }
+                        try { $parts = parse_url($url); } catch (\Throwable) { return false; }
+                        if (! is_array($parts) || empty($parts['host']) || ! is_string($parts['host'])) { return false; }
+                        $host = $parts['host'];
+                        if (str_contains($host, '\\') || preg_match('~[\s\p{Cc}/]~u', $host) !== 0) { return false; }
+                        if (str_starts_with($host, '[') && str_ends_with($host, ']')) {
+                            return filter_var(substr($host, 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+                        }
+                        if (function_exists('idn_to_ascii')) {
+                            try {
+                                $ascii = idn_to_ascii(
+                                    $host,
+                                    defined('IDNA_DEFAULT') ? IDNA_DEFAULT : 0,
+                                    defined('INTL_IDNA_VARIANT_UTS46') ? INTL_IDNA_VARIANT_UTS46 : 1
+                                );
+                            } catch (\Throwable) {
+                                $ascii = false;
+                            }
+                            if (! is_string($ascii) || $ascii === '') { return false; }
+
+                            return filter_var($ascii, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
+                        }
+                        if (str_ends_with($host, '.')) { $host = substr($host, 0, -1); }
+                        if ($host === '' || strlen($host) > 253) { return false; }
+                        foreach (explode('.', $host) as $label) {
+                            if ($label === '' || strlen($label) > 63
+                                || preg_match('/^[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?$/u', $label) !== 1) {
+                                return false;
+                            }
+                        }
+
+                        return true;
+                    };
+                    $legalLink = static function (string $url, string $label) use ($safeLegalHttpUrl) {
                         $url = trim($url);
 
-                        return $url === ''
+                        // Only http(s) destinations become links; a non-web
+                        // scheme stored in TOSUrl/PrivacyUrl (javascript:, data:)
+                        // renders as the plain label instead.
+                        return $url === '' || ! $safeLegalHttpUrl($url)
                             ? e($label)
                             : '<a href="'.e($url).'" target="_blank" rel="noopener">'.e($label).'</a>';
                     };

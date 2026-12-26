@@ -2,7 +2,7 @@
 
 A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. Sidebar or topbar navigation, an optional dual context column, one design-token system, and light/dark schemes — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.0.2 · Requires PNLCS `>=1.37 <2`.
+Version 1.0.3 · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
@@ -36,7 +36,7 @@ While Cloudzy and Cloudzy Studio are both active, Studio fully replaces Setup �
 
 ## Website form widgets
 
-- **Contact form** posts to PNLCS's named `client.contact.submit` route. It submits the name, email, visible department, subject and message as a CSRF-protected POST; PNLCS applies its validation, honeypot and configured contact reCAPTCHA checks, then returns validation or success feedback.
+- **Contact form** posts to PNLCS's named `client.contact.submit` route. It submits the name, email, visible department, subject and message as a CSRF-protected POST; PNLCS applies its validation, honeypot, configured contact reCAPTCHA checks and (PNLCS 1.40+) the contact-form minimum-time guard, then returns validation or success feedback. The widget includes `client.partials.form-spam-guard` when PNLCS ships it, so the encrypted `form_opened` stamp accompanies every submission; on 1.37–1.39 it renders the plain `website_url` honeypot instead.
 - **Newsletter** is disabled until the host explicitly configures `services.cloudzy_newsletter_endpoint`. It accepts a same-origin path/URL or an HTTPS URL, then posts `email` and the required `consent=1` checkbox directly to that endpoint. An absent or rejected endpoint displays a setup notice instead of pretending to subscribe. Configure the key through the host's Laravel configuration; this theme does not create or assume a subscriber backend.
 
 ## Client layouts
@@ -60,6 +60,8 @@ Settings are global rather than per-page. Dual mode intentionally adds a second 
 theme.json                     manifest + the 56 default tokens (Clearwater, light)
 assets/css/theme.css           client-area stylesheet (aliases → shell → skin → dark)
 assets/css/website.css         public homepage skin (incl. freeform page)
+assets/css/fonts.css           self-hosted Inter @font-face rules
+assets/fonts/inter/            Inter variable font subsets (SIL OFL 1.1)
 assets/js/theme.js             rail, drawer, dropdowns, dark toggle, submit guard
 assets/js/hero-globe.js        public homepage hero Three.js globe
 views/welcome.blade.php        homepage override (Studio page or PNLCS sections)
@@ -72,7 +74,7 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 
 ## Compatibility
 
-- PNLCS 1.37.x, PHP 8.4-class code (also parses on 8.3 for local linting).
+- PNLCS 1.37–1.40.x, including 1.40.0 compatibility, PHP 8.4-class code (also parses on 8.3 for local linting).
 - **SSL Nav Visibility**: supported out of the box — the sidebar and topbar navigation classes are part of the contract, and the addon ships selectors for both.
 - `pnlcs_sidebar` style localStorage keys from other themes are not read.
 
@@ -83,6 +85,12 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 - **Dark mode looks off** — with the Studio active, dark tokens come from the Style Builder's dark scheme; without it, the theme ships a fallback dark palette.
 
 ## Changelog
+
+### 1.0.3 - 2026-12-26
+
+- PNLCS 1.40.0 compatibility: the contact-form widget includes `client.partials.form-spam-guard` (encrypted `form_opened` stamp and core honeypot) so messages are not dropped when the contact-form minimum time is enabled; 1.37–1.39 keep the `website_url` honeypot fallback.
+- The hosting-plans widget shows a "from" starting price for 1.40.0 products priced by their configurable options instead of `$0.00`.
+- Security: the registration page's Terms of Service / Privacy Policy links only render `http(s)` URLs; any other stored scheme renders as plain text. The theme no longer loads Alpine.js itself (its views use no Alpine directives; client pages still receive it through PNLCS's own Vite bundle), Remixicon and Three.js carry pinned versions with Subresource Integrity hashes, and the Inter font is self-hosted in `assets/fonts/inter/`.
 
 ### 1.0.2 - 2026-12-21
 

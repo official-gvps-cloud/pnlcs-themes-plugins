@@ -94,7 +94,7 @@
     @if($czPreviewAuth)
     <link rel="stylesheet" href="{{ $czAssets }}/css/auth.css?v={{ $czAssetVersion }}">
     @else
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css" integrity="sha384-3IfPN7bUY9t2yZyfTCGYPxkgBPMK8qRk4VZqiW2ViOlKVGxkPJf22+zllRYbDrVj" crossorigin="anonymous">
     @endif
     <script src="{{ $czAssets }}/js/theme.js?v={{ $czAssetVersion }}" defer></script>
     @endif

@@ -39,7 +39,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ $czEdit ? 'Website preview' : 'Saved revision preview' }}</title>
     <style id="cloudzy-vars">{!! $czVarsCss !!}</style>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css" integrity="sha384-3IfPN7bUY9t2yZyfTCGYPxkgBPMK8qRk4VZqiW2ViOlKVGxkPJf22+zllRYbDrVj" crossorigin="anonymous">
     @if($czAssets)
     <link rel="stylesheet" href="{{ $czAssets }}/css/website.css?v={{ $czAssetVersion }}">
     @if($czEdit)

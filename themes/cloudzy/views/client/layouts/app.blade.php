@@ -64,10 +64,10 @@
         'czDocumentTitle' => html_entity_decode($__env->yieldContent('title', e(__('client.my_account'))), ENT_QUOTES | ENT_HTML5, 'UTF-8').' - '.$czBranding['name'],
     ])
     @vite(["resources/css/app.css", "resources/js/app.js"])
-    <link href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css" rel="stylesheet">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css" rel="stylesheet" integrity="sha384-3IfPN7bUY9t2yZyfTCGYPxkgBPMK8qRk4VZqiW2ViOlKVGxkPJf22+zllRYbDrVj" crossorigin="anonymous">
+    @if(!empty($activeThemeAssets))
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/fonts.css?v={{ $czAssetVersion }}">
+    @endif
     @if(!empty($customFavicon))
     <link rel="icon" href="{{ $customFavicon }}" type="image/png">
     @endif

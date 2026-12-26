@@ -34,11 +34,11 @@ Five drop-in packages for the PNLCS back office, front end and checkout flow: on
 
 | Package | Source | Installs to | Version |
 |---|---|:---:|---|
-| **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.0.2 |
-| **SSL Nav Visibility addon** | `modules/Addons/SslNavVisibility/` | `modules/Addons/SslNavVisibility` | 1.0.1 |
-| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.0.2 |
-| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.0.2 |
-| **Checkout Credit addon** | `modules/Addons/CheckoutCredit/` | `modules/Addons/CheckoutCredit` | 1.0.1 |
+| **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.0.3 |
+| **SSL Nav Visibility addon** | `modules/Addons/SslNavVisibility/` | `modules/Addons/SslNavVisibility` | 1.0.2 |
+| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.0.3 |
+| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.0.3 |
+| **Checkout Credit addon** | `modules/Addons/CheckoutCredit/` | `modules/Addons/CheckoutCredit` | 1.0.2 |
 | **Packaged installs** | `dist/*.zip` | - | per release |
 
 ## Requirements
@@ -47,7 +47,7 @@ Five drop-in packages for the PNLCS back office, front end and checkout flow: on
 |---|---|
 | PNLCS **1.36 - 1.x** | Linode server module |
 | PNLCS **1.37 - 1.x** | Cloudzy theme and Cloudzy Studio |
-| PNLCS **1.38.0** (tested with MariaDB) | Checkout Credit addon |
+| PNLCS **1.40.0** (tested with MariaDB, still compatible with **1.38.0**) | Checkout Credit addon |
 | **PHP 8.4**, the version PNLCS runs | everything |
 | A **Linode account** and a Personal Access Token | Linode module |
 
@@ -60,7 +60,7 @@ Checkout Credit has no theme dependency, schema changes, cron task or core edits
 ### Linode server module
 
 ```text
-dist/linode-server-module-v1.0.2.zip  ->  modules/Servers/
+dist/linode-server-module-v1.0.3.zip  ->  modules/Servers/
 ```
 
 1. Extract the ZIP into `modules/Servers/` under the PNLCS root.
@@ -73,7 +73,7 @@ Full guide: [`modules/Servers/Linode/README.md`](modules/Servers/Linode/README.m
 ### SSL Nav Visibility addon
 
 ```text
-dist/ssl-nav-visibility-addon-1.0.1.zip  ->  modules/Addons/
+dist/ssl-nav-visibility-addon-1.0.2.zip  ->  modules/Addons/
 ```
 
 The archive already contains the top-level `SslNavVisibility/` folder. Activate **SSL Nav Visibility** under Extensions (or **Setup → Modules → Addons**).
@@ -83,7 +83,7 @@ Details: [`modules/Addons/SslNavVisibility/README.md`](modules/Addons/SslNavVisi
 ### Cloudzy theme
 
 ```text
-dist/cloudzy-theme-v1.0.2.zip  ->  themes/
+dist/cloudzy-theme-v1.0.3.zip  ->  themes/
 ```
 
 The archive contains the top-level `cloudzy/` folder. **Replacing an older Cloudzy build: delete the old `themes/cloudzy` folder first** (after a backup) — the rebuild removes many files, and stale leftovers break nothing but bloat. Then extract, or upload the ZIP on **Setup → Appearance → Themes**, and activate **Cloudzy**. The theme works on its own with its shipped Clearwater palette.
@@ -95,7 +95,7 @@ Full guide: [`themes/cloudzy/README.md`](themes/cloudzy/README.md)
 ### Cloudzy Studio addon
 
 ```text
-dist/cloudzy-studio-v1.0.2.zip  ->  modules/Addons/
+dist/cloudzy-studio-v1.0.3.zip  ->  modules/Addons/
 ```
 
 The archive contains the top-level `CloudzyStudio/` folder. If an earlier Cloudzy Studio build was installed, extract the new folder and run `php artisan migrate --force` once as the web user before activation; this flattens the old tables and carries saved Looks and brand over. Activate **Cloudzy Studio** under Extensions; it adds the Style Builder, live drag-and-drop Website builder, Brand/white-label, Theme manager and style library at `/admin/cloudzy`. While Cloudzy is the active theme, Studio fully owns Setup → Appearance: the core Appearance routes and admin links are redirected into Studio; switching themes or deactivating Studio restores the core editor.
@@ -105,7 +105,7 @@ Full guide: [`modules/Addons/CloudzyStudio/README.md`](modules/Addons/CloudzyStu
 ### Checkout Credit addon
 
 ```text
-dist/checkout-credit-addon-1.0.1.zip  ->  modules/Addons/
+dist/checkout-credit-addon-1.0.2.zip  ->  modules/Addons/
 ```
 
 The archive contains the top-level `CheckoutCredit/` folder. Extract it into `modules/Addons/` so `CheckoutCredit/CheckoutCreditModule.php` exists, then activate **Checkout Credit** under Extensions. Restart long-running workers and check the addon's status page; deactivation also requires restarting workers. Keep the folder across PNLCS updates and retest a credit checkout in staging after upgrades.
@@ -176,15 +176,15 @@ Full guide: [`modules/Addons/CheckoutCredit/README.md`](modules/Addons/CheckoutC
 
 Each release gets a NEW versioned archive - existing ones are never overwritten. ZIP entries use forward slashes. The Cloudzy packaging scripts exclude local state and dependencies (`.mimosa`, `.git`, `node_modules` and `.phpunit.cache`); the Linode build excludes `.mimosa`.
 
-| Package | Version | Baseline archive in `dist/` | Upcoming release archive | Built by |
+| Package | Version | Current archive in `dist/` | Previous archive in `dist/` | Built by |
 |---|---|---|---|---|
-| Linode module | 1.0.2 | `dist/linode-server-module-v1.0.1.zip` | `dist/linode-server-module-v1.0.2.zip` | `tools/package-linode.sh` / `.ps1`, `Linode/` prefix; test flow per [`modules/Servers/Linode/test-suite.md`](modules/Servers/Linode/test-suite.md) |
-| SSL Nav Visibility | 1.0.1 | `dist/ssl-nav-visibility-addon-1.0.0.zip` | `dist/ssl-nav-visibility-addon-1.0.1.zip` | `tools/package-addon.sh` / `.ps1`, `SslNavVisibility/` folder |
-| Cloudzy theme | 1.0.2 | `dist/cloudzy-theme-v1.0.1.zip` | `dist/cloudzy-theme-v1.0.2.zip` | `tools/package-cloudzy.sh` / `.ps1`, `cloudzy/` folder |
-| Cloudzy Studio | 1.0.2 | `dist/cloudzy-studio-v1.0.1.zip` | `dist/cloudzy-studio-v1.0.2.zip` | `tools/package-cloudzy.sh` / `.ps1`, `CloudzyStudio/` folder |
-| Checkout Credit | 1.0.1 | `dist/checkout-credit-addon-1.0.0.zip` | `dist/checkout-credit-addon-1.0.1.zip` | `tools/package-addon.sh` / `.ps1`, `CheckoutCredit/` folder |
+| Linode module | 1.0.3 | `dist/linode-server-module-v1.0.3.zip` | `dist/linode-server-module-v1.0.2.zip` | `tools/package-linode.sh` / `.ps1`, `Linode/` prefix; test flow per [`modules/Servers/Linode/test-suite.md`](modules/Servers/Linode/test-suite.md) |
+| SSL Nav Visibility | 1.0.2 | `dist/ssl-nav-visibility-addon-1.0.2.zip` | `dist/ssl-nav-visibility-addon-1.0.1.zip` | `tools/package-addon.sh` / `.ps1`, `SslNavVisibility/` folder |
+| Cloudzy theme | 1.0.3 | `dist/cloudzy-theme-v1.0.3.zip` | `dist/cloudzy-theme-v1.0.2.zip` | `tools/package-cloudzy.sh` / `.ps1`, `cloudzy/` folder |
+| Cloudzy Studio | 1.0.3 | `dist/cloudzy-studio-v1.0.3.zip` | `dist/cloudzy-studio-v1.0.2.zip` | `tools/package-cloudzy.sh` / `.ps1`, `CloudzyStudio/` folder |
+| Checkout Credit | 1.0.2 | `dist/checkout-credit-addon-1.0.2.zip` | `dist/checkout-credit-addon-1.0.1.zip` | `tools/package-addon.sh` / `.ps1`, `CheckoutCredit/` folder |
 
-The archives checked into `dist/` are the release baselines and remain immutable; every release is a NEW filename, never an overwrite. The upcoming release archives above are built with the packaging scripts in `tools/`. The scripts derive versions from `themes/cloudzy/theme.json` (Cloudzy theme, currently `1.0.2` with `asset_version` `1.3.5`), `CloudzyStudioModule::getVersion()`, `modules/Servers/Linode/pnlcs.json` and `<Addon>Module::getVersion()` (all overridable). Cloudzy and Linode archives carry `-v<version>`; the addon archives use `<base>-<version>` without the `v`, matching their existing checked-in names. Never overwrite an existing archive: bump the package version and build a new filename.
+Older archives stay in `dist/` and remain immutable; every release is a NEW filename, never an overwrite. The current release archives above are built with the packaging scripts in `tools/`. The scripts derive versions from `themes/cloudzy/theme.json` (Cloudzy theme, currently `1.0.3` with `asset_version` `1.3.5`), `CloudzyStudioModule::getVersion()`, `modules/Servers/Linode/pnlcs.json` and `<Addon>Module::getVersion()` (all overridable). Cloudzy and Linode archives carry `-v<version>`; the addon archives use `<base>-<version>` without the `v`, matching their existing checked-in names. Never overwrite an existing archive: bump the package version and build a new filename.
 
 ## Verification and tests
 

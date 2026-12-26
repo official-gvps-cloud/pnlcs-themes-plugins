@@ -402,6 +402,21 @@
                     }
                     $czCycle = (string) (array_key_first($czCycles) ?? '');
                     $czPrice = $czCycle !== '' ? ($czCycles[$czCycle] ?? null) : null;
+                    $czPriceByOptions = false;
+                    try {
+                        $czPriceByOptions = method_exists($product, 'pricedByOptions') && $product->pricedByOptions();
+                    } catch (\Throwable) {
+                        $czPriceByOptions = false;
+                    }
+                    // PNLCS 1.40 priced-by-options products list their own
+                    // price as 0; show the cheapest option combination instead.
+                    if ($czPriceByOptions && $czCycle !== '' && method_exists($product, 'startingPriceFor')) {
+                        try {
+                            $czPrice = $product->startingPriceFor($czCycle, $currency?->id ?? null);
+                        } catch (\Throwable) {
+                            $czPrice = null;
+                        }
+                    }
                     $czConfig = is_array($product->config_options ?? null)
                         ? $product->config_options
                         : (json_decode((string) ($product->config_options ?? ''), true) ?: []);
@@ -441,7 +456,12 @@
                     @endif
                     <div class="czw-page-plan__price">
                         @if($czPrice !== null)
-                            {{ function_exists('display_money_fmt') ? display_money_fmt($czPrice) : number_format((float) $czPrice, 2) }}
+                            @php $czPriceText = function_exists('display_money_fmt') ? display_money_fmt($czPrice) : number_format((float) $czPrice, 2); @endphp
+                            @if($czPriceByOptions)
+                                {{ __('client.cart.price_from', ['price' => $czPriceText]) }}
+                            @else
+                                {{ $czPriceText }}
+                            @endif
                             <small>/{{ $czCycle === 'monthly' ? 'mo' : $czCycle }}</small>
                         @else
                             {{ __('client.store.contact_us') }}
@@ -617,10 +637,15 @@
             <input id="{{ $formId }}-subject" type="text" name="subject" value="{{ old('subject') }}" maxlength="200" required>
             <label for="{{ $formId }}-message">Message</label>
             <textarea id="{{ $formId }}-message" name="message" rows="5" maxlength="5000" required>{{ old('message') }}</textarea>
-            <div class="czw-form-honeypot" aria-hidden="true">
-                <label for="{{ $formId }}-website">Leave this field empty</label>
-                <input id="{{ $formId }}-website" type="text" name="website_url" tabindex="-1" autocomplete="off">
-            </div>
+            @includeIf('client.partials.form-spam-guard')
+            @if(! $__env->exists('client.partials.form-spam-guard'))
+                {{-- PNLCS 1.37–1.39 has no FormSpamGuard partial; keep the
+                     honeypot those releases check. --}}
+                <div class="czw-form-honeypot" aria-hidden="true">
+                    <label for="{{ $formId }}-website">Leave this field empty</label>
+                    <input id="{{ $formId }}-website" type="text" name="website_url" tabindex="-1" autocomplete="off">
+                </div>
+            @endif
             @unless($czEdit)
                 @include('client.partials.recaptcha', ['form' => 'contact'])
             @endunless

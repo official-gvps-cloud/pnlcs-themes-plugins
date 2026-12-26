@@ -37,10 +37,10 @@
         'czDocumentTitle' => $brandName.' — '.__('client.welcome.meta_title_suffix'),
         'description' => __('client.welcome.meta_description', ['brand' => $brandName]),
     ])
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css" rel="stylesheet">
+    @if(!empty($activeThemeAssets))
+    <link rel="stylesheet" href="{{ $activeThemeAssets }}/css/fonts.css?v={{ $czAssetVersion }}">
+    @endif
+    <link href="https://cdn.jsdelivr.net/npm/remixicon@4.1.0/fonts/remixicon.css" rel="stylesheet" integrity="sha384-3IfPN7bUY9t2yZyfTCGYPxkgBPMK8qRk4VZqiW2ViOlKVGxkPJf22+zllRYbDrVj" crossorigin="anonymous">
     @if(!empty($customFavicon))
     <link rel="icon" href="{{ $customFavicon }}" type="image/png">
     @endif
@@ -82,12 +82,9 @@
         'content' => $sectionContent['footer'] ?? collect(),
     ])
 
-    <script defer src="https://cdn.jsdelivr.net/npm/@alpinejs/collapse@3.x.x/dist/cdn.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
-
     @if($czPage === null)
     {{-- Three.js Globe Animation (mirrors core welcome; omitted by the theme override) --}}
-    <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js" integrity="sha384-qOkzR5Ke/XkQxuGVJ9hpFEpDlcoLtWwVYhnJf06cLIZa2vaIptSqaubivErzmD5O" crossorigin="anonymous"></script>
     @if(!empty($activeThemeAssets))
     <script src="{{ $activeThemeAssets }}/js/hero-globe.js?v={{ $czAssetVersion }}"></script>
     @endif

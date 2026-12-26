@@ -11,6 +11,7 @@ use App\Models\Currency;
 use App\Models\CustomField;
 use App\Models\CustomFieldValue;
 use App\Models\ModuleLog;
+use App\Models\Pricing;
 use App\Models\Product;
 use App\Models\Server;
 use App\Models\Service;
@@ -1861,6 +1862,85 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertSame(2000 * 1073741824, $snapshot['bandwidth']['limit']);
     }
 
+    public function test_a_parallel_live_snapshot_request_serves_the_last_snapshot_without_calling_provider(): void
+    {
+        $this->withInstance(status: 'running');
+        $last = ['cpu' => ['used' => 7.5, 'limit' => 100]];
+        Cache::put('linode_usage_snapshot_'.$this->service->id, $last, now()->addSeconds(15));
+
+        $lock = Cache::lock('linode_usage_snapshot_'.$this->service->id.'.lock', 30);
+        $this->assertTrue($lock->get());
+        Http::fake();
+
+        try {
+            $this->assertSame($last, $this->module->snapshot($this->service));
+            Http::assertNothingSent();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    public function test_a_failed_live_snapshot_with_no_cache_does_not_call_provider_while_locked(): void
+    {
+        $this->withInstance(status: 'running');
+        $lock = Cache::lock('linode_usage_snapshot_'.$this->service->id.'.lock', 30);
+        $this->assertTrue($lock->get());
+        Http::fake();
+
+        try {
+            $this->assertSame([], $this->module->snapshot($this->service));
+            Http::assertNothingSent();
+        } finally {
+            $lock->release();
+        }
+    }
+
+    public function test_all_failed_live_usage_calls_are_negatively_cached_for_a_short_time(): void
+    {
+        $this->withInstance(status: 'running');
+        Cache::put('linode_poll_'.$this->service->id, true, now()->addMinutes(55));
+
+        $fail = true;
+        Http::fake(function () use (&$fail) {
+            return $fail
+                ? Http::response(['errors' => [['reason' => 'too many requests']]], 429, ['Retry-After' => '30'])
+                : Http::response(['id' => 123, 'status' => 'running', 'specs' => ['disk' => 1024]], 200);
+        });
+
+        $this->assertSame([], $this->module->snapshot($this->service));
+        $this->assertSame([], $this->module->snapshot($this->service));
+        // One attempt of three calls; the second request was served by the
+        // negative cache instead of hitting the shared provider limit again.
+        Http::assertSentCount(3);
+
+        $this->travel(16)->seconds();
+        $fail = false;
+        $this->module->snapshot($this->service);
+        Http::assertSentCount(6);
+    }
+
+    public function test_the_live_snapshot_path_releases_its_in_flight_lock(): void
+    {
+        $this->withInstance(status: 'running');
+        Cache::put('linode_poll_'.$this->service->id, true, now()->addMinutes(55));
+        Http::fake(fn () => Http::response(['id' => 123, 'status' => 'running', 'specs' => ['disk' => 1024]], 200));
+
+        $this->module->snapshot($this->service);
+
+        Http::assertSentCount(3);
+        $lock = Cache::lock('linode_usage_snapshot_'.$this->service->id.'.lock', 30);
+        $this->assertTrue($lock->get());
+        $lock->release();
+    }
+
+    public function test_the_core_live_usage_route_is_throttled(): void
+    {
+        $route = app('router')->getRoutes()->getByName('client.services.usage');
+
+        $this->assertNotNull($route);
+        $this->assertContains('throttle:30,1', $route->middleware());
+    }
+
     // ─────────────────────────── power and snapshots ───────────────────────────
 
     public function test_the_buttons_follow_the_recorded_status(): void
@@ -1887,6 +1967,70 @@ class LinodeModuleTest extends BaseTestCase
         // around the change - while the actions that need a settled state wait.
         $this->setInstanceStatus('provisioning');
         $this->assertSame(['serverRefresh', 'serverRename', 'serverRdns', 'serverPassword', 'serverResetSshHostKey'], array_keys($this->module->clientFunctions($this->service)));
+    }
+
+    public function test_unprovisioned_services_list_no_customer_actions_and_never_bind_a_server(): void
+    {
+        // A pending service with no linode_id and no server_id: every client
+        // action must refuse without calling getServer(), which would pick
+        // and persist a server outside provisioning's placement checks.
+        $service = Service::factory()->create([
+            'client_id' => $this->service->client_id,
+            'product_id' => $this->service->product_id,
+            'server_id' => null,
+            'domain' => 'pending.example.com',
+            'status' => 'pending',
+        ]);
+
+        $this->assertSame([], $this->module->clientFunctions($service));
+        $this->app['request']->merge(['new_hostname' => 'renamed', 'address' => '203.0.113.42', 'new_password' => 'Sup3rSecret!', 'new_password_confirmation' => 'Sup3rSecret!']);
+
+        foreach (['serverRefresh', 'serverRename', 'serverRdns', 'serverPassword'] as $action) {
+            $result = $this->module->{$action}($service);
+            $this->assertFalse($result['success'], $action);
+            $this->assertSame('NO_INSTANCE', $result['error_code'], $action);
+            $this->assertNull($service->refresh()->server_id, $action);
+        }
+    }
+
+    public function test_unprovisioned_services_lifecycle_actions_never_bind_a_server(): void
+    {
+        // The staff lifecycle route runs suspend/unsuspend/terminate/
+        // changepassword and plan changes for any service; each must refuse
+        // on the missing instance before getServer() can pick and persist a
+        // server outside provisioning's placement checks. terminate() treats
+        // "no instance" as the wanted end state and still must not bind one.
+        $service = Service::factory()->create([
+            'client_id' => $this->service->client_id,
+            'product_id' => $this->service->product_id,
+            'server_id' => null,
+            'domain' => 'pending-lifecycle.example.com',
+            'status' => 'pending',
+        ]);
+        Http::fake();
+
+        $suspend = $this->module->suspend($service, 'test');
+        $this->assertFalse($suspend['success']);
+        $this->assertSame('NO_INSTANCE', $suspend['error_code']);
+
+        $unsuspend = $this->module->unsuspend($service);
+        $this->assertFalse($unsuspend['success']);
+        $this->assertSame('NO_INSTANCE', $unsuspend['error_code']);
+
+        $changePassword = $this->module->changePassword($service, 'Sup3rSecret!');
+        $this->assertFalse($changePassword['success']);
+        $this->assertSame('NO_INSTANCE', $changePassword['error_code']);
+
+        $changePackage = $this->module->changePackage($service, []);
+        $this->assertFalse($changePackage['success']);
+        $this->assertSame('NO_INSTANCE', $changePackage['error_code']);
+
+        $terminate = $this->module->terminate($service);
+        $this->assertTrue($terminate['success']);
+        $this->assertSame('terminated', $service->refresh()->status);
+
+        $this->assertNull($service->server_id);
+        Http::assertNothingSent();
     }
 
     public function test_a_customer_can_boot_a_stopped_instance(): void
@@ -2599,6 +2743,9 @@ class LinodeModuleTest extends BaseTestCase
         foreach (['Hostname', 'Root password', 'SSH public keys', 'Cloud-init user data'] as $name) {
             $this->assertContains($name, $fields);
         }
+        $passwordField = CustomField::productFields((int) $product->id)->where('field_name', 'Root password')->first();
+        // Core's product field form accepts only its known text-ish types.
+        $this->assertSame('text', $passwordField?->field_type);
 
         $backups = ConfigOption::where('option_name', 'like', 'linode_backups|%')->first();
         $this->assertNotNull($backups);
@@ -2898,6 +3045,10 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertMatchesRegularExpression('/<option value="i[0-9a-f]+"[^>]*>12<\/option>/', $html);
         // The OS mark is a real logo, not a letter.
         $this->assertMatchesRegularExpression('/vps-os-icon[^>]*>\s*<svg/', $html);
+        // A blank password is generated and saved on the service, never mailed.
+        $this->assertStringContainsString('blank = generated and saved on the service', $html);
+        $this->assertStringContainsString('reset from the service page', $html);
+        $this->assertStringNotContainsString('emailed', $html);
     }
 
     public function test_the_reinstall_groups_images_by_os_and_sorts_versions_newest_first(): void
@@ -2984,6 +3135,36 @@ class LinodeModuleTest extends BaseTestCase
         Http::assertSent(fn ($request) => !$request->hasHeader('Authorization'));
         $product->update(['hidden' => true]);
         $this->assertSame([], \Modules\Servers\Linode\StorePlans::cards());
+    }
+
+    public function test_store_cards_treat_a_priced_by_options_product_as_having_no_base_price(): void
+    {
+        $product = $this->service->product;
+        $product->group->update(['hidden' => false]);
+        $product->update([
+            'config_options' => ['package_name' => 'g6-standard-2', 'priced_by_options' => true],
+            'overage_enabled' => false,
+            'pay_type' => 'recurring',
+        ]);
+
+        Currency::create(['code' => 'USD', 'prefix' => '$', 'suffix' => '', 'format' => 1, 'rate' => 1, 'is_default' => true]);
+        $currency = Currency::getDefault();
+        Pricing::create([
+            'type' => 'product', 'currency_id' => $currency->id, 'rel_id' => $product->id,
+            'monthly' => 0, 'quarterly' => -1, 'semiannually' => -1, 'annually' => -1, 'biennially' => -1, 'triennially' => -1,
+        ]);
+
+        Http::fake(['*/linode/types*' => Http::response(['data' => [[
+            'id' => 'g6-standard-2', 'vcpus' => 2, 'memory' => 4096, 'disk' => 81920, 'transfer' => 4000,
+        ]]])]);
+
+        $url = route('client.store.configure', $product, false);
+        $cards = \Modules\Servers\Linode\StorePlans::cards();
+
+        $this->assertArrayHasKey($url, $cards);
+        $this->assertNull($cards[$url]['base']);
+        $html = view()->file(dirname(__DIR__).'/resources/views/store-plans.blade.php', compact('cards'))->render();
+        $this->assertStringContainsString('plan.base !== null', $html);
     }
 
     public function test_a_failed_store_catalogue_is_not_cached_as_success(): void
@@ -3236,6 +3417,83 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('hostnameValue.textContent', $html);
         $this->assertStringNotContainsString("element('span', '', 'Domain')", $html);
         $this->assertStringNotContainsString('value.textContent = domain', $html);
+    }
+
+    public function test_the_root_password_order_field_is_masked_and_its_old_input_is_not_repopulated(): void
+    {
+        require dirname(__DIR__).'/hooks.php';
+
+        $product = $this->service->product;
+        $passwordField = CustomField::create([
+            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'Root password',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+        $hostnameField = CustomField::create([
+            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'Hostname',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+
+        $request = \Illuminate\Http\Request::create('/client/store/configure/example');
+        $route = new \Illuminate\Routing\Route('GET', 'client/store/configure/{product}', fn () => '');
+        $route->bind($request);
+        $route->setParameter('product', $product);
+        $request->setRouteResolver(fn () => $route);
+        $this->app->instance('request', $request);
+
+        session()->put('_old_input', [
+            'custom_fields' => [
+                $passwordField->id => 'CustomerPass123',
+                $hostnameField->id => 'web01',
+            ],
+        ]);
+
+        $html = hook_output('ClientAreaHeadOutput');
+        $old = session()->get('_old_input');
+
+        $this->assertArrayNotHasKey($passwordField->id, $old['custom_fields']);
+        $this->assertSame('web01', $old['custom_fields'][$hostnameField->id] ?? null);
+        $this->assertStringContainsString('custom_field_'.$passwordField->id, $html);
+        $this->assertStringContainsString('MutationObserver', $html);
+        $this->assertStringContainsString("input.type = 'password'", $html);
+        $this->assertStringContainsString('-webkit-text-security:disc', $html);
+    }
+
+    public function test_the_core_custom_fields_partial_cannot_repopulate_the_root_password(): void
+    {
+        // Blade captures the configure page's content section before the
+        // layout's head hook runs, so the strip has to happen while the core
+        // partial itself is composed: a validation redirect must not bake the
+        // password into the rendered input value.
+        $product = $this->service->product;
+        $passwordField = CustomField::create([
+            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'Root password',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+        $hostnameField = CustomField::create([
+            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'Hostname',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+
+        session()->put('_old_input', [
+            'custom_fields' => [
+                $passwordField->id => 'CustomerPass123',
+                $hostnameField->id => 'web01',
+            ],
+        ]);
+        // The web middleware binds the session to the request; the partial's
+        // old() helper reads through the request, not the session directly.
+        $this->app['request']->setLaravelSession($this->app['session.store']);
+
+        $html = view('client.partials.custom-fields', [
+            'fields' => collect([$passwordField, $hostnameField]),
+            'clientId' => null,
+            'errors' => new \Illuminate\Support\ViewErrorBag(),
+        ])->render();
+
+        $this->assertStringNotContainsString('CustomerPass123', $html);
+        $this->assertStringContainsString('web01', $html);
+        $this->assertArrayNotHasKey($passwordField->id, session()->get('_old_input')['custom_fields']);
+        $this->assertSame('web01', session()->get('_old_input')['custom_fields'][$hostnameField->id] ?? null);
     }
 
     public function test_the_checkout_view_shows_order_field_descriptions(): void
@@ -4492,9 +4750,15 @@ class LinodeModuleTest extends BaseTestCase
         $product = $this->service->product;
         $product->update(['overage_enabled' => true, 'overage_bw_rate' => 0.2, 'overage_disk_rate' => 0.1]);
 
-        // The warning offers the switch.
+        // The warning offers the switch, using the core alert class so the
+        // admin dark sheet styles its text and background together.
         $html = $this->module->productPanel($product)->render();
         $this->assertStringContainsString('name="disable_core_overage"', $html);
+        $this->assertStringContainsString('class="alert alert-warning"', $html);
+        $this->assertStringNotContainsString('#fff8c5', $html);
+        $this->assertStringNotContainsString('#eac54f', $html);
+        $this->assertStringNotContainsString('#7c4a03', $html);
+        $this->assertStringNotContainsString('color:#b45309;background', $html);
 
         // Saving without ticking it changes nothing.
         $this->module->saveProductPanel($product, ['linode_section' => '1']);
@@ -5137,6 +5401,58 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('Nothing on the server needed changing.', $result['message']);
         Http::assertNotSent(fn ($request) => in_array($request->method(), ['POST', 'DELETE'], true));
         $this->assertArrayNotHasKey('linode_package_change_pending', $this->service->refresh()->module_data);
+    }
+
+    public function test_server_retry_uses_only_the_pending_marker_intents(): void
+    {
+        $this->withInstance(status: 'running', data: [
+            'linode_type' => 'g6-standard-4',
+            'linode_backups_enabled' => false,
+            'linode_private_ipv4' => '192.168.130.10',
+            'linode_package_change_pending' => [
+                'target_type' => 'g6-standard-4',
+                'backups_intent' => false,
+                'private_ip_intent' => false,
+                'image_target' => '',
+                'steps' => ['resize', 'backups'],
+            ],
+        ]);
+
+        // The live service options would enable both; only the marker's
+        // consent (no backups, no private IP) may drive the retry.
+        $group = ConfigOptionGroup::create(['name' => 'Live options']);
+        foreach (['linode_backups' => '1|Enable backups', 'linode_private_ip' => '1|Private IPv4'] as $key => $name) {
+            $option = ConfigOption::create(['group_id' => $group->id, 'option_name' => $key.'|Choice', 'option_type' => 'dropdown']);
+            $sub = ConfigOptionSub::create(['config_id' => $option->id, 'option_name' => $name]);
+            ServiceConfigOption::create([
+                'service_id' => $this->service->id, 'config_id' => $option->id,
+                'option_id' => $sub->id, 'qty' => 1, 'unit_price' => 0,
+            ]);
+        }
+
+        $this->app->instance('request', \Illuminate\Http\Request::create(
+            '/admin/services/'.$this->service->id,
+            'POST',
+            ['confirm' => 'web01.example.com']
+        ));
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances/123' => Http::response([
+                'id' => 123, 'type' => 'g6-standard-4', 'status' => 'running',
+                'backups' => ['enabled' => false], 'image' => 'linode/ubuntu24.04',
+            ], 200),
+            'api.linode.com/v4/linode/instances/123/backups/cancel' => Http::response([], 200),
+            'api.linode.com/v4/linode/instances/123/backups/enable' => Http::response([], 200),
+            'api.linode.com/v4/linode/instances/123/ips/192.168.130.10' => Http::response([], 200),
+        ]);
+
+        $result = $this->module->serverRetryPackageChange($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        Http::assertSent(fn ($request) => $request->method() === 'DELETE'
+            && str_ends_with($request->url(), '/instances/123/ips/192.168.130.10'));
+        Http::assertNotSent(fn ($request) => $request->method() === 'POST'
+            && str_ends_with($request->url(), '/backups/enable'));
     }
 
     public function test_server_retry_package_change_refuses_without_a_marker(): void
