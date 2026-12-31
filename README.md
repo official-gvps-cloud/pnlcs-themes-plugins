@@ -36,8 +36,8 @@ Five drop-in packages for the PNLCS back office, front end and checkout flow: on
 |---|---|:---:|---|
 | **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.0.3 |
 | **SSL Nav Visibility addon** | `modules/Addons/SslNavVisibility/` | `modules/Addons/SslNavVisibility` | 1.0.2 |
-| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.0.3 |
-| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.0.3 |
+| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.1.0 |
+| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.1.0 |
 | **Checkout Credit addon** | `modules/Addons/CheckoutCredit/` | `modules/Addons/CheckoutCredit` | 1.0.2 |
 | **Packaged installs** | `dist/*.zip` | - | per release |
 
@@ -83,7 +83,7 @@ Details: [`modules/Addons/SslNavVisibility/README.md`](modules/Addons/SslNavVisi
 ### Cloudzy theme
 
 ```text
-dist/cloudzy-theme-v1.0.3.zip  ->  themes/
+dist/cloudzy-theme-v1.1.0.zip  ->  themes/
 ```
 
 The archive contains the top-level `cloudzy/` folder. **Replacing an older Cloudzy build: delete the old `themes/cloudzy` folder first** (after a backup) — the rebuild removes many files, and stale leftovers break nothing but bloat. Then extract, or upload the ZIP on **Setup → Appearance → Themes**, and activate **Cloudzy**. The theme works on its own with its shipped Clearwater palette.
@@ -95,10 +95,10 @@ Full guide: [`themes/cloudzy/README.md`](themes/cloudzy/README.md)
 ### Cloudzy Studio addon
 
 ```text
-dist/cloudzy-studio-v1.0.3.zip  ->  modules/Addons/
+dist/cloudzy-studio-v1.1.0.zip  ->  modules/Addons/
 ```
 
-The archive contains the top-level `CloudzyStudio/` folder. If an earlier Cloudzy Studio build was installed, extract the new folder and run `php artisan migrate --force` once as the web user before activation; this flattens the old tables and carries saved Looks and brand over. Activate **Cloudzy Studio** under Extensions; it adds the Style Builder, live drag-and-drop Website builder, Brand/white-label, Theme manager and style library at `/admin/cloudzy`. While Cloudzy is the active theme, Studio fully owns Setup → Appearance: the core Appearance routes and admin links are redirected into Studio; switching themes or deactivating Studio restores the core editor.
+The archive contains the top-level `CloudzyStudio/` folder. If an earlier Cloudzy Studio build was installed, extract the new folder and run `php artisan migrate --force` once as the web user before activation; this flattens the old tables and carries saved Looks and brand over. Activate **Cloudzy Studio** under Extensions; it adds the Style Builder, live drag-and-drop Website builder, public-page and email-template editors, Brand/white-label, Theme manager and style library at `/admin/cloudzy`. While Cloudzy is the active theme, Studio fully owns Setup → Appearance: the core Appearance routes and admin links are redirected into Studio; switching themes or deactivating Studio restores the core editor.
 
 Full guide: [`modules/Addons/CloudzyStudio/README.md`](modules/Addons/CloudzyStudio/README.md)
 
@@ -143,7 +143,7 @@ Full documentation: [`modules/Addons/SslNavVisibility/README.md`](modules/Addons
 
 - One client navigation layout (sidebar or topbar, left/right, collapsible rail, comfortable/compact density, condensed rhythm, standard/minimal footer, boxed content) and one design-token system: every colour, font, radius and shadow is generated from your brand.
 - The public homepage, legal and auth pages are restyled through the 56 theme tokens plus `website.css`, including the homepage sections PNLCS's own builder manages. Cloudzy Studio maps supported native sections into editable widgets and can render live products, domain prices and Docker apps.
-- Cloudzy Studio adds the admin screens: **Style** (Style Builder with live preview and dark-mode toggle), **Website** (live drag-and-drop canvas homepage builder), **Brand** (identity plus white-label, logo and favicon), **Theme** (activate, upload, download, delete) and **Library** (saved styles, export/import, diagnostics, reset).
+- Cloudzy Studio adds the admin screens: **Style** (Style Builder with live preview and dark-mode toggle), **Website** (live drag-and-drop canvas homepage builder), **Pages** (per-page overrides for About, SSL, the mail setup guide and the legal documents), **Email templates** (core email wording per language with visual blocks), **Brand** (identity plus white-label, logo and favicon), **Theme** (activate, upload, download, delete) and **Library** (saved styles, export/import, diagnostics, reset).
 - While Cloudzy and Cloudzy Studio are both active, Studio fully replaces PNLCS Appearance server-side (middleware intercepts the 17 core Appearance routes and the admin links are retargeted); no core file is edited, and the core editor returns untouched when Cloudzy is not the active theme or the addon is deactivated.
 - Everything is stored in PNLCS's `addon_settings` table; the addon owns no database tables, and the theme keeps working if the addon is deactivated.
 
@@ -180,11 +180,11 @@ Each release gets a NEW versioned archive - existing ones are never overwritten.
 |---|---|---|---|---|
 | Linode module | 1.0.3 | `dist/linode-server-module-v1.0.3.zip` | `dist/linode-server-module-v1.0.2.zip` | `tools/package-linode.sh` / `.ps1`, `Linode/` prefix; test flow per [`modules/Servers/Linode/test-suite.md`](modules/Servers/Linode/test-suite.md) |
 | SSL Nav Visibility | 1.0.2 | `dist/ssl-nav-visibility-addon-1.0.2.zip` | `dist/ssl-nav-visibility-addon-1.0.1.zip` | `tools/package-addon.sh` / `.ps1`, `SslNavVisibility/` folder |
-| Cloudzy theme | 1.0.3 | `dist/cloudzy-theme-v1.0.3.zip` | `dist/cloudzy-theme-v1.0.2.zip` | `tools/package-cloudzy.sh` / `.ps1`, `cloudzy/` folder |
-| Cloudzy Studio | 1.0.3 | `dist/cloudzy-studio-v1.0.3.zip` | `dist/cloudzy-studio-v1.0.2.zip` | `tools/package-cloudzy.sh` / `.ps1`, `CloudzyStudio/` folder |
+| Cloudzy theme | 1.1.0 | `dist/cloudzy-theme-v1.1.0.zip` | `dist/cloudzy-theme-v1.0.3.zip` | `tools/package-cloudzy.sh` / `.ps1`, `cloudzy/` folder |
+| Cloudzy Studio | 1.1.0 | `dist/cloudzy-studio-v1.1.0.zip` | `dist/cloudzy-studio-v1.0.3.zip` | `tools/package-cloudzy.sh` / `.ps1`, `CloudzyStudio/` folder |
 | Checkout Credit | 1.0.2 | `dist/checkout-credit-addon-1.0.2.zip` | `dist/checkout-credit-addon-1.0.1.zip` | `tools/package-addon.sh` / `.ps1`, `CheckoutCredit/` folder |
 
-Older archives stay in `dist/` and remain immutable; every release is a NEW filename, never an overwrite. The current release archives above are built with the packaging scripts in `tools/`. The scripts derive versions from `themes/cloudzy/theme.json` (Cloudzy theme, currently `1.0.3` with `asset_version` `1.3.5`), `CloudzyStudioModule::getVersion()`, `modules/Servers/Linode/pnlcs.json` and `<Addon>Module::getVersion()` (all overridable). Cloudzy and Linode archives carry `-v<version>`; the addon archives use `<base>-<version>` without the `v`, matching their existing checked-in names. Never overwrite an existing archive: bump the package version and build a new filename.
+Older archives stay in `dist/` and remain immutable; every release is a NEW filename, never an overwrite. The current release archives above are built with the packaging scripts in `tools/`. The scripts derive versions from `themes/cloudzy/theme.json` (Cloudzy theme, currently `1.1.0` with `asset_version` `1.3.7`), `CloudzyStudioModule::getVersion()`, `modules/Servers/Linode/pnlcs.json` and `<Addon>Module::getVersion()` (all overridable). Cloudzy and Linode archives carry `-v<version>`; the addon archives use `<base>-<version>` without the `v`, matching their existing checked-in names. Never overwrite an existing archive: bump the package version and build a new filename.
 
 ## Verification and tests
 
@@ -221,7 +221,7 @@ cd modules/Servers/Linode
 ../../../vendor/bin/phpunit -c phpunit.xml
 ```
 
-The current full Linode suite is **226 tests / 1,218 assertions** (`LinodeModuleTest`, `LinodeShellTest`, `LinodeLossGuardTest` and `LinodeTransferBillingTest`), run against an isolated disposable MariaDB database. Cloudzy Studio plus SSL Nav Visibility PHPUnit: **155 tests / 4,419 assertions**; combined theme/Studio Node suites: **78 tests**. These counts are pre-change baselines and will move as tests are added.
+The current full Linode suite is **271 tests / 1,424 assertions** (`LinodeModuleTest`, `LinodeShellTest`, `LinodeLossGuardTest` and `LinodeTransferBillingTest`), run against an isolated disposable MariaDB database. Cloudzy Studio plus SSL Nav Visibility PHPUnit: **335 tests / 6,105 assertions**; combined theme/Studio Node suites: **132 tests**. These counts are pre-change baselines and will move as tests are added.
 
 For the Checkout Credit regression check, from the PNLCS root use a disposable MariaDB database named `checkout_<10 lowercase hex>` and a dedicated user of the same name, with its credentials set in the environment. Prepare the required fixture data and leave servers, jobs, orders and failed_jobs empty, then run:
 

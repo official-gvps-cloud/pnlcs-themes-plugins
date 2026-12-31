@@ -2,6 +2,7 @@
 
 namespace Modules\Addons\CloudzyStudio\Tests;
 
+use Modules\Addons\CloudzyStudio\Support\Head;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -12,6 +13,17 @@ use PHPUnit\Framework\TestCase;
  */
 final class AdminThemeTest extends TestCase
 {
+    public function test_collapsed_sidebar_leaves_no_box_even_when_core_stacks_the_admin_layout(): void
+    {
+        $css = (new \ReflectionMethod(Head::class, 'adminSidebarLayoutCss'))->invoke(null);
+        // A zero-width block can still be hundreds of pixels tall. The rule
+        // must apply outside desktop media queries as well.
+        $css = preg_replace('~/\*.*?\*/~s', '', $css);
+        $global = preg_replace('/@media[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/s', '', $css);
+        $this->assertMatchesRegularExpression('/#sidebar\.sidebar\.collapsed\s*\{[^}]*display:\s*none\b/', $global);
+        $this->assertDoesNotMatchRegularExpression('/#sidebar\.sidebar\s*\{[^}]*display:\s*none\b/', $global);
+    }
+
     private function css(): string
     {
         return (string) file_get_contents(dirname(__DIR__).'/assets/css/admin.css');

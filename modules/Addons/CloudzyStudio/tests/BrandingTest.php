@@ -38,6 +38,27 @@ final class BrandingTest extends TestCase
         $this->assertSame('', Branding::sanitize(['logo' => 'javascript:alert(1)'])['logo']);
     }
 
+    public function test_sanitize_drops_http_remote_logos_because_asset_url_only_serves_https(): void
+    {
+        $this->assertSame('', Branding::sanitize(['logo' => 'http://cdn.example.com/logo.png'])['logo']);
+        $this->assertSame('', Branding::sanitize(['logo' => 'HTTP://cdn.example.com/logo.png'])['logo']);
+        $this->assertSame('https://cdn.example.com/logo.png', Branding::sanitize(['logo' => 'https://cdn.example.com/logo.png'])['logo']);
+        // Local upload paths are unaffected.
+        $this->assertSame('branding/cloudzy/logo.png', Branding::sanitize(['logo' => 'branding/cloudzy/logo.png'])['logo']);
+    }
+
+    public function test_asset_url_only_passes_https_through(): void
+    {
+        $this->assertSame('https://cdn.example.com/logo.png', Branding::assetUrl('https://cdn.example.com/logo.png'));
+        // http:// would be mixed content on HTTPS pages and a remote-tracking
+        // surface: it renders as nothing instead of leaking a request.
+        $this->assertSame('', Branding::assetUrl('http://cdn.example.com/logo.png'));
+        $this->assertSame('', Branding::assetUrl('javascript:alert(1)'));
+        $this->assertSame('', Branding::assetUrl('../../.env'));
+        // The stored-path branch resolves through the asset helper and needs
+        // the Laravel container, so it is covered by the render-time tests.
+    }
+
     public function test_safe_stored_path_rejects_traversal_and_foreign_folders(): void
     {
         $this->assertSame('branding/cloudzy/a.png', Branding::safeStoredPath('/branding/cloudzy/a.png'));

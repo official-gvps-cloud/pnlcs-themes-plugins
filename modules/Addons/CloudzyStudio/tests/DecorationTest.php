@@ -12,18 +12,20 @@ use PHPUnit\Framework\TestCase;
  */
 final class DecorationTest extends TestCase
 {
-    public function test_builder_exposes_nine_choices_and_keeps_the_legacy_swirl_alias(): void
+    public function test_builder_exposes_eleven_choices_and_keeps_the_legacy_swirl_alias(): void
     {
         $this->assertSame(
-            ['default', 'none', 'contour', 'aurora', 'mesh', 'orbs', 'grid', 'glow', 'noise'],
+            ['default', 'none', 'contour', 'aurora', 'mesh', 'orbs', 'grid', 'glow', 'noise', 'waves', 'blobs'],
             Decoration::CHOICES
         );
         $this->assertSame(
-            ['default', 'none', 'contour', 'swirl', 'aurora', 'mesh', 'orbs', 'grid', 'glow', 'noise'],
+            ['default', 'none', 'contour', 'swirl', 'aurora', 'mesh', 'orbs', 'grid', 'glow', 'noise', 'waves', 'blobs'],
             Decoration::VALUES
         );
         $this->assertSame(array_keys(Decoration::LABELS), Decoration::VALUES);
         $this->assertSame('Contour/Swirl', Decoration::LABELS['contour']);
+        $this->assertSame('Waves', Decoration::LABELS['waves']);
+        $this->assertSame('Corner blobs', Decoration::LABELS['blobs']);
     }
 
     public function test_sanitize_keeps_known_values_and_defaults_the_rest(): void

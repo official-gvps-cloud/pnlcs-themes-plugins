@@ -1840,6 +1840,20 @@ html[data-cz-decoration="glow"] body {
 html[data-cz-decoration="noise"] body {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E") !important;
 }
+html[data-cz-decoration="waves"] body {
+    background-image:
+        radial-gradient(circle at 50% 116%, transparent 34px, color-mix(in srgb, var(--theme-primary, #2062c4) 11%, transparent) 34px 35px, transparent 36px),
+        radial-gradient(circle at 50% 124%, transparent 26px, color-mix(in srgb, var(--theme-accent, #f59e0b) 8%, transparent) 26px 27px, transparent 28px) !important;
+    background-size: 156px 64px, 118px 54px !important;
+    background-repeat: repeat-x !important;
+    background-position: left bottom !important;
+}
+html[data-cz-decoration="blobs"] body {
+    background-image:
+        radial-gradient(26rem 22rem at 0% 0%, color-mix(in srgb, var(--theme-primary, #2062c4) 15%, transparent), transparent 72%),
+        radial-gradient(24rem 22rem at 100% 100%, color-mix(in srgb, var(--theme-accent, #f59e0b) 12%, transparent), transparent 74%),
+        radial-gradient(18rem 16rem at 100% 0%, color-mix(in srgb, var(--theme-primary, #2062c4) 8%, transparent), transparent 76%) !important;
+}
 
 @media (forced-colors: active) {
     html[data-cz-decoration] body,

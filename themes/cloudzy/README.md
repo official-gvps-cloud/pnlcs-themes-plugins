@@ -2,7 +2,7 @@
 
 A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. Sidebar or topbar navigation, an optional dual context column, one design-token system, and light/dark schemes — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.0.3 · Requires PNLCS `>=1.37 <2`.
+Version 1.1.0 · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
@@ -28,6 +28,8 @@ Open **Cloudzy Studio** (`/admin/cloudzy`):
 
 - **Style** — Quick tab (style preset, brand colours, fonts, radius base, shadow feel) generates the whole palette; the Variables tab fine-tunes any of the 56 tokens per scheme; the preview panel shows real client pages with desktop/mobile and light/dark toggles; dark-mode switch for the client area.
 - **Website** — a live drag-and-drop canvas homepage builder: drag widgets onto the page, reorder sections and columns, resize the 12-column grid, edit text in place, with a structure tree, inspector, undo/redo and draft autosave. With no saved page the theme still uses PNLCS homepage sections.
+- **Pages** — publish individual overrides for `/about`, `/ssl`, `/guides/mail-setup` and every `/legal/<slug>` document (one Studio document replaces a legal text in every language). Restore the original PNLCS page at any time. The default mail guide derives server names from the configured site URL.
+- **Email templates** — staff with email template permissions can edit PNLCS wording by language and preview changes using sample values.
 - **Brand** — Studio identity (name, mark, tagline, logo) plus PNLCS white-label fields, site logo and favicon.
 - **Theme** — activate, upload, download or delete installed themes.
 - **Library** — save/apply/export/import styles, full config export/import, diagnostics, reset.
@@ -66,9 +68,12 @@ assets/js/theme.js             rail, drawer, dropdowns, dark toggle, submit guar
 assets/js/hero-globe.js        public homepage hero Three.js globe
 views/welcome.blade.php        homepage override (Studio page or PNLCS sections)
 views/page/*                   freeform page document + widget renderers (incl. edit mode)
+views/pages/*                  Studio page overrides for About, SSL and the mail setup guide
+views/legal/document.blade.php per-document legal override (falls back to the core view)
 views/client/layouts/**        portal layout + sidebar/navbar/topbar/page-content
 views/partials/seo-meta        SEO partial (per-page image from the studio)
 views/sections/*               public homepage stylesheet override + the four Cloudzy sections
+views/emails/custom.blade.php  branded frame for custom email template bodies
 views/cloudzy-preview/*        Style Builder preview + Website canvas preview shells
 ```
 
@@ -85,6 +90,13 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 - **Dark mode looks off** — with the Studio active, dark tokens come from the Style Builder's dark scheme; without it, the theme ships a fallback dark palette.
 
 ## Changelog
+
+### 1.1.0 - 2026-12-30
+
+- **Illustration widget**: original layered SVG artwork in nineteen variants — the six launch scenes (animated banner, control panel, WordPress split, migration scene, support desk, studio banner) plus cloud servers, VPS rack, SSL shield, domain globe, database, security scan, CDN, backup, monitoring, team, rocket, mail and checkout — drawn from the active theme tokens, CSS-animated and disabled under `prefers-reduced-motion`.
+- **Public page overrides**: `views/pages/` for About, SSL and the mail setup guide — a published Cloudzy Studio page document renders in the legal layout; otherwise the untouched core view (with its dynamic `about`/`mail` data) is delegated to, so default text exists exactly once.
+- **Branded custom emails**: `views/emails/custom.blade.php` wraps an operator's custom template body in the site's brand (validated Studio tokens, Studio/core logo fallback, escaped paragraphs repeating core's `emails/custom` operations exactly).
+- Section background colours are palette-validated at render before they reach an inline style; new `website.css` artwork styles for the illustration widget.
 
 ### 1.0.3 - 2026-12-26
 
@@ -103,7 +115,7 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 - The hero globe shows a static frame when reduced motion is preferred. Client rail and drawer controls have improved accessibility.
 - Page SEO overrides fall back to site defaults. Legacy Markdown and media URLs use safer rendering and validation.
 - Run `node --test themes/cloudzy/tests/*.test.cjs` from the repository root. In the monorepo, set `PNLCS_ROOT` to a PNLCS installation containing `vendor/autoload.php` or the rendered tests will be skipped. If PHP is outside `PATH`, set `PHP_BINARY` to the PHP executable.
-- Keep theme asset query versions in public, client and preview views aligned with `theme.json`’s `asset_version` (currently `1.3.5`), independently of the release version.
+- Keep theme asset query versions in public, client and preview views aligned with `theme.json`’s `asset_version` (currently `1.3.7`), independently of the release version.
 - Accessibility: the public welcome page and the client shell now expose a skip-to-content link and a `<main id="main-content">` landmark; the client wrapper `div.pn-main` became `<main class="pn-main" id="main-content">`.
 - Accessibility: client navigation marks every active item with `aria-current="page"`; navbar/topbar dropdown triggers pair `aria-controls` with panel ids, and the public dark toggle renders its initial `aria-pressed` from the theme cookie.
 - Accessibility: client dropdowns dismissed by Escape or a second click stay suppressed against `:hover`/`:focus-within` until the pointer leaves, and Escape returns focus to the dismissed trigger.

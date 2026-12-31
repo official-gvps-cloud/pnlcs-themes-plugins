@@ -136,6 +136,35 @@ class PageTest extends TestCase
         $this->assertStringNotContainsString('data:', strtolower($html));
     }
 
+    public function test_html_widget_rejects_scheme_lookalikes_that_confuse_the_url_parser(): void
+    {
+        // parse_url() returns false for seriously malformed URLs; deciding
+        // "no scheme" from that failure would keep javascript://:80x%0Aalert(1)
+        // as a "relative" link, and browsers treat //:80x as a line comment.
+        $clean = Page::sanitize([
+            'sections' => [[
+                'layout' => 'full',
+                'columns' => [[
+                    'widgets' => [[
+                        'type' => 'html',
+                        'props' => [
+                            'html' => '<a href="javascript://:80x%0Aalert(1)">lookalike</a>'
+                                .'<a href="JaVaScRiPt://:80x">mixed case</a>'
+                                .'<a href="data://:80x">data lookalike</a>'
+                                .'<a href="about/team">relative</a>',
+                        ],
+                    ]],
+                ]],
+            ]],
+        ]);
+
+        $html = $clean['sections'][0]['columns'][0]['widgets'][0]['props']['html'];
+        $this->assertSame(1, substr_count($html, '<a href='), 'only the scheme-less relative link keeps its href: '.$html);
+        $this->assertStringContainsString('<a href="about/team">relative</a>', $html);
+        $this->assertStringNotContainsString('javascript:', strtolower($html));
+        $this->assertStringNotContainsString('data:', strtolower($html));
+    }
+
     public function test_html_widget_recovers_malformed_markup_and_drops_unapproved_attributes(): void
     {
         $clean = Page::sanitize([
@@ -625,5 +654,64 @@ class PageTest extends TestCase
         $item = $clean['sections'][0]['columns'][0]['widgets'][0]['props']['items'][0];
         $this->assertSame('$9.99', $item['new_price']);
         $this->assertSame('#', $item['cta_url']);
+    }
+
+    public function test_illustration_variants_whitelist_the_registry_and_default_to_the_banner(): void
+    {
+        // Phase-2 variants are stored keys; unknown values fall back to the
+        // launch banner so old documents keep rendering.
+        $accepted = ['banner', 'panel', 'wordpress', 'migration', 'support', 'studio'];
+        foreach (['cloud-servers', 'vps-rack', 'ssl-shield', 'domain-globe', 'database', 'security-scan', 'cdn', 'backup', 'monitoring', 'team', 'rocket', 'mail', 'checkout'] as $variant) {
+            $accepted[] = $variant;
+            $clean = Page::sanitize(['sections' => [[
+                'layout' => 'full',
+                'columns' => [['widgets' => [[
+                    'type' => 'illustration',
+                    'props' => ['variant' => $variant],
+                ]]]],
+            ]]]);
+            $this->assertSame($variant, $clean['sections'][0]['columns'][0]['widgets'][0]['props']['variant']);
+        }
+        $this->assertCount(19, $accepted);
+
+        $clean = Page::sanitize(['sections' => [[
+            'layout' => 'full',
+            'columns' => [['widgets' => [[
+                'type' => 'illustration',
+                'props' => ['variant' => 'injected-payload'],
+            ]]]],
+        ]]]);
+        $this->assertSame('banner', $clean['sections'][0]['columns'][0]['widgets'][0]['props']['variant']);
+    }
+
+    public function test_html_widget_keeps_allowlisted_tables_and_strips_the_rest(): void
+    {
+        $clean = Page::sanitize(['sections' => [[
+            'layout' => 'full',
+            'columns' => [['widgets' => [[
+                'type' => 'html',
+                'props' => ['html' =>
+                    '<h2>2. Settings</h2>'
+                    .'<table><thead><tr><th style="width:32%">Purpose</th></tr></thead>'
+                    .'<tbody><tr><td onclick="alert(1)"><strong>IMAP</strong></td><td>993</td></tr></tbody></table>'
+                    .'<ul><li><code>465</code> SSL</li></ul>'
+                    .'<script>alert(2)</script>'
+                    .'<div class="legal-note"><p>Note text survives the wrapper.</p></div>'
+                ],
+            ]]]],
+        ]]]);
+
+        $html = $clean['sections'][0]['columns'][0]['widgets'][0]['props']['html'];
+        $this->assertStringContainsString('<h2>2. Settings</h2>', $html);
+        $this->assertStringContainsString('<table><thead><tr><th>Purpose</th></tr></thead><tbody><tr><td><strong>IMAP</strong></td><td>993</td></tr></tbody></table>', $html);
+        $this->assertStringContainsString('<ul><li><code>465</code> SSL</li></ul>', $html);
+        $this->assertStringContainsString('<p>Note text survives the wrapper.</p>', $html);
+        $this->assertStringNotContainsString('<script', $html);
+        $this->assertStringNotContainsString('alert(1)', $html);
+        $this->assertStringNotContainsString('alert(2)', $html);
+        $this->assertStringNotContainsString('style=', $html);
+        $this->assertStringNotContainsString('onclick', $html);
+        $this->assertStringNotContainsString('class=', $html);
+        $this->assertStringNotContainsString('div', $html);
     }
 }

@@ -132,42 +132,49 @@ test('layout toolbar maps every offered feature to a real effect', () => {
     assert.doesNotMatch(themeCssSource, /data-cz-sticky="0"/);
 });
 
-test('toolbar keeps each label with its control and marks sidebar-only fields', () => {
-    assert.match(styleToolbarSource, /cza-toolbar__field"/);
-    assert.match(styleToolbarSource, /cza-toolbar__field--check/);
+test('the Layout section keeps each label with its control and marks sidebar-only fields', () => {
+    // Sidebar-only fields stay marked; checkbox fields keep their inline
+    // clickable label styling.
+    assert.match(styleToolbarSource, /class="cza-field" data-cz-sidebar-only/);
     assert.match(styleToolbarSource, /data-cz-sidebar-only/);
-    // Checkbox fields keep their inline clickable label styling.
     assert.match(styleToolbarSource, /class="cza-check"/);
     assert.match(themeCssSource, /data-cz-footer="minimal"\] \.pn-footer span/);
     assert.match(pageContentSource, /pn-footer__sep/);
 });
 
-test('compact toolbar strip: grouped inline fields, sticky pin, aria state and hint wiring', () => {
-    // Three labelled atomic wrap groups: shell, display density, page.
-    assert.match(styleToolbarSource, /cza-toolbar__group" role="group" aria-label="Navigation and layout"/);
-    assert.match(styleToolbarSource, /cza-toolbar__group" role="group" aria-label="Display density"/);
-    assert.match(styleToolbarSource, /cza-toolbar__group" role="group" aria-label="Page footer and width"/);
-    // Inline prefix labels share the 36px control baseline; the long mode
-    // label is shortened visually but keeps its full accessible name.
-    assert.match(styleToolbarSource, /<label class="cza-toolbar__label" for="cz-layout-navigation">Navigation<\/label>/);
+test('the Layout accordion section: labelled fields, hint wiring and guest overrides', () => {
+    // One accordion component renders the sectioned left panel; every
+    // control keeps a stable for/id label pair.
+    assert.match(adminCssSource, /\.cza-acc__section\s*\{/);
+    assert.match(styleToolbarSource, /<label for="cz-layout-navigation">Navigation<\/label>/);
     assert.match(styleToolbarSource, /for="cz-layout-mode">Mode<\/label>/);
     assert.match(styleToolbarSource, /id="cz-layout-mode"[^>]*aria-label="Sidebar mode"/);
-    assert.match(adminCssSource, /\.cza-toolbar__group\s*\{[^}]*flex-wrap:\s*nowrap/);
-    assert.match(adminCssSource, /\.cza-toolbar select\s*\{[^}]*height:\s*36px/);
-    // Sticky pin: CSS sticks at the viewport top and JS toggles the shadow.
-    assert.match(adminCssSource, /\.cza-toolbar\s*\{[^}]*position:\s*sticky;[^}]*top:\s*0;/);
-    assert.match(adminCssSource, /\.cza-toolbar\.is-stuck\s*\{[^}]*box-shadow/);
-    assert.match(styleBuilderSource, /classList\.toggle\('is-stuck'/);
-    // The sidebar-only hint is one shared visually-hidden span wired via
-    // aria-describedby on both disabled selects; the old title write is gone.
+    // The sidebar-only hint is one shared visually-hidden span per audience
+    // wired via aria-describedby on the disabled selects; no title write.
     assert.match(styleToolbarSource, /id="cz-sidebar-only-hint" class="cza-visually-hidden"/);
     const describedByCount = (styleToolbarSource.match(/aria-describedby="cz-sidebar-only-hint"/g) || []).length;
     assert.equal(describedByCount, 2);
+    assert.match(styleToolbarSource, /id="cz-guest-sidebar-only-hint" class="cza-visually-hidden"/);
+    const guestDescribedByCount = (styleToolbarSource.match(/aria-describedby="cz-guest-sidebar-only-hint"/g) || []).length;
+    assert.equal(guestDescribedByCount, 1);
     assert.match(adminCssSource, /\.cza-visually-hidden\s*\{/);
     assert.doesNotMatch(styleBuilderSource, /field\.title/);
     // Trimmed option label; the stored value is unchanged.
     assert.match(styleToolbarSource, /<option value="dual"[^>]*>Dual \(rail \+ menu\)<\/option>/);
     assert.doesNotMatch(styleToolbarSource, /Dual \(rail \+ section menu\)/);
+    // Guest overrides: three selects with an explicit inherit default.
+    assert.match(styleToolbarSource, /name="layout\[guest_navigation\]"/);
+    assert.match(styleToolbarSource, /name="layout\[guest_mode\]"/);
+    assert.match(styleToolbarSource, /name="layout\[guest_footer\]"/);
+    assert.match(styleToolbarSource, /Same as signed-in clients/);
+});
+
+test('the preview pane pins under the shell header with sticky bars and the action cluster', () => {
+    // Sticky pin: CSS pins below the shell header and JS toggles the shadow.
+    assert.match(adminCssSource, /\.cza-preview\s*\{[^}]*position:\s*sticky;[^}]*top:\s*var\(--cza-header-h\)/);
+    assert.match(adminCssSource, /\.cza-preview\.is-stuck\s*\{[^}]*box-shadow/);
+    assert.match(styleBuilderSource, /classList\.toggle\('is-stuck'/);
+    assert.match(adminCssSource, /\.cza-vars-card \.cza-vars__bar\s*\{[^}]*top:\s*var\(--cza-header-h\)/);
     // Segmented controls expose pressed state, server-rendered and synced.
     assert.match(styleToolbarSource, /data-scheme="light" class="is-active" aria-pressed="true"/);
     assert.match(styleToolbarSource, /data-scheme="dark" aria-pressed="false"/);
@@ -177,7 +184,7 @@ test('compact toolbar strip: grouped inline fields, sticky pin, aria state and h
     assert.ok(mobileBtn && mobileBtn[0].includes('aria-pressed="false"'));
     assert.match(styleBuilderSource, /setAttribute\('aria-pressed', active \? 'true' : 'false'\)/);
     assert.match(styleBuilderSource, /other === button \? 'true' : 'false'/);
-    // Visible keyboard focus rings for the toolbar controls.
+    // Visible keyboard focus rings for the controls.
     assert.match(adminCssSource, /\.cza-btn:focus-visible/);
     assert.match(adminCssSource, /\.cza-seg button:focus-visible/);
     assert.match(adminCssSource, /\.cza-check input:focus-visible/);

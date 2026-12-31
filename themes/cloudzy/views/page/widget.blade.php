@@ -682,6 +682,44 @@
         @endif
     </div>
 
+@elseif($type === 'illustration')
+    @php
+        // Same list the illustration partial whitelists (and the addon's
+        // Support/Widgets.php registry declares); unknown variants fall back
+        // to the launch banner artwork.
+        $czIllusVariant = in_array($variant, [
+            'banner', 'panel', 'wordpress', 'migration', 'support', 'studio',
+            'cloud-servers', 'vps-rack', 'ssl-shield', 'domain-globe', 'database',
+            'security-scan', 'cdn', 'backup', 'monitoring', 'team', 'rocket', 'mail', 'checkout',
+        ], true)
+            ? $variant
+            : 'banner';
+    @endphp
+    <div class="czw-illus czw-illus--{{ $czIllusVariant }}">
+        <div class="czw-illus__copy">
+            @if(($p['eyebrow'] ?? '') !== '' || $czEdit)
+                <span class="czw-illus__eyebrow" @if($czEdit) data-cz-edit="eyebrow" contenteditable="true" spellcheck="false" @endif>{{ $p['eyebrow'] ?? '' }}</span>
+            @endif
+            @if(($p['title'] ?? '') !== '' || $czEdit)
+                <h2 class="czw-illus__title" @if($czEdit) data-cz-edit="title" contenteditable="true" spellcheck="false" @endif>{{ $p['title'] ?? '' }}</h2>
+            @endif
+            @if(($p['text'] ?? '') !== '' || $czEdit)
+                <p class="czw-illus__text" @if($czEdit) data-cz-edit="text" contenteditable="true" spellcheck="false" @endif>{{ $p['text'] ?? '' }}</p>
+            @endif
+            @if(($p['button_label'] ?? '') !== '')
+                <div class="czw-illus__actions">
+                    <a class="czw-btn" href="{{ $p['button_url'] ?? '#' }}"><span @if($czEdit) data-cz-edit="button_label" contenteditable="true" spellcheck="false" @endif>{{ $p['button_label'] }}</span></a>
+                </div>
+            @endif
+            @if(($p['note'] ?? '') !== '')
+                <p class="czw-illus__note" @if($czEdit) data-cz-edit="note" contenteditable="true" spellcheck="false" @endif>{{ $p['note'] ?? '' }}</p>
+            @endif
+        </div>
+        <div class="czw-illus__stage">
+            @include('page.illustration', ['variant' => $czIllusVariant])
+        </div>
+    </div>
+
 @elseif($type === 'html')
     <div class="czw-page-html">{!! $p['html'] ?? '' !!}</div>
 @endif

@@ -77,6 +77,7 @@
     data-cz-condensed="{{ $czLayout['condensed'] ? '1' : '0' }}"
     data-cz-footer="{{ $czLayout['footer'] }}"
     data-cz-boxed="{{ $czLayout['boxed'] ? '1' : '0' }}"
+    data-cz-audience="{{ $czLayout['audience'] ?? 'client' }}"
     data-cz-styled="1"
     data-cz-decoration="{{ $czDecoration }}"
     data-cz-preview-auth="{{ ($czPreviewAuth ?? false) ? '1' : '0' }}">
@@ -188,7 +189,7 @@
         }
 
         if (data.type === 'cloudzy-decoration' && typeof data.decoration === 'string') {
-            var choices = ['default', 'none', 'contour', 'aurora', 'mesh', 'orbs', 'grid', 'glow', 'noise'];
+            var choices = ['default', 'none', 'contour', 'aurora', 'mesh', 'orbs', 'grid', 'glow', 'noise', 'waves', 'blobs'];
             if (choices.indexOf(data.decoration) !== -1) {
                 root.setAttribute('data-cz-decoration', data.decoration);
             }

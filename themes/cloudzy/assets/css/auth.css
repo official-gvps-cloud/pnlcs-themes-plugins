@@ -284,3 +284,20 @@ html[data-cz-decoration="noise"] .cz-auth__brand-panel::before {
 @media (forced-colors: active) {
     .cz-auth__brand-panel::before { display: none; }
 }
+
+/* Phase-2 decoration choices shared with the client area: the split-auth
+   brand panel carries the same wave/blob language the body layers draw. */
+html[data-cz-decoration="waves"] .cz-auth__brand-panel::before {
+    background-image:
+        radial-gradient(circle at 50% 116%, transparent 34px, color-mix(in srgb, var(--cz-auth-primary) 11%, transparent) 34px 35px, transparent 36px),
+        radial-gradient(circle at 50% 124%, transparent 26px, color-mix(in srgb, var(--theme-accent, #f59e0b) 8%, transparent) 26px 27px, transparent 28px);
+    background-size: 156px 64px, 118px 54px;
+    background-repeat: repeat-x;
+    background-position: left bottom;
+}
+html[data-cz-decoration="blobs"] .cz-auth__brand-panel::before {
+    background-image:
+        radial-gradient(420px 360px at 0% 0%, color-mix(in srgb, var(--cz-auth-primary) 15%, transparent), transparent 72%),
+        radial-gradient(380px 340px at 100% 100%, color-mix(in srgb, var(--theme-accent, #f59e0b) 12%, transparent), transparent 74%),
+        radial-gradient(300px 280px at 100% 0%, color-mix(in srgb, var(--cz-auth-primary) 8%, transparent), transparent 76%);
+}

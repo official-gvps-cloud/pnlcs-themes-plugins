@@ -1,32 +1,35 @@
-# Repository guidance — local PNLCS 1.38.0
+# Repository guidance — local PNLCS 1.40.0
 
 ## Delegation for every task
 
-- Delegation uses OpenCode subagents only. The main agent plans the work
-  and delegates implementation. An explicit user routing choice always
-  takes priority over these defaults.
-- Defaults: `@general` for coding and multi-step tasks, `@explore`
-  (read-only) for codebase research and broad searches.
-- Use specialists selectively, no mandatory fanout: `@architect`
-  (architecture/planning), `@debugger` (diagnosing and resolving errors),
-  `@documentation` (technical docs), `@implementation` (focused
-  feature/fix production code), `@refactoring` (maintainability),
-  `@researcher` (external docs/APIs/libraries), `@reviewer`
-  (correctness/regressions), `@security` (defensive audit/dependencies),
-  `@tester` (writing/running tests).
+- Delegation goes through ZCode's **Agent** tool. The main agent plans
+  the work and delegates implementation. An explicit user routing choice
+  always takes priority over these defaults.
+- Defaults: `Code-Implementation` for coding and multi-step tasks,
+  `Explore` (read-only) for codebase research and broad searches.
+- Use specialists selectively, no mandatory fanout: `Architecture-Analysis`
+  (architecture/planning), `architecture-critic` (adversarial design
+  review), `Debugging-QA` (diagnosing and resolving errors,
+  verification), `Documentation` (technical docs), `Test-Engineer`
+  (writing/running tests), `code-simplifier` (maintainability),
+  `security-auditor` (defensive audit/dependencies).
 - Give the implementing agent the objective, package boundaries,
   acceptance criteria and relevant tests. Keep parallel assignments in
   separate files.
-- The main agent reviews the changes and independently verifies them in
-  the local runtime before reporting success. Never take a sub agent's
-  word for its own work: re-run the key checks (lint, tests, archive
-  inspection) and review the diffs before reporting success.
-- Every implementing agent must create and maintain a task list for its
-  assignment, marking items in progress and completed as it works, and
-  report progress against that list in its final report. If the agent
-  has no todo tool, track the same items as a manual checklist. If a
+- The main agent reviews the changes and independently re-verifies them
+  in the local runtime before reporting success. Never take a sub-agent's
+  word for its own work: re-run lint, tests, archive inspection and
+  review the diffs before reporting success.
+- Every implementing agent must create and maintain a TodoWrite task
+  list for its assignment, marking items in progress and completed as it
+  works, and report progress against that list in its final report. If a
   running agent stops tracking its list, send it a direct correction
   message.
+- Agents run in the background and notify on completion — never predict a
+  pending agent's results. Plan new work with
+  `EnterPlanMode`/`ExitPlanMode`; browser verification uses the
+  `browser-use:control-browser` skill (`mcp__node_repl__js`, in-app
+  browser).
 
 ## Durable guidance lives in this file
 
@@ -77,9 +80,9 @@ Linode declares itself in `pnlcs.json`, Cloudzy in `theme.json`, and the three a
 - Windows PHP Studio PHP 8.4 is at
   `%USERPROFILE%\.studio\php-bin\8.4.24-studio-2\`; use its `php.exe` when PHP
   is not on `PATH`.
-- The local PNLCS 1.38.0 runtime is
-  `$HOME/.cache/opencode/pnlcs-dev-latest/repo` (Windows:
-  `%USERPROFILE%\.cache\opencode\pnlcs-dev-latest\repo`). Check `repo/VERSION`;
+- The local PNLCS 1.40.0 runtime is
+  `$HOME/.cache/zcode/pnlcs-dev-latest/repo` (Windows:
+  `%USERPROFILE%\.cache\zcode\pnlcs-dev-latest\repo`). Check `repo/VERSION`;
   keep this path stable through future upgrades. For source sync, copy
   only the relevant package folders into the runtime; never use mirror/delete
   sync, overwrite `.env`, or replace runtime data/dependencies.
@@ -97,7 +100,7 @@ Linode declares itself in `pnlcs.json`, Cloudzy in `theme.json`, and the three a
   run PHPUnit with process-only environment variables, then stop that
   process and delete the data directory. Never leave the disposable
   instance running and never reuse it for the development app.
-- The existing `$base\mariadb-scratch-data\my.ini` still points `datadir` and `plugin-dir` at the removed `pnlcs-dev-1370` tree; verify/fix it or create a fresh disposable data directory before relying on port 3308.
+- The scratch `$base\mariadb-scratch-data\my.ini` was fixed on 2026-12-31 and now points at the `.cache\zcode` tree (port 3308); still verify it before relying on port 3308.
 - Local dev MariaDB credentials live in `$base\tmp\mariadb-dev-credentials.env`; never copy them into the repo.
 - Other test coverage includes Cloudzy Studio PHPUnit and JavaScript tests,
   plus SSL Nav Visibility and Checkout Credit checks. Run only the relevant
@@ -122,7 +125,7 @@ Linode declares itself in `pnlcs.json`, Cloudzy in `theme.json`, and the three a
 
 ```powershell
 $src = (Get-Location).Path
-$base = "$HOME\.cache\opencode\pnlcs-dev-latest"
+$base = "$HOME\.cache\zcode\pnlcs-dev-latest"
 $app = "$base\repo"
 $php = "$HOME\.studio\php-bin\8.4.24-studio-2\php.exe"
 $opts = @('-d',"sys_temp_dir=$base\tmp",'-d','memory_limit=1G')
@@ -131,18 +134,40 @@ Get-Content "$app\VERSION"
 Get-NetTCPConnection -State Listen -LocalPort 8098,3307,3308 -ErrorAction SilentlyContinue
 ```
 
-Reuse running services. If the development DB is down, use Git Bash to run
-`bash ~/.cache/opencode/pnlcs-dev-latest/start-mariadb.sh`. If 8098 is free,
-run in a separate PowerShell process with the variables above:
+Reuse running services. If the development DB is down, start MariaDB from
+Git Bash with `bash ~/.cache/zcode/pnlcs-dev-latest/start-mariadb.sh` — from
+PowerShell invoke Git Bash explicitly
+(`& 'C:\Program Files\Git\bin\bash.exe' "$base\start-mariadb.sh"`), because a
+bare `bash` in PowerShell resolves to WSL. If 8098 is free, run in a separate
+PowerShell process with the variables above:
 
 ```powershell
 Set-Location $app
 & $php @opts artisan serve --host=127.0.0.1 --port=8098
 ```
 
-## Local PNLCS 1.38.0 cron / scheduler (PHP Studio, Windows)
+## Windows specifics for this PC (verified 2026-12-31)
 
-The web server, scheduler and PHPUnit use the same upgraded 1.38.0 code in
+- `C:\Users\moran\.cache\zcode` carries a `Low Mandatory Level` integrity
+  label (`icacls C:\Users\moran\.cache\zcode /setintegritylevel (OI)(CI)L`);
+  MariaDB cannot create files in its datadir without it. If a future
+  move/new folder makes `mariadbd` fail with `Errcode: 13 "Permission denied"`,
+  re-apply that label.
+- `php artisan pnlcs:update` (PNLCS's own updater) needs Windows **Developer
+  Mode** ON (the release package ships one symlink, `public/themes → ../themes`,
+  and Windows refuses symlinks without it) and must run with Windows bsdtar
+  first on PATH, because Git's GNU tar cannot parse `C:\` archive paths:
+  `export PATH="/c/Users/moran/.cache/zcode/pnlcs-dev-latest/tmp/tools:$PATH"`
+  (a copy of `C:\Windows\System32\tar.exe` lives in `tmp\tools`). Run it with
+  process-only `MAIL_MAILER=log` so its completion notification can never leave
+  the machine. `php artisan pnlcs:update <version> -v --check` is read-only.
+- Plan mode blocks Bash beyond trivially read-only commands (use Read/Explore
+  agents); the Mimosa PreToolUse hook blocks Bash writes to source files (use
+  Write/Edit) and sometimes misreads greps on PHP files as writes (use Read).
+
+## Local PNLCS 1.40.0 cron / scheduler (PHP Studio, Windows)
+
+The web server, scheduler and PHPUnit use the same upgraded 1.40.0 code in
 `$app`. Keep the existing `pnlcs-dev-latest` path. The authoritative version
 is `(Get-Content "$app\VERSION" -Raw).Trim()`, not the folder suffix.
 PNLCS defines jobs in `$app\routes\console.php`. The long-running command is
@@ -197,8 +222,11 @@ Check `http://127.0.0.1:8098/client/store/configure/linode-vps` in both
 schemes. Use the module-managed OS group and the custom Hostname field.
 Debian 12 has no surcharge. Leave the old test group “Linode options”
 unlinked. VPS products do not offer domains. Stop at cart/checkout.
-The local Laravel vendor copy has Windows cache write checks adjusted for
-sandbox ACLs. Dependency reinstalls may undo that workaround.
+The runtime's `vendor/` is the stock copy shipped in the release package
+plus dev dependencies restored with `composer install` (the package ships
+production-only; PHPUnit/pest/mockery come from the dev install). No local
+vendor patches are needed on this PC (verified 2026-12-31: stock Laravel
+passes `view:cache`).
 
 ## Tests and releases
 
@@ -206,10 +234,11 @@ sandbox ACLs. Dependency reinstalls may undo that workaround.
   `node --test themes/cloudzy/tests/*.test.cjs` (set `PNLCS_ROOT` to a
   PNLCS install containing `vendor/autoload.php` or rendered tests are
   skipped) and `git diff --check`. PHP lint alone cannot check compiled
-  Blade. Baseline on 2026-12-21 (pre-change): Linode 226 tests / 1,218
-  assertions; Cloudzy Studio + SSL Nav Visibility PHPUnit 155 tests /
-  4,419 assertions; combined Node 78 tests. These will move as tests are
-  added. Hero-globe and other theme asset query versions are read from
+  Blade. Baseline on 2026-12-31 against the PNLCS 1.40.0 runtime: Cloudzy
+  Studio PHPUnit 312 tests / 6,033 assertions; SSL Nav Visibility 23 / 72
+  (together 335 / 6,105); combined Node 132 tests (Studio 88 + theme 44).
+  Linode was last measured 2026-12-30 on 1.38.0: 271 tests / 1,424
+  assertions (disposable MariaDB). These will move as tests are added. Hero-globe and other theme asset query versions are read from
   `theme.json` (`asset_version`), so the old view-vs-test version drift
   class is closed.
 - From `$app\modules\Addons\CloudzyStudio` or `$app\modules\Addons\SslNavVisibility`:

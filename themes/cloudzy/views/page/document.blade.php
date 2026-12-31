@@ -53,8 +53,18 @@
         $columnCount = max(1, count($columns));
         $defaultSpan = (int) floor(12 / $columnCount);
         $bgStyle = '';
-        if (is_string($background) && str_starts_with($background, '#')) {
-            $bgStyle = 'background:'.$background.';';
+        // The sanitizer normalises background colours through Palette, but the
+        // view must not trust that alone: only a palette-valid hex paints.
+        $bgHex = null;
+        if (is_string($background) && $background !== '') {
+            if (class_exists(\Modules\Addons\CloudzyStudio\Support\Palette::class)) {
+                $bgHex = \Modules\Addons\CloudzyStudio\Support\Palette::normalize($background);
+            } elseif (preg_match('/^#[0-9a-fA-F]{3,8}$/', $background) === 1) {
+                $bgHex = $background;
+            }
+        }
+        if ($bgHex !== null) {
+            $bgStyle = 'background:'.$bgHex.';';
             $bgClass = '';
         }
     @endphp

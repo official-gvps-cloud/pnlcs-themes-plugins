@@ -177,4 +177,49 @@ final class StyleTest extends TestCase
             $this->assertArrayHasKey(Style::OLD_PRESET_MAP[$old], Style::presets());
         }
     }
+
+    public function test_shadow_hue_input_feeds_the_shadow_tokens(): void
+    {
+        $inputs = Style::sanitizeInputs(['shadow_hue' => '#FF0000'] + Style::INPUT_DEFAULTS);
+        $this->assertSame('#ff0000', $inputs['shadow_hue']);
+
+        foreach (['light', 'dark'] as $mode) {
+            $tokens = Style::generate($inputs, $mode);
+            $this->assertStringContainsString('rgba(255, 0, 0,', $tokens['shadow_md'], "$mode shadow hue");
+            $this->assertStringContainsString('rgba(255, 0, 0,', $tokens['card_shadow'], "$mode card shadow hue");
+            $this->assertTrue(Style::tokenIsValid('shadow_md', $tokens['shadow_md']));
+            $this->assertTrue(Style::tokenIsValid('card_shadow', $tokens['card_shadow']));
+        }
+    }
+
+    public function test_empty_or_invalid_shadow_hue_keeps_the_derived_hue(): void
+    {
+        foreach (['' , 'not-a-colour', 'evil<script>'] as $hue) {
+            $inputs = Style::sanitizeInputs(['shadow_hue' => $hue] + Style::INPUT_DEFAULTS);
+            $this->assertSame('', $inputs['shadow_hue']);
+        }
+
+        $auto = Style::generate(Style::INPUT_DEFAULTS, 'light');
+        $this->assertSame($auto['shadow_md'], Style::generate(['shadow_hue' => ''] + Style::INPUT_DEFAULTS, 'light')['shadow_md']);
+        $this->assertSame($auto['card_shadow'], Style::generate(['shadow_hue' => ''] + Style::INPUT_DEFAULTS, 'light')['card_shadow']);
+        // Dark mode still falls back to pure black when no hue is chosen.
+        $dark = Style::generate(Style::INPUT_DEFAULTS, 'dark');
+        $this->assertStringContainsString('rgba(0, 0, 0,', $dark['shadow_md']);
+    }
+
+    public function test_derived_scale_returns_five_display_steps(): void
+    {
+        $scale = Style::derivedScale('#2062C4');
+        $this->assertCount(5, $scale);
+        $this->assertSame('Base', $scale[2]['label']);
+        $this->assertSame('#2062c4', $scale[2]['hex']);
+        foreach ($scale as $step) {
+            $this->assertNotSame('', Palette::normalize($step['hex']), $step['label']);
+        }
+        // Tints lighten, shades darken.
+        $this->assertGreaterThan(Palette::luminance($scale[2]['hex']), Palette::luminance($scale[0]['hex']));
+        $this->assertLessThan(Palette::luminance($scale[2]['hex']), Palette::luminance($scale[4]['hex']));
+        // A garbage colour still degrades to the neutral default scale.
+        $this->assertCount(5, Style::derivedScale('not-a-colour'));
+    }
 }
