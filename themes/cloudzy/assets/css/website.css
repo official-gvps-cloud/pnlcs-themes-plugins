@@ -1481,7 +1481,7 @@ html[data-theme="dark"] .czw-docker-app__mark { border-color: hsl(var(--czw-app-
 
 /* Editor chrome (widget/section bars, drop zones) is never content: keep it
    out of every typography preset so the canvas controls stay readable. */
-.czw-el-fs :is(h1,h2,h3,h4,h5,h6,p,span,a,li,button,strong,em,small):not(.czw-edit-chrome, .czw-edit-chrome *) { font-size: var(--czw-el-fs) !important; }
+.czw-el-fs :is(h1,h2,h3,h4,h5,h6,p,span,a,li,button,strong,em,small):not(.czw-edit-chrome, .czw-edit-chrome *, .czw-btn, .czw-btn *) { font-size: var(--czw-el-fs) !important; }
 /* Text size scales content text, never action buttons: .czw-btn keeps its
    own typography (and the inner span inherits the button, not the preset). */
 .czw-el-fs :is(.czw-btn, .czw-btn *) { font-size: var(--czw-el-btn-fs, var(--czw-btn-fs, 14.5px)) !important; }

@@ -2,7 +2,7 @@
 
 A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. Sidebar or topbar navigation, an optional dual context column, one design-token system, and light/dark schemes — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.2.0 · Targets PNLCS 1.40.x and PHP 8.4+ · Requires PNLCS `>=1.37 <2`.
+Version 1.2.1 · Targets PNLCS 1.40.x and PHP 8.4+ · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
@@ -91,6 +91,10 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 - **Dark mode looks off** — with the Studio active, dark tokens come from the Style Builder's dark scheme; without it, the theme ships a fallback dark palette.
 
 ## Changelog
+
+### 1.2.1 - 2027-01-02
+
+- Website builder text-size presets no longer override the independent button-size setting, in the canvas or on published pages.
 
 ### 1.2.0 - 2027-01-01
 

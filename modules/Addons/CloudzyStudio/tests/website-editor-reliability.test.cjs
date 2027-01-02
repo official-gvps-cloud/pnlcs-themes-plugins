@@ -120,7 +120,9 @@ test('text size presets scale content text but never action buttons', () => {
     assert.ok(buttonRuleAt > generalRuleAt, 'button exclusion must come after the general rule');
     assert.match(websiteCssSource, /\.czw-el-fs :is\(\.czw-btn, \.czw-btn \*\)\s*\{\s*font-size:\s*var\(--czw-el-btn-fs, var\(--czw-btn-fs, 14\.5px\)\) !important;/);
     assert.match(websiteCssSource, /\.czw-el-btn-fs :is\(\.czw-btn, \.czw-btn \*\)\s*\{\s*font-size:\s*var\(--czw-el-btn-fs\) !important;/);
-    assert.match(websiteCssSource, /\.czw-el-fs :is\([^)]*\):not\(\.czw-edit-chrome, \.czw-edit-chrome \*\)\s*\{/);
+    // Exclude the button and its descendants from the text rule itself:
+    // its :not() specificity otherwise beats the later button-size rules.
+    assert.match(websiteCssSource, /\.czw-el-fs :is\([^)]*\):not\(\.czw-edit-chrome, \.czw-edit-chrome \*, \.czw-btn, \.czw-btn \*\)\s*\{/);
     assert.match(websiteCssSource, /\.czw-el-fw :is\([^)]*\):not\(\.czw-edit-chrome, \.czw-edit-chrome \*\)\s*\{/);
     assert.match(websiteCssSource, /\.czw-btn, \.btn-primary\s*\{[^}]*--czw-btn-fs:\s*14\.5px;[^}]*font-size:\s*var\(--czw-el-btn-fs, var\(--czw-btn-fs\)\);/s);
     assert.match(websiteCssSource, /\.czw-btn, \.btn-primary\s*\{[^}]*padding:\s*0\.83em 1\.79em;/s);

@@ -1,8 +1,8 @@
 {
     "name": "Cloudzy",
     "slug": "cloudzy",
-    "version": "1.2.0",
-    "asset_version": "1.3.8",
+    "version": "1.2.1",
+    "asset_version": "1.3.9",
     "author": "GVPS",
     "description": "Clean, Lagom-style client area for PNLCS. One sidebar or a topbar, a Style Builder with live preview, light and dark schemes — every colour, font, radius and shadow generated from your brand.",
     "screenshot": "screenshot.svg",
