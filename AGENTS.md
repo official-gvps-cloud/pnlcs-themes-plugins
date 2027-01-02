@@ -41,7 +41,19 @@
   holds them. Do not invent or reference memory tools that do not exist.
 - The user handles every commit personally. Never stage, commit, push
   or upload on their behalf; prepare the worktree and report, then let
-  the user commit.
+  the user commit. CORRECTION 2026-12-31 (cost the v1.1.0 zips their
+  first push): "prepare the worktree" means **never leave new files
+  untracked without saying so**. Git only commits files it already
+  tracks, so a plain commit silently drops brand-new files (`dist/*.zip`,
+  new sources). After packaging or adding files, state explicitly which
+  paths are untracked and need `git add`; when the user tells you to
+  commit/push ("do it") that instruction overrides the rule above — run
+  `git add -A` → commit → push yourself and report the sha. If the
+  Mimosa commit gate refuses `git commit` (it blocks while the project
+  has high findings — currently false positives on `$shell->exec()`
+  test-double calls in `modules/Servers/Linode/tests/LinodeShellTest.php`),
+  say so in one line and hand the commit back immediately; do not
+  investigate or route around it.
 
 ## Web research and connected apps
 

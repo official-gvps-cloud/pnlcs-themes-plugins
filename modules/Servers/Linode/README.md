@@ -2,7 +2,7 @@
 
 Sell and provision Linode compute instances from PNLCS: create, suspend, unsuspend, terminate, resize, reset the root password, power control and backup snapshots from the service pages, plus usage metrics and a client-area instance card. The module is built on the PNLCS module platform: the server form, credentials, product card, panels and usage tiles are declared by the module itself, so nothing in the PNLCS core is edited.
 
-Version 1.0.3 · Author GVPS · Requires PNLCS 1.36-1.x (1.40.0 supported) · PHP 8.4
+Version 1.0.4 · Author GVPS · Targets PNLCS 1.40.x · Requires PNLCS 1.36-1.x (<2) · PHP 8.4+
 
 ## Contents
 
@@ -22,8 +22,8 @@ Version 1.0.3 · Author GVPS · Requires PNLCS 1.36-1.x (1.40.0 supported) · PH
 
 ## Requirements
 
-- PNLCS 1.36 or later, below 2.0.
-- PHP 8.4.
+- PNLCS 1.40.x (1.40.0 reviewed); the module manifest also supports PNLCS 1.36 or later, below 2.0.
+- PHP 8.4 or later.
 - A Linode account and a Linode Personal Access Token.
 - No `composer install`: the module uses Laravel's HTTP client and the classes PNLCS already ships.
 
@@ -135,13 +135,13 @@ The OS cards keep the original **Operating system** select for pricing and submi
 
 The **Store URL** field on the Linode card edits the product's slug - the segment after `/client/store/configure/`. PNLCS derives it from the product name and has no admin field for it, so a renamed product can keep an old URL. The value is sanitized and made unique (`-2`, `-3`, ...) when another product already uses it, and old links stop working when it changes.
 
-The order answers are read when the instance is built: a supplied root password (at least 10 characters with letters and numbers) is used instead of a generated one, SSH keys are installed with the product's, backups and private IPv4 follow the customer's choice, and the hostname wins over the service domain. The plain-text password answer is deleted once the password is stored encrypted on the service. On the configure page a view creator strips the root-password question from old input before the core partial's `old()` call, so a validation redirect never renders the password in clear text; a standalone mask script works independently of the checkout wizard.
+The order answers are read when the instance is built: a supplied root password (at least 10 characters with letters and numbers) is used instead of a generated one, SSH keys are installed with the product's, backups and private IPv4 follow the customer's choice, and the hostname wins over the service domain. Pre-payment validation enforces the same password rules as provisioning (a blank answer still auto-generates one). The plain-text password answer is deleted after provisioning; the root password is not kept on the service record once provisioning completes. On the configure page a view creator strips the root-password question from old input before the core partial's `old()` call, so a validation redirect never renders the password in clear text; the mask script masks the field once and disconnects its observer, so the checkout wizard's Show/Hide toggle keeps working.
 
 ## What the module does
 
 | PNLCS action | Linode API |
 |---|---|
-| Create | `POST /v4/linode/instances` (the customer's checkout choices are applied; the root password is stored encrypted on the service) |
+| Create | `POST /v4/linode/instances` (the customer's checkout choices are applied; the root password is held encrypted during an in-flight create and cleared from the service after provisioning) |
 | Suspend | `POST /v4/linode/instances/{id}/shutdown` |
 | Unsuspend | `POST /v4/linode/instances/{id}/boot` |
 | Terminate | `DELETE /v4/linode/instances/{id}` |
@@ -220,7 +220,7 @@ PNLCS records an upgrade as completed and moves the billing even when the server
 
 ### Staff page
 
-A Linode instance card (status, region, plan, image, public and private IPs, created, Cloud Manager link) plus boot/shutdown/reboot/snapshot and status-refresh buttons in Module Actions.
+A Linode instance card (status, region, plan, image, public and private IPs, created, Cloud Manager link) plus boot/shutdown/reboot/snapshot and status-refresh buttons in Module Actions. A pending create shows **Reconcile pending create**, and **Refresh status** explains `CREATE_RECONCILIATION_PENDING` instead of a bare `NO_INSTANCE`. A cancelled or terminated service is not offered the button, and the action refuses them fail-closed: reconciliation would reactivate an ended order - **Terminate** is the safe path there (it reconciles the pending create by tag and deletes the instance without ever activating the service).
 
 ### Client page
 
@@ -235,7 +235,9 @@ PNLCS's own panel design (`sv-*` classes, like the Panelica hosting page):
 - The server record's hostname and address are hidden via `servicePageHides()` - they are the Linode API endpoint, `api.linode.com`, not the customer's machine. The instance's own details are shown instead.
 - There is no "Open in Linode" link for customers: Cloud Manager belongs to the operator's Linode account, not theirs.
 - A stale recorded status (for example "provisioning" long after the instance is up) hides status-dependent buttons; **Refresh status** re-reads the instance and stores what Linode reports.
-- On activation the customer receives a **`Your {brand} server is ready!`** email with the IP addresses, plan, region, image and a link to the service page - PNLCS's own welcome mail cannot carry these (it prints the API host as the panel URL). Neither the ready nor the reinstall email (`Your {brand} server was reinstalled`) contains the root password: it is stored encrypted on the service and can be replaced from the service page's **Reset root password** form, so a retained or forwarded mailbox never holds it.
+- On activation the customer receives a **`Your {brand} server is ready!`** email with the IP addresses, plan, region, image and a link to the service page - PNLCS's own welcome mail cannot carry these. The root password is no longer stored on the service record after provisioning, so PNLCS's welcome email cannot contain it; the ready and reinstall emails (`Your {brand} server was reinstalled`) never contain it either, and the password can be replaced from the service page's **Reset root password** form, so a retained or forwarded mailbox never holds it.
+- **Documented core interaction (not worked around)**: PNLCS's own welcome mail is queued with `SerializesModels` and re-reads `services.password` when the queue delivers the mail, not when it was queued. The module blanks the root password at activation (the create and reconcile paths both finish with an empty password field), so a healthy queue delivers a welcome mail without a credential. If the queue is backlogged and a root password is reset (service page or reinstall) before that queued mail is delivered, the welcome mail prints that reset password - the customer's own credential, sent to the customer's own address. A hard guarantee needs a core-side snapshot of the service at queue time, which a module cannot change.
+- **Documented limitation**: core builds the welcome email's "Control Panel" URL from the server record, so for Linode it still shows https://api.linode.com:443 — a module cannot suppress this line; no credentials are included.
 
 ## Tests
 
@@ -246,9 +248,18 @@ cd modules/Servers/Linode
 ../../../vendor/bin/phpunit -c phpunit.xml
 ```
 
-The suite covers `LinodeModuleTest`, `LinodeShellTest`, `LinodeLossGuardTest` and `LinodeTransferBillingTest` (271 test methods, including the host-key confirmation and expected-fingerprint flow, the package-change marker and retry, transfer corroboration/re-baseline/legacy-rate recovery, and the store-specs warm); PNLCS 1.40.0 is supported alongside 1.36-1.39, including products priced by their options, the admin dark theme and the unthrottled core usage route the module now throttles. `phpunit.xml` bootstraps the PNLCS install's `vendor/autoload.php`, sets `APP_ENV=testing`, and every HTTP and SSH call is faked, so no API token is needed. The default configuration uses in-memory SQLite; on PNLCS 1.38, whose core migrations contain MySQL-only SQL, point `DB_CONNECTION=mysql` at a disposable test database instead (see `test-suite.md`).
+The suite covers `LinodeModuleTest`, `LinodeShellTest`, `LinodeLossGuardTest` and `LinodeTransferBillingTest` (297 test methods, including the host-key confirmation and expected-fingerprint flow, the package-change marker and retry, transfer corroboration/re-baseline/legacy-rate recovery, the store-specs warm, the pending-create reconciliation and termination guards, and the welcome-mail credential checks); PNLCS 1.40.0 is supported alongside 1.36-1.39, including products priced by their options, the admin dark theme and the unthrottled core usage route the module now throttles. `phpunit.xml` bootstraps the PNLCS install's `vendor/autoload.php`, sets `APP_ENV=testing`, and every HTTP and SSH call is faked, so no API token is needed. The default configuration uses in-memory SQLite; on PNLCS 1.38, whose core migrations contain MySQL-only SQL, point `DB_CONNECTION=mysql` at a disposable test database instead (see `test-suite.md`).
 
 ## Version and changelog
+
+**1.0.4** (2027-01-01)
+
+- Pending creates are visible: the admin panel shows **Reconcile pending create**, status refresh explains `CREATE_RECONCILIATION_PENDING` instead of a bare `NO_INSTANCE`, and a pending create no longer reports the service as unprovisioned.
+- Termination with no recorded instance now first reconciles an ambiguous create by tag and refuses with a retryable error when provider state cannot be proven — no silent terminate and no orphaned instances. A queued create retry can never reactivate a cancelled or terminated service, and pending-create recovery preserves the backups-enabled flag. That reconciliation inside termination only records the instance to delete: the service is never marked active there and no ready mail is sent (a failed delete leaves the service in its original state with the recorded id retryable), and the **Reconcile pending create** action is withheld and refused for cancelled or terminated services.
+- The usage snapshot lock TTL is raised from 30s to 120s, with a cache re-check under the lock so a request that waited for the lock does not repeat provider work; negative caching and hourly transfer billing are unchanged.
+- Checkout root-password field masks once and disconnects its observer, so the wizard's Show/Hide toggle keeps working; pre-payment validation enforces the same password rules as provisioning (a blank answer still auto-generates one). The Show/Hide toggle now also clears the `-webkit-text-security` mask inline on Show and restores it on Hide, so Show really reveals in Chromium/Edge/Safari (the stylesheet disc rule stays as the no-JS fallback). The root password is no longer stored on the service record after provisioning, so PNLCS's welcome email cannot contain it.
+- **Documented limitation**: core builds the welcome email's "Control Panel" URL from the server record, so for Linode it still shows https://api.linode.com:443 — a module cannot suppress this line; no credentials are included.
+- All provider operations in tests are mocked; no real resources are touched.
 
 **1.0.3** (2026-12-26)
 
@@ -256,7 +267,7 @@ The suite covers `LinodeModuleTest`, `LinodeShellTest`, `LinodeLossGuardTest` an
 - Security: a staff **Retry pending plan change** runs only the stored marker consent (`backups_intent` / `private_ip_intent`) — the live service options are no longer passed to the apply steps, so a retry cannot enable or disable Backups or the Private IPv4 address against what the customer acknowledged. Every customer- and staff-facing action — suspend, unsuspend, terminate, password reset, plan change, refresh, rename, password, rdns, rescue, snapshot, restore, rebuild, power, re-baseline, retry — and the live usage snapshot check `instanceId()` before `getServer()`, and an unprovisioned service lists no customer actions and is never bound to a server (only `create()`, the provisioning path itself, picks a server), so no request can bind a Linode server outside provisioning's placement and capacity checks.
 - Security: the live usage path wraps its three provider reads in a non-blocking cache lock (concurrent requests get the last snapshot), negatively caches an all-failed read for 15 seconds, and the core `client.services.usage` route — unthrottled in PNLCS — is given `throttle:30,1` by the module.
 - Security: on the configure page the root-password question is removed from repopulated old input by a view creator registered on the core custom-fields partial — its `old()` call runs while the page's content section is captured, before the layout's head hook could clean the session — so a validation redirect never renders the password in clear text; the head hook cleans the session as a second layer and a standalone script masks the field independently of the checkout wizard. The field keeps core's text type because PNLCS has no password custom-field type. The reinstall form says a blank password is generated and saved on the service (reset from the service page), matching the reinstall email, which never contains it.
-- Docs and tests: the suite is documented at 271 test methods, with PNLCS 1.40.0 supported alongside 1.36-1.39.
+- Docs and tests: the suite is documented at 291 test methods, with PNLCS 1.40.0 supported alongside 1.36-1.39.
 
 **1.0.2**
 

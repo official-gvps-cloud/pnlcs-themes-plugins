@@ -383,6 +383,82 @@ HTML;
 
 
 /**
+ * Pre-payment root-password check (the WHMCS ShoppingCartValidateCheckout
+ * point, fired by CartController::processCheckout before the order exists).
+ * A non-blank answer to a Linode product's "Root password" question must
+ * already meet the rules provisioning enforces (at least 10 characters with
+ * letters and numbers) — the field is plain text, so core cannot regex it and
+ * the customer would only learn of a weak choice from a failed create job
+ * after paying. A blank answer stays eligible for automatic generation.
+ * Never calls the provider; reads the posted cart only.
+ */
+add_hook('ShoppingCartValidateCheckout', 10, function ($vars) {
+    $cart = $vars['cart'] ?? null;
+    // The Cart model keeps its payload as a JSON string in the data column
+    // (no Eloquent cast), so decode it; an array is accepted for robustness.
+    $payload = null;
+    if (is_object($cart)) {
+        $payload = is_string($cart->data ?? null) ? json_decode($cart->data, true) : ($cart->data ?? null);
+    } elseif (is_array($cart)) {
+        $payload = $cart;
+    }
+    $items = is_array($payload) ? ($payload['items'] ?? []) : [];
+    if (! is_array($items) || $items === []) {
+        return [];
+    }
+
+    $products = [];
+    foreach ($items as $item) {
+        if (($item['type'] ?? '') === 'product' && is_numeric($item['product_id'] ?? null)) {
+            $products[(int) $item['product_id']][] = $item;
+        }
+    }
+    if ($products === []) {
+        return [];
+    }
+
+    // The custom-field ids that carry a root password per product, from the
+    // same names the product page creates the field with.
+    $module = app(\Modules\Servers\Linode\LinodeModule::class);
+    $looksValid = new \ReflectionMethod($module, 'passwordLooksValid');
+
+    $refusals = [];
+    foreach (array_keys($products) as $productId) {
+        $product = \App\Models\Product::find($productId);
+        if (! $product || $product->server_type !== 'linode') {
+            continue;
+        }
+
+        $passwordFieldIds = \App\Models\CustomField::productFields($productId)
+            ->whereIn('field_name', ['Root password', 'linode_root_password'])
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        if ($passwordFieldIds === []) {
+            continue;
+        }
+
+        foreach ($products[$productId] as $item) {
+            $answers = is_array($item['custom_fields'] ?? null) ? $item['custom_fields'] : [];
+            foreach ($passwordFieldIds as $id) {
+                $value = trim((string) ($answers[$id] ?? $answers[(string) $id] ?? ''));
+                if ($value === '') {
+                    continue; // Blank: the module generates one.
+                }
+
+                $looksValid->setAccessible(true);
+                if (! $looksValid->invoke($module, $value)) {
+                    $refusals[] = 'The root password for '.$product->name.' needs at least 10 characters with letters and numbers (or leave it empty to have one generated).';
+                }
+            }
+        }
+    }
+
+    return $refusals;
+});
+
+
+/**
  * The store configure page renders the Linode "Operating system" option as a
  * plain select. This upgrades it to the OS cards in place, client-side, so
  * the core select (and its price logic) keeps working.

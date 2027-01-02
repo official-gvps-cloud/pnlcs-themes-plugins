@@ -23,8 +23,10 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Testing\Fakes\MailFake;
 use Illuminate\Support\Sleep;
 use Modules\Servers\Linode\LinodeModule;
 
@@ -213,7 +215,9 @@ class LinodeModuleTest extends BaseTestCase
         $this->service->refresh();
         $this->assertSame('active', $this->service->status);
         $this->assertSame('root', $this->service->username);
-        $this->assertNotEmpty($this->service->password);
+        // The root password is blanked once provisioning completes: core's
+        // welcome mail prints this field, and no mail copy may hold it.
+        $this->assertNull($this->service->password);
         $this->assertSame(81920, $this->service->disk_limit);
 
         $data = $this->service->module_data;
@@ -2995,10 +2999,12 @@ class LinodeModuleTest extends BaseTestCase
                 && ($body['label'] ?? '') === 'ordered-host';
         });
 
-        $this->assertSame('CustomerPass123', $this->service->refresh()->password);
+        // The customer's own password was sent to Linode (asserted above) but
+        // is not kept on the service: core's welcome mail prints this field,
+        // and no mail copy may hold the credential.
+        $this->assertNull($this->service->refresh()->password);
 
-        // The plain-text answer is deleted once the password is on the
-        // service, encrypted.
+        // The plain-text answer is deleted once the password was used.
         $this->assertDatabaseMissing('custom_field_values', ['field_id' => $passwordField->id, 'rel_id' => $this->service->id]);
     }
 
@@ -3412,6 +3418,9 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertStringContainsString('control.disabled = true', $html);
         $this->assertStringContainsString("input.type = 'password'", $html);
         $this->assertStringContainsString('aria-pressed', $html);
+        // The Show toggle clears the standalone hook's -webkit-text-security
+        // override on reveal and restores the disc mask on hide.
+        $this->assertStringContainsString("input.style.webkitTextSecurity = showPassword ? 'none' : 'disc'", $html);
         $this->assertStringContainsString('SSH public keys', $html);
         $this->assertStringContainsString('Cloud-init user data', $html);
         $this->assertStringContainsString('hostnameValue.textContent', $html);
@@ -5874,6 +5883,1006 @@ class LinodeModuleTest extends BaseTestCase
         $this->assertContains('4 GB RAM', array_column($cards[route('client.store.configure', $product, false)]['rows'], 1));
     }
 
+    // ─────────────────────────── pending create visibility ───────────────────────────
+
+    public function test_a_pending_create_is_not_reported_as_unprovisioned(): void
+    {
+        $this->service->forceFill(['status' => 'pending', 'module_data' => ['linode_create_pending' => true]])->save();
+
+        // The ambiguous create has a claim on the provider: the page must not
+        // offer Create (a second POST) and must not say nothing is on the
+        // server - it may be there without the record knowing its id.
+        $this->assertTrue($this->module->isProvisioned($this->service));
+        $this->assertNull($this->module->accountOnServer($this->service));
+
+        // Without the marker the old answers stand.
+        $this->service->forceFill(['module_data' => []])->save();
+        $this->assertFalse($this->module->isProvisioned($this->service));
+        $this->assertFalse($this->module->accountOnServer($this->service));
+    }
+
+    public function test_a_pending_create_gets_a_reconcile_action_and_a_refresh_explanation(): void
+    {
+        $this->service->forceFill(['status' => 'pending', 'module_data' => ['linode_create_pending' => true]])->save();
+
+        $this->assertArrayHasKey('serverReconcileCreate', $this->module->adminActions($this->service));
+
+        Http::fake();
+
+        $refresh = $this->module->serverRefresh($this->service);
+        $this->assertFalse($refresh['success']);
+        $this->assertSame('CREATE_RECONCILIATION_PENDING', $refresh['error_code']);
+        $this->assertStringContainsString('Reconcile pending create', $refresh['message']);
+        Http::assertNothingSent();
+
+        // Without the marker refresh explains the missing instance as before.
+        $this->service->forceFill(['module_data' => []])->save();
+        $plain = $this->module->serverRefresh($this->service);
+        $this->assertSame('NO_INSTANCE', $plain['error_code']);
+    }
+
+    public function test_the_reconcile_action_records_a_tagged_instance_without_a_post(): void
+    {
+        $this->service->forceFill(['status' => 'pending', 'module_data' => ['linode_create_pending' => true]])->save();
+
+        $posts = 0;
+        Http::fake(function ($request) use (&$posts) {
+            if ($request->method() === 'POST' && str_ends_with($request->url(), '/linode/instances')) {
+                $posts++;
+
+                return Http::response([], 500);
+            }
+
+            return Http::response(['data' => [[
+                'id' => 555,
+                'label' => 'web01.example.com',
+                'tags' => ['cloud-vps-'.$this->service->id],
+                'status' => 'provisioning',
+                'region' => 'us-east',
+                'type' => 'g6-standard-2',
+                'image' => 'linode/ubuntu24.04',
+                'specs' => ['disk' => 81920],
+                'backups' => ['enabled' => true],
+            ]], 'page' => 1, 'pages' => 1, 'results' => 1], 200);
+        });
+
+        $result = $this->module->serverReconcileCreate($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        $this->assertSame(0, $posts);
+        $this->assertSame(555, $this->service->refresh()->module_data['linode_id']);
+        $this->assertFalse((bool) $this->service->module_data['linode_create_pending']);
+    }
+
+    public function test_the_reconcile_action_refuses_without_a_marker_or_reports_the_search(): void
+    {
+        $this->withInstance(status: 'running');
+
+        $already = $this->module->serverReconcileCreate($this->service);
+        $this->assertTrue($already['success']);
+        $this->assertStringContainsString('already recorded', $already['message']);
+
+        $this->service->forceFill(['status' => 'pending', 'module_data' => []])->save();
+        $none = $this->module->serverReconcileCreate($this->service);
+        $this->assertFalse($none['success']);
+        $this->assertSame('NO_PENDING_CREATE', $none['error_code']);
+
+        // A search that finds nothing keeps the marker and stays retryable.
+        $this->service->forceFill(['module_data' => ['linode_create_pending' => true]])->save();
+        Http::fake([
+            'api.linode.com/v4/linode/instances*' => Http::response(['data' => [], 'page' => 1, 'pages' => 1, 'results' => 0], 200),
+        ]);
+        $search = $this->module->serverReconcileCreate($this->service);
+        $this->assertFalse($search['success']);
+        $this->assertTrue($search['retryable']);
+        $this->assertSame('CREATE_RECONCILIATION_PENDING', $search['error_code']);
+        $this->assertTrue((bool) $this->service->refresh()->module_data['linode_create_pending']);
+    }
+
+    // ─────────────────────────── terminate guard ───────────────────────────
+
+    public function test_terminate_reconciles_a_pending_create_then_deletes_the_instance(): void
+    {
+        $this->service->forceFill(['status' => 'pending', 'module_data' => ['linode_create_pending' => true]])->save();
+
+        $posts = 0;
+        Http::fake(function ($request) use (&$posts) {
+            $url = $request->url();
+            if ($request->method() === 'POST' && str_ends_with($url, '/linode/instances')) {
+                $posts++;
+
+                return Http::response([], 500);
+            }
+            if ($request->method() === 'DELETE' && str_ends_with($url, '/linode/instances/555')) {
+                return Http::response([], 200);
+            }
+
+            return Http::response(['data' => [[
+                'id' => 555,
+                'label' => 'web01.example.com',
+                'tags' => ['cloud-vps-'.$this->service->id],
+                'status' => 'running',
+                'region' => 'us-east',
+                'type' => 'g6-standard-2',
+                'image' => 'linode/ubuntu24.04',
+                'specs' => ['disk' => 81920],
+            ]], 'page' => 1, 'pages' => 1, 'results' => 1], 200);
+        });
+
+        $result = $this->module->terminate($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        $this->assertSame(0, $posts);
+        Http::assertSent(fn ($request) => $request->method() === 'DELETE'
+            && str_ends_with($request->url(), '/instances/555'));
+        $this->assertSame('terminated', $this->service->refresh()->status);
+        $this->assertSame([], $this->service->module_data);
+    }
+
+    public function test_terminate_recovery_never_activates_the_service_or_sends_a_ready_mail(): void
+    {
+        $fake = $this->swapRecordingMailFake();
+
+        // A pending create mid-termination, and a cancelled service whose
+        // stale pending marker was kept forever: neither may come back active
+        // on the way to the delete.
+        $posts = 0;
+        foreach (['pending', 'cancelled'] as $status) {
+            $this->service->forceFill(['status' => $status, 'module_data' => ['linode_create_pending' => true]])->save();
+
+            // Http::fake() merges stubs rather than replacing them, so the
+            // POST counter is shared and each iteration clears the recorded
+            // requests before its own terminate call.
+            Http::fake(function ($request) use (&$posts) {
+                $url = $request->url();
+                if ($request->method() === 'POST' && str_ends_with($url, '/linode/instances')) {
+                    $posts++;
+
+                    return Http::response([], 500);
+                }
+                if ($request->method() === 'DELETE' && str_ends_with($url, '/linode/instances/555')) {
+                    return Http::response([], 200);
+                }
+
+                return Http::response(['data' => [[
+                    'id' => 555,
+                    'label' => 'web01.example.com',
+                    'tags' => ['cloud-vps-'.$this->service->id],
+                    'status' => 'running',
+                    'region' => 'us-east',
+                    'type' => 'g6-standard-2',
+                    'image' => 'linode/ubuntu24.04',
+                    'specs' => ['disk' => 81920],
+                ]], 'page' => 1, 'pages' => 1, 'results' => 1], 200);
+            });
+
+            $result = $this->module->terminate($this->service);
+
+            $this->assertTrue($result['success'], $status.': '.$result['message']);
+            $this->assertSame(0, $posts, $status);
+            Http::assertSent(fn ($request) => $request->method() === 'DELETE'
+                && str_ends_with($request->url(), '/instances/555'));
+            $this->assertSame('terminated', $this->service->refresh()->status, $status);
+            $this->assertSame([], $this->service->module_data, $status);
+
+            // The recovery between the search and the delete activated
+            // nothing and mailed nothing: no ready mail, no queued welcome
+            // mail, even though a real instance was found and deleted.
+            $this->assertSame([], $fake->rawTexts, $status);
+            Mail::assertNothingQueued();
+        }
+    }
+
+    public function test_a_delete_failure_after_terminate_recovery_stays_retryable_and_never_activates(): void
+    {
+        $fake = $this->swapRecordingMailFake();
+        $this->service->forceFill(['status' => 'pending', 'module_data' => ['linode_create_pending' => true]])->save();
+
+        // One stateful fake for both phases: the first delete fails, a retry
+        // reaches the provider and succeeds. Http::fake() merges stubs
+        // instead of replacing them, so a second Http::fake() here would keep
+        // answering the retry with the old 500.
+        $deletes = 0;
+        $listings = 0;
+        Http::fake(function ($request) use (&$deletes, &$listings) {
+            $url = $request->url();
+            if ($request->method() === 'DELETE' && str_ends_with($url, '/linode/instances/555')) {
+                $deletes++;
+
+                return $deletes === 1 ? Http::response([], 500) : Http::response([], 200);
+            }
+
+            $listings++;
+
+            return Http::response(['data' => [[
+                'id' => 555,
+                'label' => 'web01.example.com',
+                'tags' => ['cloud-vps-'.$this->service->id],
+                'status' => 'running',
+                'region' => 'us-east',
+                'type' => 'g6-standard-2',
+                'image' => 'linode/ubuntu24.04',
+                'specs' => ['disk' => 81920],
+            ]], 'page' => 1, 'pages' => 1, 'results' => 1], 200);
+        });
+
+        $result = $this->module->terminate($this->service);
+
+        // The reconciliation recorded the instance, the delete failed: the
+        // service keeps its own status (never active) and stays retryable,
+        // with the pending claim kept and the recorded id pointing the retry
+        // at the known instance.
+        $this->assertFalse($result['success']);
+        $this->assertTrue($result['retryable']);
+        $this->assertSame('HTTP_500', $result['error_code']);
+        $this->assertSame('pending', $this->service->refresh()->status);
+        $this->assertSame(555, $this->service->module_data['linode_id']);
+        $this->assertTrue((bool) $this->service->module_data['linode_create_pending']);
+        $this->assertSame(1, $deletes);
+        $this->assertSame([], $fake->rawTexts);
+        Mail::assertNothingQueued();
+
+        // The retry with the provider reachable is a plain delete of the
+        // known instance - no second search (one listing in total), no
+        // activation, no mail.
+        $retry = $this->module->terminate($this->service);
+
+        $this->assertTrue($retry['success'], $retry['message']);
+        $this->assertSame(2, $deletes);
+        $this->assertSame(1, $listings);
+        $this->assertSame('terminated', $this->service->refresh()->status);
+        $this->assertSame([], $this->service->module_data);
+        $this->assertSame([], $fake->rawTexts);
+        Mail::assertNothingQueued();
+    }
+
+    public function test_terminate_with_an_unresolvable_pending_create_fails_retryably(): void
+    {
+        $this->service->forceFill(['status' => 'pending', 'module_data' => ['linode_create_pending' => true]])->save();
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances*' => Http::response(['data' => [], 'page' => 1, 'pages' => 1, 'results' => 0], 200),
+        ]);
+
+        $result = $this->module->terminate($this->service);
+
+        // Absence from the listing is not proof of absence on the provider:
+        // the service stays un-terminated and the queue may try again.
+        $this->assertFalse($result['success']);
+        $this->assertTrue($result['retryable']);
+        $this->assertSame('CREATE_RECONCILIATION_PENDING', $result['error_code']);
+        $this->assertSame('pending', $this->service->refresh()->status);
+        $this->assertTrue((bool) $this->service->module_data['linode_create_pending']);
+    }
+
+    public function test_terminate_still_marks_a_service_without_any_create_claim(): void
+    {
+        // No instance and no pending marker: the end state is unchanged.
+        $service = Service::factory()->create([
+            'client_id' => $this->service->client_id,
+            'product_id' => $this->service->product_id,
+            'server_id' => null,
+            'domain' => 'plain-terminate.example.com',
+            'status' => 'pending',
+        ]);
+        Http::fake();
+
+        $result = $this->module->terminate($service);
+
+        $this->assertTrue($result['success']);
+        $this->assertSame('terminated', $service->refresh()->status);
+        $this->assertNull($service->server_id);
+        Http::assertNothingSent();
+    }
+
+    // ─────────────────────────── terminate-in-progress guard ───────────────────────────
+
+    public function test_a_failed_delete_marks_the_recorded_instance_terminate_pending(): void
+    {
+        // The plain id-branch: the instance is recorded, the DELETE keeps
+        // failing. Termination owns the instance from the first delete
+        // attempt, so the claim stays in module_data with the failure.
+        $this->withInstance(status: 'running');
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances/123' => Http::response([], 500),
+        ]);
+
+        $result = $this->module->terminate($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertTrue($result['retryable']);
+        $this->assertSame('HTTP_500', $result['error_code']);
+        $data = $this->service->refresh()->module_data;
+        $this->assertSame(123, $data['linode_id']);
+        $this->assertTrue((bool) $data['linode_terminate_pending']);
+        $this->assertSame('active', $this->service->status);
+    }
+
+    public function test_a_failed_delete_after_recovery_is_also_marked_terminate_pending(): void
+    {
+        // The recovered-branch: the tagged instance was recorded first, then
+        // the DELETE failed. The recorded id, the kept create claim and the
+        // terminate claim all stay, pointing the retry at the same instance.
+        $this->service->forceFill(['status' => 'pending', 'module_data' => ['linode_create_pending' => true]])->save();
+
+        $deletes = 0;
+        Http::fake(function ($request) use (&$deletes) {
+            $url = $request->url();
+            if ($request->method() === 'DELETE' && str_ends_with($url, '/linode/instances/555')) {
+                $deletes++;
+
+                return Http::response([], 500);
+            }
+
+            return Http::response(['data' => [[
+                'id' => 555,
+                'label' => 'web01.example.com',
+                'tags' => ['cloud-vps-'.$this->service->id],
+                'status' => 'running',
+                'region' => 'us-east',
+                'type' => 'g6-standard-2',
+                'image' => 'linode/ubuntu24.04',
+                'specs' => ['disk' => 81920],
+            ]], 'page' => 1, 'pages' => 1, 'results' => 1], 200);
+        });
+
+        $result = $this->module->terminate($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertTrue($result['retryable']);
+        $this->assertSame(1, $deletes);
+        $data = $this->service->refresh()->module_data;
+        $this->assertSame(555, $data['linode_id']);
+        $this->assertTrue((bool) $data['linode_create_pending']);
+        $this->assertTrue((bool) $data['linode_terminate_pending']);
+        $this->assertSame('pending', $this->service->status, 'the failed delete never terminates the service');
+    }
+
+    public function test_an_unresolved_pending_create_keeps_the_terminate_claim_against_create_retries(): void
+    {
+        // Terminate claimed the service before its search: even when the
+        // search finds nothing yet, the claim stays, so a queued core create
+        // retry cannot reconcile-and-activate a service the operator asked
+        // to terminate (that path marks the service active once the tagged
+        // instance appears - termination must keep owning it).
+        $this->service->forceFill(['status' => 'pending', 'module_data' => ['linode_create_pending' => true]])->save();
+        Http::fake([
+            'api.linode.com/v4/linode/instances*' => Http::response(['data' => [], 'page' => 1, 'pages' => 1, 'results' => 0], 200),
+        ]);
+
+        $result = $this->module->terminate($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertTrue($result['retryable']);
+        $this->assertSame('CREATE_RECONCILIATION_PENDING', $result['error_code']);
+        $data = $this->service->refresh()->module_data;
+        $this->assertTrue((bool) $data['linode_create_pending']);
+        $this->assertTrue((bool) $data['linode_terminate_pending']);
+
+        Http::fake();
+
+        $create = $this->module->create($this->service);
+
+        $this->assertFalse($create['success']);
+        $this->assertTrue($create['retryable']);
+        $this->assertSame('TERMINATE_PENDING', $create['error_code']);
+        $this->assertStringContainsString('Termination is in progress', $create['message']);
+        $this->assertSame('pending', $this->service->refresh()->status);
+        Http::assertNothingSent();
+    }
+
+    public function test_a_queued_create_retry_is_refused_while_termination_is_in_progress(): void
+    {
+        // The reviewed race: the recovered delete failed, so the instance id
+        // is known and the service is still pending. The queued create retry
+        // must refuse before the "linode_id already set" short-circuit - core
+        // marks a successful module create Active unconditionally, which
+        // would resurrect the service while its instance is being deleted.
+        $this->service->forceFill(['status' => 'pending', 'module_data' => [
+            'linode_id' => 555,
+            'linode_create_pending' => true,
+            'linode_terminate_pending' => true,
+        ]])->save();
+        Http::fake();
+
+        $result = $this->module->create($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertTrue($result['retryable']);
+        $this->assertSame('TERMINATE_PENDING', $result['error_code']);
+        $this->assertStringContainsString('Termination is in progress', $result['message']);
+        $this->assertSame('pending', $this->service->refresh()->status);
+        Http::assertNothingSent();
+
+        // The same refusal for an active service whose terminate failed:
+        // the delete is still owed, so no create may answer "already
+        // provisioned" either.
+        $this->service->forceFill(['status' => 'active', 'module_data' => [
+            'linode_id' => 123,
+            'linode_terminate_pending' => true,
+        ]])->save();
+
+        $plain = $this->module->create($this->service);
+
+        $this->assertFalse($plain['success']);
+        $this->assertSame('TERMINATE_PENDING', $plain['error_code']);
+        Http::assertNothingSent();
+    }
+
+    public function test_the_reconcile_button_and_action_are_withheld_while_termination_is_in_progress(): void
+    {
+        $fake = $this->swapRecordingMailFake();
+
+        // Recovered-branch failure: the create claim and the recorded id are
+        // both still there, but termination owns the instance now - the
+        // button is not offered and the action refuses without a search.
+        $this->service->forceFill(['status' => 'pending', 'module_data' => [
+            'linode_id' => 555,
+            'linode_create_pending' => true,
+            'linode_terminate_pending' => true,
+        ]])->save();
+        Http::fake();
+
+        $this->assertArrayNotHasKey('serverReconcileCreate', $this->module->adminActions($this->service));
+
+        $result = $this->module->serverReconcileCreate($this->service);
+
+        $this->assertFalse($result['success']);
+        $this->assertTrue($result['retryable']);
+        $this->assertSame('TERMINATE_PENDING', $result['error_code']);
+        $this->assertStringContainsString('Retry Terminate', $result['message']);
+        Http::assertNothingSent();
+
+        // A terminate whose recovery has not found the instance yet withholds
+        // the button too: reconciliation would activate the service once the
+        // tagged instance appears, exactly what termination must not do.
+        $this->service->forceFill(['status' => 'pending', 'module_data' => [
+            'linode_create_pending' => true,
+            'linode_terminate_pending' => true,
+        ]])->save();
+        $this->assertArrayNotHasKey('serverReconcileCreate', $this->module->adminActions($this->service));
+
+        $this->assertSame([], $fake->rawTexts);
+        Mail::assertNothingQueued();
+    }
+
+    public function test_a_successful_terminate_clears_the_terminate_claim(): void
+    {
+        // The claim leaves module_data with the proven delete - the retry
+        // of a failed terminate (or a plain successful one) wipes it, and a
+        // later create is refused by the ended service's status instead.
+        $this->service->forceFill(['status' => 'pending', 'module_data' => [
+            'linode_id' => 555,
+            'linode_create_pending' => true,
+            'linode_terminate_pending' => true,
+        ]])->save();
+
+        Http::fake([
+            'api.linode.com/v4/linode/instances/555' => Http::response([], 200),
+        ]);
+
+        $result = $this->module->terminate($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        $this->assertSame('terminated', $this->service->refresh()->status);
+        $this->assertSame([], $this->service->module_data);
+        $this->assertArrayNotHasKey('linode_terminate_pending', $this->service->module_data);
+        Http::assertSent(fn ($request) => $request->method() === 'DELETE'
+            && str_ends_with($request->url(), '/instances/555'));
+    }
+
+    // ─────────────────────────── stale retry guard ───────────────────────────
+
+    public function test_create_refuses_a_cancelled_or_terminated_service(): void
+    {
+        foreach (['cancelled', 'terminated'] as $status) {
+            $this->service->forceFill(['status' => $status, 'module_data' => ['linode_create_pending' => true]])->save();
+            Http::fake();
+
+            $result = $this->module->create($this->service);
+
+            // Core marks a successful module create Active unconditionally, so
+            // the queued retry must be refused module-side: it may never
+            // reactivate a cancelled service (or reconcile its stale claim).
+            $this->assertFalse($result['success'], $status);
+            $this->assertFalse($result['retryable'], $status);
+            $this->assertSame('SERVICE_NOT_ACTIVE', $result['error_code'], $status);
+            $this->assertSame($status, $this->service->refresh()->status, $status);
+            Http::assertNothingSent();
+        }
+    }
+
+    public function test_the_reconcile_action_refuses_to_reactivate_an_ended_service(): void
+    {
+        $fake = $this->swapRecordingMailFake();
+
+        foreach (['cancelled', 'terminated'] as $status) {
+            $this->service->forceFill(['status' => $status, 'module_data' => ['linode_create_pending' => true]])->save();
+
+            Http::fake();
+
+            // The button is not even offered for an ended service.
+            $this->assertArrayNotHasKey('serverReconcileCreate', $this->module->adminActions($this->service), $status);
+
+            $result = $this->module->serverReconcileCreate($this->service);
+
+            // Fail closed: reconciliation marks the service active once the
+            // instance is proven, which would resurrect an ended order and
+            // queue a false welcome mail. Terminate is the named safe path.
+            $this->assertFalse($result['success'], $status);
+            $this->assertFalse($result['retryable'], $status);
+            $this->assertSame('SERVICE_NOT_ACTIVE', $result['error_code'], $status);
+            $this->assertStringContainsString('Terminate', $result['message'], $status);
+            $this->assertSame($status, $this->service->refresh()->status, $status);
+            $this->assertTrue((bool) $this->service->module_data['linode_create_pending'], $status);
+            Http::assertNothingSent();
+        }
+
+        $this->assertSame([], $fake->rawTexts);
+        Mail::assertNothingQueued();
+    }
+
+    public function test_create_still_provisions_a_pending_service(): void
+    {
+        // The guard must not block the ordinary first run.
+        $this->service->forceFill(['status' => 'pending', 'module_data' => []])->save();
+        Http::fake(['api.linode.com/v4/linode/instances' => Http::response([
+            'id' => 90, 'status' => 'provisioning', 'ipv4' => ['203.0.113.77'],
+        ], 200)]);
+
+        $result = $this->module->create($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        $this->assertSame('active', $this->service->refresh()->status);
+    }
+
+    // ─────────────────────────── recovery parity ───────────────────────────
+
+    public function test_a_reconciled_create_records_whether_backups_are_enabled(): void
+    {
+        $this->service->forceFill(['status' => 'pending', 'module_data' => ['linode_create_pending' => true]])->save();
+
+        Http::fake(['api.linode.com/v4/linode/instances*' => Http::response(['data' => [[
+            'id' => 888,
+            'label' => 'web01.example.com',
+            'tags' => ['cloud-vps-'.$this->service->id],
+            'status' => 'provisioning',
+            'specs' => ['disk' => 81920],
+            'backups' => ['enabled' => true],
+        ]], 'page' => 1, 'pages' => 1, 'results' => 1], 200)]);
+
+        $result = $this->module->create($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        $data = $this->service->refresh()->module_data;
+        $this->assertSame(888, $data['linode_id']);
+        // The customer card offers snapshots only with this key present.
+        $this->assertTrue((bool) $data['linode_backups_enabled']);
+    }
+
+    public function test_a_recovered_create_still_activates_and_sends_exactly_one_ready_mail(): void
+    {
+        $fake = $this->swapRecordingMailFake();
+        $this->service->client->update(['email' => 'ready@example.test']);
+        $this->service->forceFill(['status' => 'pending', 'module_data' => ['linode_create_pending' => true]])->save();
+
+        $posts = 0;
+        Http::fake(function ($request) use (&$posts) {
+            if ($request->method() === 'POST' && str_ends_with($request->url(), '/linode/instances')) {
+                $posts++;
+
+                return Http::response([], 500);
+            }
+
+            return Http::response(['data' => [[
+                'id' => 555,
+                'label' => 'web01.example.com',
+                'tags' => ['cloud-vps-'.$this->service->id],
+                'status' => 'provisioning',
+                'region' => 'us-east',
+                'type' => 'g6-standard-2',
+                'image' => 'linode/ubuntu24.04',
+                'specs' => ['disk' => 81920],
+            ]], 'page' => 1, 'pages' => 1, 'results' => 1], 200);
+        });
+
+        $result = $this->module->create($this->service);
+
+        // Normal provisioning semantics survive the retry: the reconciliation
+        // records the instance, sets the service active, and the customer
+        // hears "your server is ready" exactly once.
+        $this->assertTrue($result['success'], $result['message']);
+        $this->assertSame(0, $posts);
+        $this->assertSame('active', $this->service->refresh()->status);
+        $this->assertSame(555, $this->service->module_data['linode_id']);
+        $this->assertCount(1, $fake->rawTexts);
+        $this->assertStringContainsString('is ready', $fake->rawTexts[0]);
+        // The module never queues a welcome mail itself; core's listener does.
+        Mail::assertNothingQueued();
+    }
+
+    // ─────────────────────────── usage snapshot locking ───────────────────────────
+
+    public function test_a_snapshot_lock_waiter_does_not_repeat_a_finished_fetch(): void
+    {
+        $this->withInstance(status: 'running');
+
+        // The first fetch finished the hour's bookkeeping and cached its
+        // reading; a second call that only then acquires the lock must serve
+        // the cached snapshot instead of asking the provider again.
+        Http::fake(function ($request) {
+            if (str_ends_with($request->url(), '/transfer')) {
+                return Http::response(['used' => 0, 'quota' => 1000, 'billable' => 0], 200);
+            }
+            if (str_ends_with($request->url(), '/stats')) {
+                return Http::response(['data' => ['cpu' => []]], 200);
+            }
+
+            return Http::response(['id' => 123, 'status' => 'running', 'specs' => ['disk' => 1024]], 200);
+        });
+
+        $first = $this->module->snapshot($this->service);
+        $this->assertNotSame([], $first);
+
+        // Simulate the burst: the cache is warm now, so every further call in
+        // the hour is served locally.
+        $calls = Http::recorded();
+        $count = count($calls);
+        $this->assertGreaterThanOrEqual(3, $count);
+
+        $this->module->snapshot($this->service);
+        $this->module->snapshot($this->service);
+        $this->assertCount($count, Http::recorded());
+    }
+
+    public function test_the_hourly_refresh_rechecks_its_marker_under_the_lock(): void
+    {
+        $this->withInstance(status: 'running');
+
+        Http::fake(function ($request) {
+            if (str_ends_with($request->url(), '/transfer')) {
+                return Http::response(['used' => 0, 'quota' => 1000, 'billable' => 0], 200);
+            }
+            if (str_ends_with($request->url(), '/stats')) {
+                return Http::response(['data' => ['cpu' => []]], 200);
+            }
+
+            return Http::response(['id' => 123, 'status' => 'running', 'specs' => ['disk' => 1024]], 200);
+        });
+
+        // The marker is written after the work completes: a caller that sat
+        // out the lock (its own Cache::has() check happened before) must not
+        // redo the hour's work once it finally holds the lock. The three
+        // usage reads still run (the snapshot itself is wanted); the hourly
+        // warming (events, backups, catalog) is what the recheck skips.
+        Cache::put('linode_poll_'.$this->service->id, true, now()->addMinutes(55));
+
+        $this->module->snapshot($this->service);
+
+        Http::assertSentCount(3);
+        $this->assertFalse(Cache::has('linode_events_123'));
+        $this->assertFalse(Cache::has('linode_poll_catalog_'.$this->server->id));
+    }
+
+    public function test_the_snapshot_lock_ttl_covers_the_full_worst_case_run(): void
+    {
+        // 15-second timeouts on three sequential provider reads plus the
+        // hourly warming: a shorter TTL could let a second fetcher in while
+        // the first is still mid-run.
+        $lock = Cache::lock('linode_usage_snapshot_probe.lock', 1);
+        $this->assertTrue($lock->get());
+        try {
+            $this->assertTrue($lock->isOwnedByCurrentProcess());
+        } finally {
+            $lock->release();
+        }
+
+        $mirror = new \ReflectionClass(LinodeModule::class);
+        $this->assertTrue($mirror->hasConstant('USAGE_SNAPSHOT_LOCK_SECONDS'));
+        $this->assertSame(120, $mirror->getConstant('USAGE_SNAPSHOT_LOCK_SECONDS'));
+    }
+
+    // ─────────────────────────── checkout root password masking ───────────────────────────
+
+    public function test_the_root_password_mask_stops_watching_after_initialisation(): void
+    {
+        $html = view()->file(dirname(__DIR__).'/resources/views/checkout-root-password.blade.php', [
+            'rootPasswordIds' => [7, 11],
+        ])->render();
+
+        // The one-off mask stays, and the fallback CSS disc is untouched.
+        $this->assertStringContainsString("input.type = 'password'", $html);
+        $this->assertStringContainsString('-webkit-text-security:disc', $html);
+        $this->assertStringContainsString('autocomplete = \'new-password\'', $html);
+        // The mask is also set inline, so the wizard's Show toggle has one
+        // property to flip (type alone cannot reveal in Chromium/Edge/Safari).
+        $this->assertStringContainsString("input.style.webkitTextSecurity = 'disc'", $html);
+
+        // The observer disconnects once every field is masked (and after the
+        // DOM settles), so the wizard's Show button is never re-masked.
+        $this->assertStringContainsString('observer.disconnect()', $html);
+        $this->assertStringNotContainsString('new MutationObserver(mask).observe', $html);
+        $this->assertStringContainsString('if (!mask()) {', $html);
+    }
+
+    public function test_the_checkout_password_reveal_clears_and_restores_the_css_mask(): void
+    {
+        $standalone = view()->file(dirname(__DIR__).'/resources/views/checkout-root-password.blade.php', [
+            'rootPasswordIds' => [7],
+        ])->render();
+        $wizard = view()->file(dirname(__DIR__).'/resources/views/checkout-wizard.blade.php')->render();
+
+        // The fallback CSS mask is still emitted for the field: without
+        // JavaScript the root password is never shown in clear text.
+        $this->assertStringContainsString('#custom_field_7{-webkit-text-security:disc}', $standalone);
+
+        // Both layers address the same inline property, so they cannot fight:
+        // the standalone one-shot mask sets the disc mask inline, and the
+        // wizard's Show toggle flips exactly that property - clearing it on
+        // reveal (type becomes text) and restoring the disc mask on hide.
+        $this->assertStringContainsString("input.style.webkitTextSecurity = 'disc'", $standalone);
+        $this->assertStringContainsString("input.style.webkitTextSecurity = showPassword ? 'none' : 'disc'", $wizard);
+
+        // The standalone watcher stops after initialisation, so a field the
+        // customer revealed through the toggle stays revealed.
+        $this->assertStringContainsString('observer.disconnect()', $standalone);
+    }
+
+    // ─────────────────────────── checkout password validation hook ───────────────────────────
+
+    public function test_the_checkout_hook_refuses_a_weak_root_password_before_payment(): void
+    {
+        require dirname(__DIR__).'/hooks.php';
+
+        $product = $this->service->product;
+        $field = CustomField::create([
+            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'Root password',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+
+        $cart = new \App\Models\Cart();
+        $cart->data = json_encode(['items' => [[
+            'type' => 'product',
+            'product_id' => $product->id,
+            'custom_fields' => [$field->id => 'short'],
+        ]]]);
+
+        $answers = run_hook('ShoppingCartValidateCheckout', [
+            'cart' => $cart, 'clientId' => $this->service->client_id, 'paymentMethod' => 'manual',
+        ]);
+        $refusals = collect($answers)->flatten()->filter(fn ($m) => is_string($m) && trim($m) !== '');
+
+        $this->assertCount(1, $refusals);
+        $this->assertStringContainsString('at least 10 characters', $refusals->first());
+        $this->assertStringContainsString($product->name, $refusals->first());
+    }
+
+    public function test_the_checkout_hook_accepts_a_blank_or_valid_root_password(): void
+    {
+        require dirname(__DIR__).'/hooks.php';
+
+        $product = $this->service->product;
+        $field = CustomField::create([
+            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'Root password',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+
+        // Blank stays eligible for automatic generation.
+        $blank = new \App\Models\Cart();
+        $blank->data = json_encode(['items' => [[
+            'type' => 'product', 'product_id' => $product->id, 'custom_fields' => [$field->id => ''],
+        ]]]);
+
+        // A valid password passes the same rules provisioning enforces.
+        $valid = new \App\Models\Cart();
+        $valid->data = json_encode(['items' => [[
+            'type' => 'product', 'product_id' => $product->id, 'custom_fields' => [$field->id => 'CustomerPass123'],
+        ]]]);
+
+        foreach ([$blank, $valid] as $cart) {
+            $answers = run_hook('ShoppingCartValidateCheckout', [
+                'cart' => $cart, 'clientId' => $this->service->client_id, 'paymentMethod' => 'manual',
+            ]);
+            $refusals = collect($answers)->flatten()->filter(fn ($m) => is_string($m) && trim($m) !== '');
+            $this->assertCount(0, $refusals, (string) $refusals->implode(' | '));
+        }
+    }
+
+    public function test_the_checkout_hook_leaves_other_products_and_empty_carts_alone(): void
+    {
+        require dirname(__DIR__).'/hooks.php';
+
+        // A non-Linode product with a root-password-named field is not this
+        // module's business.
+        $other = Product::factory()->create(['server_type' => 'standard']);
+        $field = CustomField::create([
+            'type' => 'product', 'rel_id' => $other->id, 'field_name' => 'Root password',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+        $cart = new \App\Models\Cart();
+        $cart->data = json_encode(['items' => [[
+            'type' => 'product', 'product_id' => $other->id, 'custom_fields' => [$field->id => 'short'],
+        ]]]);
+
+        $answers = run_hook('ShoppingCartValidateCheckout', ['cart' => $cart, 'clientId' => null, 'paymentMethod' => 'manual']);
+        $this->assertCount(0, collect($answers)->flatten()->filter(fn ($m) => is_string($m) && trim($m) !== ''));
+
+        // An empty cart has nothing to check.
+        $empty = new \App\Models\Cart();
+        $empty->data = json_encode(['items' => []]);
+        $answers = run_hook('ShoppingCartValidateCheckout', ['cart' => $empty, 'clientId' => null, 'paymentMethod' => 'manual']);
+        $this->assertCount(0, collect($answers)->flatten()->filter(fn ($m) => is_string($m) && trim($m) !== ''));
+    }
+
+    // ─────────────────────────── credential suppression ───────────────────────────
+
+    public function test_a_finished_create_leaves_no_password_for_the_welcome_mail(): void
+    {
+        Http::fake(['api.linode.com/v4/linode/instances' => Http::response([
+            'id' => 123,
+            'label' => 'web01-example-com',
+            'status' => 'provisioning',
+            'ipv4' => ['203.0.113.42'],
+            'specs' => ['disk' => 81920],
+        ], 200)]);
+
+        $result = $this->module->create($this->service);
+
+        $this->assertTrue($result['success'], $result['message']);
+        $service = $this->service->refresh();
+
+        // Core's ServiceActivated listener queues a welcome mail that prints
+        // the service password when set: after provisioning it is empty.
+        $this->assertNull($service->password);
+        $this->assertSame('root', $service->username);
+
+        // The recorded instance answer (and every field the panels and
+        // syncInstance() read) is unaffected.
+        $this->assertSame(123, $service->module_data['linode_id']);
+        $this->assertSame('203.0.113.42', $service->module_data['linode_ipv4']);
+        $this->assertTrue($this->module->isProvisioned($service));
+    }
+
+    public function test_no_outgoing_message_carries_the_root_password_or_the_api_host(): void
+    {
+        Mail::fake();
+
+        $product = $this->service->product;
+        $passwordField = CustomField::create([
+            'type' => 'product', 'rel_id' => $product->id, 'field_name' => 'linode_root_password',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+        CustomFieldValue::create(['field_id' => $passwordField->id, 'rel_id' => $this->service->id, 'value' => 'CustomerPass123']);
+
+        Http::fake(['api.linode.com/v4/linode/instances' => Http::response([
+            'id' => 123,
+            'label' => 'web01.example.com',
+            'status' => 'provisioning',
+            'ipv4' => ['203.0.113.42'],
+            'specs' => ['disk' => 81920],
+        ], 200)]);
+
+        $result = $this->module->create($this->service);
+        $this->assertTrue($result['success'], $result['message']);
+
+        // Core's welcome mail: the ServiceActivated listener queues a
+        // ServiceWelcomeMail whose content() renders service->password and
+        // the server host as the panel URL. With the password blanked the
+        // mail must carry no credential; the panel URL (api.linode.com) is
+        // core's own rendering and is asserted to document the limitation.
+        $service = $this->service->refresh();
+        $service->setRelation('server', $this->server->refresh());
+        $service->setRelation('client', $service->client);
+        $welcome = new \App\Mail\ServiceWelcomeMail($service);
+        $content = $welcome->content()->with;
+
+        $this->assertNull($content['password']);
+        // api.linode.com is the module's API endpoint, not a customer panel:
+        // core still prints it from the server record (not suppressible from
+        // a module) - documented limitation, kept as an explicit assertion.
+        $this->assertStringContainsString('api.linode.com', (string) $content['panelUrl']);
+    }
+
+    public function test_the_welcome_mail_rides_the_service_activated_event_without_a_credential(): void
+    {
+        Mail::fake();
+
+        $passwordField = CustomField::create([
+            'type' => 'product', 'rel_id' => $this->service->product_id, 'field_name' => 'linode_root_password',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+        CustomFieldValue::create(['field_id' => $passwordField->id, 'rel_id' => $this->service->id, 'value' => 'CustomerPass123']);
+
+        $this->service->client->update(['email' => 'ready@example.test']);
+
+        Http::fake(['api.linode.com/v4/linode/instances' => Http::response([
+            'id' => 123, 'label' => 'web01.example.com', 'status' => 'provisioning', 'ipv4' => ['203.0.113.42'],
+            'specs' => ['disk' => 81920],
+        ], 200)]);
+
+        $result = $this->module->create($this->service);
+        $this->assertTrue($result['success'], $result['message']);
+
+        // Core's ProvisioningService::createAccount() fires ServiceActivated
+        // after a successful module create; the listener queues the welcome
+        // mail. Simulate that exact path.
+        event(new \App\Events\ServiceActivated($this->service->refresh()));
+
+        // The queued welcome mail carries no root password anywhere: the
+        // service field was empty before the listener built the mailable.
+        Mail::assertQueued(\App\Mail\ServiceWelcomeMail::class, 1);
+        Mail::assertQueued(function (\App\Mail\ServiceWelcomeMail $mail) {
+            return $mail->service->password === null
+                && ($mail->content()->with['password'] ?? null) === null;
+        });
+
+        // The plain-text order answer is gone from the database too.
+        $this->assertDatabaseMissing('custom_field_values', ['field_id' => $passwordField->id, 'rel_id' => $this->service->id]);
+    }
+
+    public function test_a_recovered_create_leaves_no_password_for_the_activated_welcome_mail(): void
+    {
+        $fake = $this->swapRecordingMailFake();
+
+        $passwordField = CustomField::create([
+            'type' => 'product', 'rel_id' => $this->service->product_id, 'field_name' => 'linode_root_password',
+            'field_type' => 'text', 'admin_only' => false, 'required' => false,
+        ]);
+        CustomFieldValue::create(['field_id' => $passwordField->id, 'rel_id' => $this->service->id, 'value' => 'CustomerPass123']);
+
+        $this->service->client->update(['email' => 'ready@example.test']);
+
+        // The first attempt is ambiguous: the create claim stores the checkout
+        // password on the service until the outcome is known.
+        Http::fake(['api.linode.com/v4/linode/instances' => Http::response([], 500)]);
+
+        $first = $this->module->create($this->service);
+        $this->assertFalse($first['success']);
+        $service = $this->service->refresh();
+        $this->assertNotNull($service->password);
+        $this->assertTrue((bool) $service->module_data['linode_create_pending']);
+
+        // The retry reconciles by tag instead of posting a second time.
+        Http::fake(['api.linode.com/v4/linode/instances*' => Http::response(['data' => [[
+            'id' => 555,
+            'label' => 'web01.example.com',
+            'tags' => ['cloud-vps-'.$this->service->id],
+            'status' => 'provisioning',
+            'region' => 'us-east',
+            'type' => 'g6-standard-2',
+            'image' => 'linode/ubuntu24.04',
+            'specs' => ['disk' => 81920],
+        ]], 'page' => 1, 'pages' => 1, 'results' => 1], 200)]);
+
+        $result = $this->module->create($service);
+        $this->assertTrue($result['success'], $result['message']);
+
+        $service = $this->service->refresh();
+        $this->assertSame('active', $service->status);
+        // Core's ServiceWelcomeMail re-fetches the service at delivery time,
+        // so what the queued mail prints is the service row's password at that
+        // moment: the claim's password must be gone before activation.
+        $this->assertNull($service->password);
+
+        // Core's ProvisioningService::createAccount() fires ServiceActivated
+        // after a successful (retried) create; the listener queues the welcome
+        // mail. Simulate that exact path.
+        event(new \App\Events\ServiceActivated($service));
+
+        Mail::assertQueued(\App\Mail\ServiceWelcomeMail::class, 1);
+        Mail::assertQueued(function (\App\Mail\ServiceWelcomeMail $mail) {
+            return $mail->service->password === null
+                && ($mail->content()->with['password'] ?? null) === null;
+        });
+
+        // The plain-text order answer is gone too, and the module's own ready
+        // mail (sent exactly once) carries no credential either.
+        $this->assertDatabaseMissing('custom_field_values', ['field_id' => $passwordField->id, 'rel_id' => $this->service->id]);
+        $this->assertCount(1, $fake->rawTexts);
+        $this->assertStringNotContainsString('CustomerPass123', $fake->rawTexts[0]);
+    }
+
     // ─────────────────────────── helpers ───────────────────────────
 
     /**
@@ -6105,5 +7114,40 @@ class LinodeModuleTest extends BaseTestCase
         $data['linode_status'] = $status;
         $this->service->forceFill(['module_data' => $data])->save();
         $this->service->refresh();
+    }
+
+    /**
+     * The module's ready, rebuild and rescue mails are Mail::raw() texts,
+     * which Laravel's Mail::fake() drops silently (its raw() is a no-op).
+     * Swap in a fake that records the raw texts alongside the queued
+     * Mailables, and return it for assertions.
+     */
+    private function swapRecordingMailFake(): LinodeRecordingMailFake
+    {
+        $fake = new LinodeRecordingMailFake(app('mail.manager'));
+
+        Mail::swap($fake);
+
+        return $fake;
+    }
+}
+
+/**
+ * A mail fake that also records Mail::raw() texts.
+ *
+ * Laravel's testing fake records Mailables only: its raw(), plain() and
+ * html() methods are deliberate no-ops, and the module's ready, rebuild and
+ * rescue mails are raw texts. This subclass keeps every recorded-Mailable
+ * behaviour (assertSent, assertQueued, ...) and additionally collects the raw
+ * text, so a test can prove exactly one ready mail went out - or none.
+ */
+class LinodeRecordingMailFake extends MailFake
+{
+    /** @var list<string> */
+    public array $rawTexts = [];
+
+    public function raw($text, $callback)
+    {
+        $this->rawTexts[] = (string) $text;
     }
 }

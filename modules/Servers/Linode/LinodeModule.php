@@ -127,6 +127,16 @@ final class LinodeModule extends AbstractServerModule implements
     private const PASSWORD_POLL_SECONDS = 2;
 
     /**
+     * TTL of the lock that elects one usage-snapshot fetcher per service.
+     * The holder makes three sequential provider reads (instance, transfer,
+     * stats, each with a 15-second timeout) and then, when the hourly marker
+     * is unset, the hourly bookkeeping: activity, backups, stats storage and
+     * the card/plan catalog warming on top. 120 seconds covers that worst
+     * case; losing callers wait on the 15-second snapshot cache instead.
+     */
+    private const USAGE_SNAPSHOT_LOCK_SECONDS = 120;
+
+    /**
      * Module log actions that change whether an instance runs in rescue
      * mode. Linode's instance API has no rescue field, so these logs are
      * the only record of rescue sessions started before the stored flag
@@ -352,7 +362,32 @@ final class LinodeModule extends AbstractServerModule implements
             return $this->fail('The server has no API token. Add one under Setup → Servers.', 'NO_TOKEN', false);
         }
 
+        // A queued create retry must never reactivate a cancelled or
+        // terminated service: core sets status=Active unconditionally when a
+        // module call succeeds, so this side is the only place the refusal
+        // can be enforced. (read-status is fresh; module data may carry a
+        // stale pending marker, which a terminated service keeps forever.)
+        if (in_array(strtolower((string) $service->status), ['cancelled', 'terminated'], true)) {
+            return $this->fail('The service is '.$service->status.', so no instance is provisioned. Place a new order instead.', 'SERVICE_NOT_ACTIVE', false);
+        }
+
         $existing = $this->getModuleData($service);
+
+        // Termination owns a service whose delete has been requested but not
+        // yet confirmed: the recorded id (or the pending create claim it
+        // came from) belongs to an instance that is being deleted. A queued
+        // create retry must never turn that into "already provisioned" —
+        // core marks a successful module create Active unconditionally, so
+        // this side is the only place the refusal can be enforced. The flag
+        // leaves module_data with the delete itself.
+        if (! empty($existing['linode_terminate_pending'])) {
+            return $this->fail(
+                'Termination is in progress: the instance delete has been requested and is not yet confirmed, so no create can run. Retry Terminate (it re-runs the delete); the service is ended once the deletion succeeds.',
+                'TERMINATE_PENDING',
+                true,
+            );
+        }
+
         if (! empty($existing['linode_id'])) {
             return $this->ok($service, 'Instance already provisioned.', ['linode_id' => (int) $existing['linode_id']]);
         }
@@ -465,7 +500,8 @@ final class LinodeModule extends AbstractServerModule implements
             }
 
             $data = $this->getModuleData($locked);
-            if (! empty($data['linode_id']) || ! empty($data['linode_create_pending'])) {
+            if (! empty($data['linode_id']) || ! empty($data['linode_create_pending'])
+                || ! empty($data['linode_terminate_pending'])) {
                 return false;
             }
 
@@ -480,6 +516,17 @@ final class LinodeModule extends AbstractServerModule implements
 
         if (! $claimed) {
             $service->refresh();
+
+            // A terminate() that claimed the service between the top checks
+            // and this lock must not be routed through reconciliation: the
+            // recorded instance is on its way to deletion, not activation.
+            if (! empty($this->getModuleData($service)['linode_terminate_pending'])) {
+                return $this->fail(
+                    'Termination is in progress: the instance delete has been requested and is not yet confirmed, so no create can run. Retry Terminate (it re-runs the delete); the service is ended once the deletion succeeds.',
+                    'TERMINATE_PENDING',
+                    true,
+                );
+            }
 
             return $this->recoverPendingCreate($service, $server, $api);
         }
@@ -540,7 +587,14 @@ final class LinodeModule extends AbstractServerModule implements
         $service->status = 'active';
         $service->username = 'root';
         // The services table's encrypted cast column (App\Models\Service).
-        $service->password = $rootPassword;
+        // The password was stored during the claim so an interrupted create
+        // could be reconciled; it is blanked again now that provisioning is
+        // done: core's ServiceActivated listener queues a welcome mail that
+        // prints this field, and a mail copy must never hold the root
+        // password. The web console says to reset the password when the
+        // field is empty, and a later password reset (module or core) stores
+        // its own value.
+        $service->password = null;
         // A service that arrived without a hostname now carries the name
         // Linode gave its instance, so the lists and the service page have a
         // name to show for it.
@@ -646,6 +700,38 @@ final class LinodeModule extends AbstractServerModule implements
     {
         $id = $this->instanceId($service);
 
+        if ($id === null && ! empty($this->getModuleData($service)['linode_create_pending'])) {
+            // An ambiguous create may have reached the provider: search by
+            // tag and record the instance first, so its billing can be
+            // stopped with a real delete instead of silently abandoned.
+            $server = $this->getServer($service);
+            if (! $server) {
+                return $this->fail('Instance creation is awaiting reconciliation, but no server is configured to search for the tagged instance. The service was not marked terminated.', 'CREATE_RECONCILIATION_PENDING', true);
+            }
+
+            // Termination owns the service's create claim from here: the
+            // marker is set before the search so neither a failed search nor
+            // a failed delete can be mistaken for a finished create by a
+            // queued retry (create refuses while it is set; the reconcile
+            // button stays hidden). It leaves module_data with the delete.
+            $this->setModuleData($service, ['linode_terminate_pending' => true]);
+
+            // Recovery only proves which instance is owed a delete: whatever
+            // happens to the DELETE call, the service must never be marked
+            // active here and no ready mail may go out.
+            $result = $this->recoverPendingCreate($service, $server, $this->client($server), activate: false);
+            if (! ($result['success'] ?? false)) {
+                // recoverPendingCreate() itself keeps the marker and never
+                // buys a second server; pass its retryability through.
+                return $result;
+            }
+
+            $id = $this->instanceId($service);
+            if ($id === null) {
+                return $this->fail('Instance creation is still awaiting reconciliation; the service was not marked terminated.', 'CREATE_RECONCILIATION_PENDING', true);
+            }
+        }
+
         if ($id === null) {
             // No instance was ever built: leave the server unbound instead of
             // letting getServer() pick one outside provisioning.
@@ -658,6 +744,13 @@ final class LinodeModule extends AbstractServerModule implements
         if (! $server) {
             return $this->fail('No server is configured.', 'NO_SERVER', false);
         }
+
+        // The same ownership for an already recorded instance: the delete is
+        // owed even when this call fails, so the marker is committed before
+        // the first DELETE attempt and wiped with the rest of module_data
+        // only when the deletion is proven (including the 404 "already
+        // gone" case).
+        $this->setModuleData($service, ['linode_terminate_pending' => true]);
 
         $result = $this->client($server)->delete("linode/instances/{$id}");
         $this->logModule($service, 'terminate', [], $result);
@@ -1368,7 +1461,7 @@ final class LinodeModule extends AbstractServerModule implements
         // lock elects one fetcher, and losing requests are served the last
         // known snapshot (or nothing when there is none yet).
         try {
-            $lock = Cache::lock('linode_usage_snapshot_'.$service->id.'.lock', 30);
+            $lock = Cache::lock('linode_usage_snapshot_'.$service->id.'.lock', self::USAGE_SNAPSHOT_LOCK_SECONDS);
             if (! $lock->get()) {
                 return is_array($cached) ? $cached : [];
             }
@@ -1378,6 +1471,19 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         try {
+            // The lock may have been waited out (or outlived by a long queue
+            // wait between the Cache::lock() above and get()): the fetch that
+            // held it before may have filled the caches meanwhile. Re-check
+            // under the lock so the second fetcher of a burst does not repeat
+            // the provider work.
+            $cached = Cache::get($cacheKey);
+            if (is_array($cached) && Cache::has('linode_poll_'.$service->id)) {
+                return $cached;
+            }
+            if (Cache::has($negativeKey)) {
+                return [];
+            }
+
             $instance = $api->get("linode/instances/{$id}");
             $transfer = $api->get("linode/instances/{$id}/transfer");
             $stats = $api->get("linode/instances/{$id}/stats");
@@ -1473,7 +1579,10 @@ final class LinodeModule extends AbstractServerModule implements
 
             return $snapshot;
         } finally {
-            $lock?->release();
+            // If the lock expired while this fetch was in flight, another
+            // process may hold it now: releasing would drop someone else's
+            // lock. The helper checks ownership where the API allows it.
+            $this->releaseOwnedLock($lock);
         }
     }
 
@@ -1499,13 +1608,23 @@ final class LinodeModule extends AbstractServerModule implements
         // so two page views could both pass it. The lock is the guard; the
         // marker below is written only after the work completed.
         try {
-            $lock = Cache::lock($key.'.lock', 120);
+            $lock = Cache::lock($key.'.lock', self::USAGE_SNAPSHOT_LOCK_SECONDS);
             if (! $lock->get()) {
                 return;
             }
         } catch (\Throwable) {
             // A cache store without lock support keeps the old best effort.
             $lock = null;
+        }
+
+        // The guard has to hold under the lock too: a queued page view (or a
+        // snapshot fetch slowed past the earlier Cache::has()) may arrive
+        // after a previous runner already finished the hour's work. Without
+        // this recheck it would repeat the provider reads and the billing.
+        if (Cache::has($key)) {
+            $this->releaseOwnedLock($lock);
+
+            return;
         }
 
         $completed = false;
@@ -1588,7 +1707,28 @@ final class LinodeModule extends AbstractServerModule implements
             if ($completed) {
                 Cache::put($key, true, now()->addMinutes(55));
             }
-            $lock?->release();
+            $this->releaseOwnedLock($lock);
+        }
+    }
+
+    /**
+     * Release a lock only while this process still owns it. A TTL that
+     * expired mid-flight can leave the lock with a new owner; forgetting it
+     * then would let two runners collide. A store without ownership checks
+     * (or lock support) keeps the old best-effort behaviour.
+     */
+    private function releaseOwnedLock(?\Illuminate\Contracts\Cache\Lock $lock): void
+    {
+        if ($lock === null) {
+            return;
+        }
+
+        try {
+            if (! method_exists($lock, 'isOwnedByCurrentProcess') || $lock->isOwnedByCurrentProcess()) {
+                $lock->release();
+            }
+        } catch (\Throwable) {
+            // A failed release only costs a TTL wait, never data.
         }
     }
 
@@ -1596,19 +1736,27 @@ final class LinodeModule extends AbstractServerModule implements
 
     public function isProvisioned(Service $service): bool
     {
-        return $this->instanceId($service) !== null;
+        if ($this->instanceId($service) !== null) {
+            return true;
+        }
+
+        // A pending create has a claim on the provider: the service page must
+        // not show this as unprovisioned (where "Create" would buy a second
+        // instance before the tagged one is reconciled).
+        return ! empty($this->getModuleData($service)['linode_create_pending']);
     }
 
     /**
      * Whether the instance still exists on Linode, asked before staff close
      * the service record: true when it is there, false when Linode says it is
-     * gone, null when the API cannot answer.
+     * gone, null when the API cannot answer. A pending create may have
+     * reached the provider, so the answer is "unknown", never "nothing there".
      */
     public function accountOnServer(Service $service): ?bool
     {
         $id = $this->instanceId($service);
         if ($id === null) {
-            return false;
+            return empty($this->getModuleData($service)['linode_create_pending']) ? false : null;
         }
 
         $server = $this->getServer($service);
@@ -1669,6 +1817,18 @@ final class LinodeModule extends AbstractServerModule implements
         $data = $this->getModuleData($service);
         if (is_array($data['linode_package_change_pending'] ?? null)) {
             $buttons['serverRetryPackageChange'] = 'Retry pending plan change';
+        }
+        // An ambiguous create is reconciled by tag on the next create attempt;
+        // this button lets staff run that search without touching the queue.
+        // It is withheld for a cancelled or terminated service, and while a
+        // terminate is in progress: reconciliation marks the service active
+        // once the instance is proven, which would resurrect an ended order
+        // or reactivate one that is being deleted - terminate owns the
+        // instance now and reconciles it without ever activating.
+        if (! empty($data['linode_create_pending'])
+            && empty($data['linode_terminate_pending'])
+            && ! in_array(strtolower((string) $service->status), ['cancelled', 'terminated'], true)) {
+            $buttons['serverReconcileCreate'] = 'Reconcile pending create';
         }
         $buttons['serverRebaselineTransfer'] = 'Re-baseline transfer';
 
@@ -2059,6 +2219,12 @@ final class LinodeModule extends AbstractServerModule implements
     {
         $id = $this->instanceId($service);
         if ($id === null) {
+            // A pending create explains the missing id: the instance may
+            // exist on Linode without the record having it yet.
+            if (! empty($this->getModuleData($service)['linode_create_pending'])) {
+                return $this->fail('Instance creation is awaiting reconciliation, so there is no recorded instance id yet. Run "Reconcile pending create" to look the tagged instance up.', 'CREATE_RECONCILIATION_PENDING', true);
+            }
+
             return $this->fail('This service has no instance.', 'NO_INSTANCE', false);
         }
 
@@ -2100,6 +2266,54 @@ final class LinodeModule extends AbstractServerModule implements
         }
 
         return $this->ok($service, 'Status refreshed: '.((string) ($result['data']['status'] ?? 'unknown')).'.');
+    }
+
+    /**
+     * The staff button for an ambiguous create: run the same tag-based search
+     * a retried create would run, without sending a second POST. Refuses with
+     * the pending marker still set when the provider cannot answer safely, and
+     * refuses a cancelled or terminated service outright: reconciliation marks
+     * the service active once the instance is proven, which would resurrect an
+     * ended order. Terminate is the safe path for those - it reconciles the
+     * pending create by tag and deletes the instance without activating it.
+     */
+    public function serverReconcileCreate(Service $service): array
+    {
+        // A terminate in progress owns the instance: reconciliation activates
+        // the service once the instance is proven, which would undo the
+        // deletion exactly when the recorded instance is on its way out.
+        // Retry Terminate instead - it reconciles and deletes without ever
+        // activating.
+        if (! empty($this->getModuleData($service)['linode_terminate_pending'])) {
+            return $this->fail(
+                'Termination is in progress for this service, so the pending create cannot be reconciled here. Retry Terminate: it re-runs the delete and the service is ended once the deletion succeeds.',
+                'TERMINATE_PENDING',
+                true,
+            );
+        }
+
+        if ($this->instanceId($service) !== null) {
+            return $this->ok($service, 'The instance is already recorded; nothing to reconcile.');
+        }
+
+        if (empty($this->getModuleData($service)['linode_create_pending'])) {
+            return $this->fail('This service has no pending create to reconcile.', 'NO_PENDING_CREATE', false);
+        }
+
+        if (in_array(strtolower((string) $service->status), ['cancelled', 'terminated'], true)) {
+            return $this->fail(
+                'The service is '.$service->status.', so reconciliation would reactivate it. Terminate the service instead: that reconciles the pending create and deletes the instance.',
+                'SERVICE_NOT_ACTIVE',
+                false,
+            );
+        }
+
+        $server = $this->getServer($service);
+        if (! $server) {
+            return $this->fail('No server is configured for this product.', 'NO_SERVER', false);
+        }
+
+        return $this->recoverPendingCreate($service, $server, $this->client($server));
     }
 
     /**
@@ -3232,9 +3446,14 @@ final class LinodeModule extends AbstractServerModule implements
      * Absence from the listing is not proof that Linode did not accept the
      * request, so keep the service pending and never submit a second POST.
      *
+     * With $activate false (termination's own recovery) the tagged instance is
+     * identified and recorded, but the service is never marked active and no
+     * ready mail goes out: a terminate that then fails must leave the service
+     * cancelled, terminated or in its original state, never resurrected.
+     *
      * @return array<string, mixed>
      */
-    private function recoverPendingCreate(Service $service, Server $server, LinodeClient $api): array
+    private function recoverPendingCreate(Service $service, Server $server, LinodeClient $api, bool $activate = true): array
     {
         $tag = $this->instanceTag($service, $server);
         $tagFilter = json_encode(['tags' => ['+contains' => $tag]]);
@@ -3280,12 +3499,43 @@ final class LinodeModule extends AbstractServerModule implements
             'linode_image' => (string) ($instance['image'] ?? ''),
             'linode_status' => (string) ($instance['status'] ?? 'provisioning'),
             'linode_specs' => $specs,
+            // Whether the recovered plan includes backups; create()'s own
+            // success path and syncInstance() both record it, so a reconciled
+            // instance must too (the customer card offers snapshots with it).
+            'linode_backups_enabled' => (bool) ($instance['backups']['enabled'] ?? false),
             'linode_created_at' => (string) ($instance['created'] ?? now()->toIso8601String()),
-            'linode_create_pending' => false,
+            // Termination's recovery keeps the pending claim: the create is
+            // only truly settled once its instance has been deleted, and the
+            // marker stays retryable while the recorded id already points the
+            // next terminate at the known instance.
+            'linode_create_pending' => ! $activate,
         ]);
+
+        if (! $activate) {
+            // Termination's recovery only proves which instance to delete: it
+            // must not reactivate an ended (or still pending) service and no
+            // ready mail may go out. The service keeps its own status whatever
+            // the delete does next, and the claim's password is cleared so no
+            // credential lingers on a service that is ending.
+            $service->password = null;
+            $service->save();
+            $this->forgetOrderValue($service, 'root_password');
+
+            return $this->ok($service, 'Instance creation was reconciled; the recorded instance is ready to be deleted.', [
+                'linode_id' => $id,
+                'ipv4' => $ipv4,
+                'region' => (string) ($instance['region'] ?? ''),
+                'type' => (string) ($instance['type'] ?? ''),
+                'instance' => $instance,
+            ]);
+        }
 
         $service->status = 'active';
         $service->username = 'root';
+        // Same credential rule as create()'s own success path: no root
+        // password stays on the service once provisioning is done, so core's
+        // welcome mail cannot print it.
+        $service->password = null;
         if ($hostname === '' && $label !== '') {
             $service->domain = $label;
         }

@@ -367,7 +367,31 @@
         @php
             $czProductType = in_array((string) ($p['product_type'] ?? 'all'), ['all', 'hosting', 'vps'], true) ? (string) ($p['product_type'] ?? 'all') : 'all';
             $czPlanLimit = max(1, min(8, (int) ($p['limit'] ?? 6)));
-            $czPlanProducts = collect($products ?? [])->filter(static function ($product) use ($czProductType) {
+            // The homepage (WelcomeController) and the homepage-builder canvas
+            // pass their catalogue down; managed pages and Studio page
+            // previews render through PageController, which passes nothing
+            // and cannot be changed. When the incoming $products is absent or
+            // empty, self-load the visible catalogue the same way — hidden
+            // and retired products excluded, eager-loaded relations included
+            // — so the widget still paints plans. Homepage behaviour is
+            // untouched: it only reads this path when its own query came
+            // back empty.
+            $czPlanSource = ($products ?? collect());
+            if (! $czPlanSource instanceof \Illuminate\Support\Collection) {
+                $czPlanSource = collect($czPlanSource);
+            }
+            if ($czPlanSource->isEmpty() && class_exists(\App\Models\Product::class)) {
+                try {
+                    $czPlanSource = \App\Models\Product::with('pricing', 'group', 'translations', 'terms')
+                        ->where('hidden', false)
+                        ->where('retired', false)
+                        ->orderBy('sort_order')
+                        ->get();
+                } catch (\Throwable $czPlanException) {
+                    $czPlanSource = collect();
+                }
+            }
+            $czPlanProducts = $czPlanSource->filter(static function ($product) use ($czProductType) {
                 if ($czProductType === 'hosting') {
                     return (string) ($product->type ?? '') === 'hosting';
                 }

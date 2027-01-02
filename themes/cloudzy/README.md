@@ -2,7 +2,7 @@
 
 A clean, Lagom-style client area for [PNLCS](https://pnlcs.com) 1.37+, built by GVPS. Sidebar or topbar navigation, an optional dual context column, one design-token system, and light/dark schemes — every colour, font, radius and shadow generated from your brand by the companion **Cloudzy Studio** addon.
 
-Version 1.1.0 · Requires PNLCS `>=1.37 <2`.
+Version 1.2.0 · Targets PNLCS 1.40.x and PHP 8.4+ · Requires PNLCS `>=1.37 <2`.
 
 ## What it changes
 
@@ -79,7 +79,8 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 
 ## Compatibility
 
-- PNLCS 1.37–1.40.x, including 1.40.0 compatibility, PHP 8.4-class code (also parses on 8.3 for local linting).
+- Targets PNLCS 1.40.x (1.40.0 reviewed) and PHP 8.4+; the theme manifest supports PNLCS `>=1.37 <2`, including 1.40.0 compatibility. The code also parses on PHP 8.3 for local linting.
+- **Cloudzy Studio**: the theme works without the addon using its shipped Clearwater palette; Cloudzy Studio requires the Cloudzy theme for live previews (Studio editing works when the theme is inactive and explains when its preview is unavailable).
 - **SSL Nav Visibility**: supported out of the box — the sidebar and topbar navigation classes are part of the contract, and the addon ships selectors for both.
 - `pnlcs_sidebar` style localStorage keys from other themes are not read.
 
@@ -90,6 +91,10 @@ views/cloudzy-preview/*        Style Builder preview + Website canvas preview sh
 - **Dark mode looks off** — with the Studio active, dark tokens come from the Style Builder's dark scheme; without it, the theme ships a fallback dark palette.
 
 ## Changelog
+
+### 1.2.0 - 2027-01-01
+
+- **Hosting plans**: the hosting-plans widget on managed pages now self-loads the visible catalogue, so plans and VPS render on the About, SSL and mail setup pages and in previews.
 
 ### 1.1.0 - 2026-12-30
 

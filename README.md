@@ -34,10 +34,10 @@ Five drop-in packages for the PNLCS back office, front end and checkout flow: on
 
 | Package | Source | Installs to | Version |
 |---|---|:---:|---|
-| **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.0.3 |
+| **Linode (Akamai) server module** | `modules/Servers/Linode/` | `modules/Servers/Linode` | 1.0.4 |
 | **SSL Nav Visibility addon** | `modules/Addons/SslNavVisibility/` | `modules/Addons/SslNavVisibility` | 1.0.2 |
-| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.1.0 |
-| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.1.0 |
+| **Cloudzy Studio addon** | `modules/Addons/CloudzyStudio/` | `modules/Addons/CloudzyStudio` | 1.2.0 |
+| **Cloudzy theme** | `themes/cloudzy/` | `themes/cloudzy` | 1.2.0 |
 | **Checkout Credit addon** | `modules/Addons/CheckoutCredit/` | `modules/Addons/CheckoutCredit` | 1.0.2 |
 | **Packaged installs** | `dist/*.zip` | - | per release |
 
@@ -60,7 +60,7 @@ Checkout Credit has no theme dependency, schema changes, cron task or core edits
 ### Linode server module
 
 ```text
-dist/linode-server-module-v1.0.3.zip  ->  modules/Servers/
+dist/linode-server-module-v1.0.4.zip  ->  modules/Servers/
 ```
 
 1. Extract the ZIP into `modules/Servers/` under the PNLCS root.
@@ -83,7 +83,7 @@ Details: [`modules/Addons/SslNavVisibility/README.md`](modules/Addons/SslNavVisi
 ### Cloudzy theme
 
 ```text
-dist/cloudzy-theme-v1.1.0.zip  ->  themes/
+dist/cloudzy-theme-v1.2.0.zip  ->  themes/
 ```
 
 The archive contains the top-level `cloudzy/` folder. **Replacing an older Cloudzy build: delete the old `themes/cloudzy` folder first** (after a backup) — the rebuild removes many files, and stale leftovers break nothing but bloat. Then extract, or upload the ZIP on **Setup → Appearance → Themes**, and activate **Cloudzy**. The theme works on its own with its shipped Clearwater palette.
@@ -95,7 +95,7 @@ Full guide: [`themes/cloudzy/README.md`](themes/cloudzy/README.md)
 ### Cloudzy Studio addon
 
 ```text
-dist/cloudzy-studio-v1.1.0.zip  ->  modules/Addons/
+dist/cloudzy-studio-v1.2.0.zip  ->  modules/Addons/
 ```
 
 The archive contains the top-level `CloudzyStudio/` folder. If an earlier Cloudzy Studio build was installed, extract the new folder and run `php artisan migrate --force` once as the web user before activation; this flattens the old tables and carries saved Looks and brand over. Activate **Cloudzy Studio** under Extensions; it adds the Style Builder, live drag-and-drop Website builder, public-page and email-template editors, Brand/white-label, Theme manager and style library at `/admin/cloudzy`. While Cloudzy is the active theme, Studio fully owns Setup → Appearance: the core Appearance routes and admin links are redirected into Studio; switching themes or deactivating Studio restores the core editor.

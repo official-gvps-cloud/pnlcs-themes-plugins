@@ -173,6 +173,14 @@ document.addEventListener('DOMContentLoaded', function () {
             toggle.addEventListener('click', () => {
                 const showPassword = input.type === 'password';
                 input.type = showPassword ? 'text' : 'password';
+                // The standalone hook masks the field with a
+                // -webkit-text-security: disc rule (and its own inline copy),
+                // so in Chromium/Edge/Safari flipping the type alone leaves
+                // the field visually masked: the toggle owns the inline
+                // property too, clearing it on reveal and restoring the disc
+                // mask on hide. Without JavaScript the stylesheet rule keeps
+                // the field masked either way.
+                input.style.webkitTextSecurity = showPassword ? 'none' : 'disc';
                 toggle.textContent = showPassword ? 'Hide' : 'Show';
                 toggle.setAttribute('aria-label', (showPassword ? 'Hide' : 'Show') + ' root password');
                 toggle.setAttribute('aria-pressed', String(showPassword));
