@@ -2,7 +2,7 @@
 
 The admin half of the **Cloudzy** theme for [PNLCS](https://pnlcs.com). Build a palette, design the homepage, manage public pages, edit email templates and save reusable styles.
 
-Version 1.2.0 · Author GVPS · Targets PNLCS 1.40.x and PHP 8.4+ (1.37+ supported) · Requires the Cloudzy theme for live previews (the Website screen explains when its canvas is unavailable).
+Version 1.2.1 · Author GVPS · Targets PNLCS 1.40.x and PHP 8.4+ (1.37+ supported) · Requires the Cloudzy theme for live previews (the Website screen explains when its canvas is unavailable).
 
 ## Requirements
 
@@ -126,6 +126,10 @@ hooks.php                client/admin head/footer assets and Appearance navigati
 - PNLCS 1.40.0 compatibility: Studio follows the new dark staff theme and the stateless asset route no longer mixes session cookies into public caching; the 1.38.0 runtime keeps the same light admin and asset behaviour.
 
 ## Changelog
+
+### 1.2.1 - 2027-01-02
+
+- Improved responsive admin navigation and added color and spacing controls under Brand.
 
 ### 1.2.0 - 2027-01-01
 

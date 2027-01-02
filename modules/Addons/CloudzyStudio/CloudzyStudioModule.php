@@ -23,7 +23,7 @@ use Modules\Addons\CloudzyStudio\Support\Style;
 class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 {
     /** Cache-busting version for the asset route. Keep in step with getVersion(). */
-    public const VERSION = '1.2.0';
+    public const VERSION = '1.2.1';
     public const ASSET_VERSION = self::VERSION.'-1';
 
     public function getName(): string
@@ -43,7 +43,7 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
 
     public function getVersion(): string
     {
-        return '1.2.0';
+        return '1.2.1';
     }
 
     public function getAuthor(): string
@@ -57,6 +57,11 @@ class CloudzyStudioModule implements AddonModuleInterface, AdminMenuProvider
     public function changelog(): array
     {
         return [
+            [
+                'version' => '1.2.1',
+                'date' => '2027-01-02',
+                'changes' => ['Admin navigation: improve responsive menus and add color and spacing controls in Brand.'],
+            ],
             [
                 'version' => '1.2.0',
                 'date' => '2027-01-01',
