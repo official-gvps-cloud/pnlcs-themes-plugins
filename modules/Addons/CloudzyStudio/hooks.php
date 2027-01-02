@@ -123,12 +123,21 @@ add_hook('AdminAreaFooterOutput', 10, function (array $params): ?string {
     }
 
     navBar.addEventListener('click', function (event) {
+      if (event.target.closest('.nav-toggle')) { closeAllNavDropdowns(null); }
       var trigger = event.target.closest('.has-dropdown > a');
       if (!trigger) { return; }
       // Only intercept when the horizontal desktop menu is not in effect.
       if (window.matchMedia('(min-width: 1275px)').matches) { return; }
       event.preventDefault();
       var item = trigger.parentElement;
+      if (item.closest('.nav-right-items')) {
+        var panel = navBar.querySelector('.navbar-collapse.open');
+        if (panel) {
+          panel.classList.remove('open');
+          var toggle = navBar.querySelector('.nav-toggle');
+          if (toggle) { toggle.setAttribute('aria-expanded', 'false'); }
+        }
+      }
       var wasOpen = item.classList.contains('open');
       closeAllNavDropdowns(item);
       item.classList.toggle('open', !wasOpen);
@@ -141,7 +150,10 @@ add_hook('AdminAreaFooterOutput', 10, function (array $params): ?string {
       }
     });
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape') { closeAllNavDropdowns(null); }
+      if (event.key !== 'Escape') { return; }
+      var opener = navBar.querySelector('li.has-dropdown.open > a');
+      closeAllNavDropdowns(null);
+      if (opener && navBar.contains(document.activeElement)) { opener.focus(); }
     });
   }
 })();

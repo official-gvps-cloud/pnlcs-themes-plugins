@@ -71,6 +71,8 @@ final class Settings
 
     private const MAX_JSON_CHUNKS = 1200;
 
+    private const KEY_ADMIN_NAV = 'admin_nav';
+
     private const KEY_NAV_PROMO = 'nav_promo';
 
     private const KEY_FOOTER = 'footer';
@@ -696,6 +698,35 @@ final class Settings
     public static function saveBranding(array $branding): void
     {
         self::writeJson(self::KEY_BRANDING, ['schema' => self::SCHEMA] + self::resolveBranding($branding));
+    }
+
+    /** @return array{palette: string, density: string} */
+    public static function adminNav(): array
+    {
+        $raw = self::addonActive() ? self::readJson(self::KEY_ADMIN_NAV) : [];
+
+        return self::sanitizeAdminNav(is_array($raw['admin_nav'] ?? null) ? $raw['admin_nav'] : []);
+    }
+
+    /** @param array<string, mixed> $nav */
+    public static function saveAdminNav(array $nav): void
+    {
+        self::writeJson(self::KEY_ADMIN_NAV, [
+            'schema' => self::SCHEMA,
+            'admin_nav' => self::sanitizeAdminNav($nav),
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $nav
+     * @return array{palette: string, density: string}
+     */
+    private static function sanitizeAdminNav(array $nav): array
+    {
+        return [
+            'palette' => in_array($nav['palette'] ?? null, ['theme', 'midnight', 'slate'], true) ? $nav['palette'] : 'theme',
+            'density' => in_array($nav['density'] ?? null, ['comfortable', 'compact'], true) ? $nav['density'] : 'comfortable',
+        ];
     }
 
     /**

@@ -31,6 +31,7 @@ class BrandingController
         return view('cloudzy-studio::admin.brand', [
             'branding' => $branding,
             'defaultName' => company_name(),
+            'adminNav' => Settings::adminNav(),
             'navPromo' => Settings::navPromo(),
             'footerSettings' => Settings::footer(),
             'paymentOptions' => Catalog::paymentOptions(),
@@ -76,6 +77,16 @@ class BrandingController
         ]);
 
         return back()->with('success', 'Branding saved. The client portal picks it up on the next page load.');
+    }
+
+    public function updateAdminNav(Request $request)
+    {
+        Settings::saveAdminNav($request->validate([
+            'palette' => ['required', 'string', 'in:theme,midnight,slate'],
+            'density' => ['required', 'string', 'in:comfortable,compact'],
+        ]));
+
+        return back()->with('success', 'Admin navigation saved.');
     }
 
     /**

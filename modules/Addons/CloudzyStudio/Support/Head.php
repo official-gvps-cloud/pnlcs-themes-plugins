@@ -230,6 +230,7 @@ JS;
 
         try {
             $style = Settings::style();
+            $nav = Settings::adminNav();
             $dark = $style['tokens']['dark'] ?? [];
         } catch (\Throwable) {
             $dark = [];
@@ -256,13 +257,20 @@ JS;
         // header the theme designs for.
         $tableHead = $surface;
 
+        $bar = match ($nav['palette'] ?? 'theme') {
+            'midnight' => '#101c36',
+            'slate' => '#293548',
+            default => $surface,
+        };
+        $compact = ($nav['density'] ?? '') === 'compact';
+
         // The admin top bar and footer read these two variables inline.
         // Re-point them at the dark nav island so the hardcoded white admin
         // text/logo/links have contrast. Dropdown menus are already white
         // with dark text in core, so they stay readable.
         return '<style id="cloudzy-admin-chrome">'
             .':root{'
-            .'--theme-nav-bg: '.$surface.' !important;'
+            .'--theme-nav-bg: '.$bar.' !important;'
             .'--theme-footer-bg: '.$footer.' !important;'
             .'--theme-table-header-bg: '.$tableHead.' !important;'
             .'}'
@@ -280,6 +288,7 @@ JS;
             .'.navigation.clearfix .logo{ color:#fff !important; }'
             .'.footerbar.clearfix{ border-top:1px solid '.$border.'; }'
             .self::adminSidebarLayoutCss()
+            .'.navigation.clearfix{--cz-admin-pad:'.($compact ? '4px' : '8px').';--cz-admin-item:'.($compact ? '34px' : '40px').';}'
             .self::adminResponsiveCss()
             .'</style>';
     }
@@ -325,28 +334,47 @@ CSS;
      * (Clients/Billing/Setup…) also have no touch JS to add .open. This layer
      * keeps the dark island look, removes the float gaps, makes the bar a
      * clean flex wrap, and lays the open panel out as a full-width scrollable
-     * column with static submenus. The ≥1275px desktop flex layout is left to
+     * column with inline submenus. Setup and account float over the content.
+     * The ≥1275px desktop flex layout is left to
      * core untouched. Scoped to .navigation.clearfix so nothing else moves.
      */
     private static function adminResponsiveCss(): string
     {
         return <<<'CSS'
+.navigation.clearfix{
+  background:var(--theme-nav-bg) !important;
+  box-shadow:0 2px 8px rgba(10,20,40,.15);
+}
+.navigation.clearfix :is(.navbar-collapse,.nav-right-items) > ul > li.has-dropdown > a{
+  display:flex; align-items:center; gap:7px; border-radius:8px;
+  padding:var(--cz-admin-pad) 10px !important; min-height:var(--cz-admin-item);
+  box-sizing:border-box; line-height:1.35; color:#f1f5ff;
+}
+.navigation.clearfix :is(.navbar-collapse,.nav-right-items) > ul > li.has-dropdown:is(:hover,.open) > a{
+  background:rgba(255,255,255,.12) !important; color:white !important;
+}
+.navigation.clearfix a:focus-visible{ outline:2px solid #82beff; outline-offset:-2px; }
+@media (min-width:1275px){
+  .navigation.clearfix li.has-dropdown > ul.dropdown-menu{
+    border-radius:10px; box-shadow:0 12px 32px rgba(10,20,40,.2);
+  }
+}
 @media (max-width:1274px){
   .navigation.clearfix{
     display:flex !important; flex-wrap:wrap; align-items:center;
-    gap:6px 10px; padding:8px 12px !important; min-height:0 !important;
-    position:relative;
+    gap:6px 10px; padding:var(--cz-admin-pad) 12px !important; min-height:0 !important;
+    position:relative; overflow:visible; z-index:1000;
   }
   .navigation.clearfix:after{ content:none !important; }
   .navigation .logo{ float:none !important; line-height:32px; padding:4px 8px !important; }
-  .navigation .left-nav{ float:none !important; order:3; margin-left:auto; }
+  .navigation .left-nav{ float:none !important; order:3; }
   .navigation .nav-toggle-li{ display:block !important; }
   .navigation .nav-toggle{ display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:8px; color:#fff; }
   .navigation .nav-toggle:hover{ background:rgba(255,255,255,.1); }
 
   /* Right-side items: stay on the first row, no float/clear gap. */
   .navigation .nav-right-items{
-    float:none !important; clear:none !important; order:2; margin-left:auto;
+    float:none !important; clear:none !important; order:2; margin-left:auto; min-width:0;
     height:auto !important; padding:0 !important; gap:6px; align-items:center;
   }
   .navigation .nav-right-items > ul{ height:auto !important; gap:2px; flex-wrap:wrap; justify-content:flex-end; }
@@ -380,7 +408,24 @@ CSS;
   }
   .navigation ul li.has-dropdown > ul.dropdown-menu li a:hover{ background:rgba(255,255,255,.08) !important; color:#fff !important; }
   .navigation ul li.has-dropdown > ul.dropdown-menu .divider{ background:rgba(255,255,255,.14); }
-  .navigation .nav-right-items .has-dropdown > ul.dropdown-menu{ right:0 !important; left:auto !important; }
+  /* Anchor to the bar, including when the account name wraps on phones. */
+  .navigation.clearfix .nav-right-items,
+  .navigation.clearfix .nav-right-items > ul,
+  .navigation.clearfix .nav-right-items > ul > li.has-dropdown{
+    position:static !important; overflow:visible;
+  }
+  .navigation.clearfix .nav-right-items > ul > li.has-dropdown > ul.dropdown-menu{
+    position:absolute !important; top:100% !important; right:12px !important; left:auto !important;
+    width:min(280px, calc(100vw - 32px)); max-height:65vh; max-height:65dvh;
+    overflow:auto; overscroll-behavior:contain; z-index:10;
+    background:var(--theme-nav-bg); border:1px solid rgba(255,255,255,.15);
+    border-radius:12px; padding:6px; margin:0; box-sizing:border-box;
+    box-shadow:0 14px 32px rgba(10,20,40,.24);
+  }
+  .navigation.clearfix .nav-right-items li.has-dropdown > ul.dropdown-menu li a{
+    display:block; border-radius:6px; padding:var(--cz-admin-pad) 12px !important;
+    overflow-wrap:anywhere;
+  }
 }
 @media (max-width:640px){
   .navigation .nav-right-items > ul > li:not(.has-dropdown):not(:last-child){ display:none; }

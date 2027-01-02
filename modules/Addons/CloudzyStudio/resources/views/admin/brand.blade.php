@@ -66,6 +66,41 @@
         </div>
     </form>
 
+    <form method="POST" action="{{ route('cloudzy.admin.brand.admin-nav') }}">
+        @csrf
+        <div class="cza-card">
+            <div class="cza-card__head">
+                <div>
+                    <h2 class="cza-card__title">Admin navigation</h2>
+                    <p class="cza-card__hint">Change the top bar for all administrators. The public site and client portal keep their own styles.</p>
+                </div>
+            </div>
+            <div class="cza-card__body">
+                <div class="cza-grid cza-grid--2">
+                    <div class="cza-field">
+                        <label for="cz-admin-nav-palette">Colour palette</label>
+                        <select id="cz-admin-nav-palette" name="palette">
+                            <option value="theme" @selected(old('palette', $adminNav['palette']) === 'theme')>Follow theme</option>
+                            <option value="midnight" @selected(old('palette', $adminNav['palette']) === 'midnight')>Midnight</option>
+                            <option value="slate" @selected(old('palette', $adminNav['palette']) === 'slate')>Slate</option>
+                        </select>
+                    </div>
+                    <div class="cza-field">
+                        <label for="cz-admin-nav-density">Spacing</label>
+                        <select id="cz-admin-nav-density" name="density">
+                            <option value="comfortable" @selected(old('density', $adminNav['density']) === 'comfortable')>Comfortable</option>
+                            <option value="compact" @selected(old('density', $adminNav['density']) === 'compact')>Compact</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="cza-card__head" style="border-top:1px solid var(--cza-line); border-bottom:0;">
+                <span class="cza-note">Choose Follow theme and Comfortable to restore defaults.</span>
+                <button type="submit" class="cza-btn">Save admin navigation</button>
+            </div>
+        </div>
+    </form>
+
     {{-- Hosting mega-menu promotion: the card at the foot of the Hosting dropdown. --}}
     <form method="POST" action="{{ route('cloudzy.admin.brand.nav-promo') }}">
         @csrf

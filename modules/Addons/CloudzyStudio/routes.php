@@ -98,6 +98,7 @@ Route::middleware(['web', 'admin.auth', 'admin.2fa', 'admin.permission:manage_se
         // that used to live on Setup → Appearance.
         Route::get('brand', [BrandingController::class, 'index'])->name('brand');
         Route::post('brand', [BrandingController::class, 'update'])->name('brand.update');
+        Route::post('brand/admin-nav', [BrandingController::class, 'updateAdminNav'])->name('brand.admin-nav');
         Route::post('brand/nav-promo', [BrandingController::class, 'updateNavPromo'])->name('brand.nav-promo');
         Route::post('brand/footer', [BrandingController::class, 'updateFooter'])->name('brand.footer');
         Route::post('brand/whitelabel', [BrandingController::class, 'updateWhitelabel'])->name('brand.whitelabel');
